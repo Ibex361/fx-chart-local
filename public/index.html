@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FX Chart</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1116;--fg:#d1d4dc;--mut:#787b86;--ln:#2a2e39}
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:13px system-ui,sans-serif}
+body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#bar{display:flex;gap:6px;align-items:center;padding:6px;border-bottom:1px solid var(--ln);overflow-x:auto;white-space:nowrap}
+button,input{background:#1b1f27;color:var(--fg);border:1px solid var(--ln);border-radius:6px;padding:6px 9px;font:inherit}
+button.on{background:#2962ff;border-color:#2962ff}#sym{width:96px;text-transform:uppercase}#src{background:#1b1f27;color:var(--fg);border:1px solid var(--ln);border-radius:6px;padding:6px 4px;font:inherit}
+#dot{width:9px;height:9px;border-radius:50%;background:#ef5350;flex:none}#dot.up{background:#26a69a}
+#wrap{position:relative;flex:1;min-height:0}#chart{position:absolute;inset:0}
+#legend{position:absolute;left:8px;top:6px;z-index:3;pointer-events:none;line-height:1.55;text-shadow:0 0 4px var(--bg)}
+#legend button{pointer-events:auto;padding:0 5px;border:0;background:none;font-size:14px}#legend .m{color:var(--mut)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2a2e39;padding:10px 14px;border-radius:8px;display:none;z-index:9}
+dialog{background:#161a22;color:var(--fg);border:1px solid var(--ln);border-radius:10px;width:min(340px,92vw)}
+dialog label{display:flex;justify-content:space-between;align-items:center;margin:8px 0}dialog input{width:120px}
+dialog input[type=color]{padding:0;height:30px}
+</style>
+</head>
+<body>
+<div id="bar">
+  <select id="src" title="Data source"></select>
+  <input id="sym" list="syms" autocomplete="off" spellcheck="false"><datalist id="syms"></datalist>
+  <span id="tfs"></span>
+  <button id="al" title="Tap, then tap the chart to set a price alert">🔔</button>
+  <button id="ac" title="Clear alerts for this symbol">🔕</button>
+  <span id="dot" title="Connection"></span>
+</div>
+<div id="wrap">
+  <div id="chart"></div>
+  <div id="legend">
+    <div><b id="l-s"></b> <span class="m" id="l-t"></span> &nbsp;O<span id="l-o"></span> H<span id="l-h"></span> L<span id="l-l"></span> C<span id="l-c"></span> <span id="l-ch"></span> <span id="l-vw">&nbsp;<span class="m">Vol</span> <span id="l-v"></span></span></div>
+    <div><span class="m">EMA</span> <span id="l-n"></span> <span id="l-f" style="color:#2962ff"></span> <span id="l-w" style="color:#ff6d00"></span>
+      <button id="eye" title="Show / hide">👁</button><button id="gear" title="Settings">⚙</button></div>
+  </div>
+</div>
+<dialog id="dlg">
+  <b>EMA cloud</b>
+  <label>Fast length<input id="c-fast" type="number" min="1" max="500"></label>
+  <label>Slow length<input id="c-slow" type="number" min="1" max="500"></label>
+  <label>Fast line<input id="c-fc" type="color"></label>
+  <label>Slow line<input id="c-sc" type="color"></label>
+  <label>Cloud up<input id="c-up" type="color"></label>
+  <label>Cloud down<input id="c-dn" type="color"></label>
+  <label>Cloud opacity<input id="c-op" type="range" min="0" max="0.6" step="0.01"></label>
+  <label>Line width<input id="c-w" type="number" min="1" max="4"></label>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+<div id="toast"></div>
+<script src="/lw.js"></script>
+<script>
+'use strict';
+const { createChart, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode } = LightweightCharts;
+const $ = (id) => document.getElementById(id);
+const TFS = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400, W1: 604800 };
+const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const st = { src: '', sym: 'EURUSD', tf: 'M5', ...read('fx', {}) };
+const ups = {}; let sources = [], hasVol = true;
+const key = (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
+const cfg = { on: true, fast: 9, slow: 21, fc: '#2962ff', sc: '#ff6d00', up: '#26a69a', dn: '#ef5350', op: 0.18, w: 1, ...read('ema', {}) };
+const UP = '#26a69a', DN = '#ef5350';
+
+let candles = [], F = [], S = [], kF = 0, kS = 0, prec = 5;
+let gen = 0, loadingMore = false, exhausted = false, dirty = false, raf = 0, armed = false, alertLines = [];
+
+/* ---------- chart ---------- */
+const hm = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hour12: false });
+const dt = new Intl.DateTimeFormat([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+const chart = createChart($('chart'), {
+  autoSize: true,
+  layout: { background: { color: '#0e1116' }, textColor: '#d1d4dc' },
+  grid: { vertLines: { color: '#1b1f27' }, horzLines: { color: '#1b1f27' } },
+  crosshair: { mode: CrosshairMode.Normal },
+  rightPriceScale: { borderColor: '#2a2e39' },
+  timeScale: {
+    borderColor: '#2a2e39', timeVisible: true, secondsVisible: false, rightOffset: 8,
+    tickMarkFormatter: (t, type) => {
+      const d = new Date(t * 1000);
+      return type === 0 ? String(d.getFullYear()) : type === 1 ? d.toLocaleString([], { month: 'short' }) : type === 2 ? String(d.getDate()) : hm.format(d);
+    },
+  },
+  localization: { timeFormatter: (t) => dt.format(t * 1000) },
+});
+const cs = chart.addSeries(CandlestickSeries, { upColor: UP, downColor: DN, borderVisible: false, wickUpColor: UP, wickDownColor: DN });
+const vs = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: '', lastValueVisible: false, priceLineVisible: false });
+vs.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+const lineOpts = { lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false };
+const lf = chart.addSeries(LineSeries, lineOpts);
+const ls = chart.addSeries(LineSeries, lineOpts);
+
+/* EMA cloud: fills between the two lines, coloured by which is on top; draws only the visible bars */
+class Cloud {
+  attached(p) { this.req = p.requestUpdate; }
+  detached() {}
+  update() { this.req && this.req(); }
+  paneViews() {
+    return [{ zOrder: () => 'bottom', renderer: () => ({ draw: (t) => t.useBitmapCoordinateSpace((sc) => this.draw(sc)) }) }];
+  }
+  draw({ context: x, horizontalPixelRatio: hr, verticalPixelRatio: vr }) {
+    const r = chart.timeScale().getVisibleLogicalRange();
+    if (!cfg.on || !r || candles.length < 2) return;
+    const ts = chart.timeScale(), last = candles.length - 1;
+    const a = Math.max(0, Math.floor(r.from) - 1), b = Math.min(last, Math.ceil(r.to) + 1);
+    const pt = (k) => [ts.logicalToCoordinate(k), lf.priceToCoordinate(F[k]), ls.priceToCoordinate(S[k])];
+    x.globalAlpha = cfg.op;
+    for (let i = a; i < b;) {
+      const up = F[i] >= S[i];
+      let j = i;
+      while (j < b && (F[j + 1] >= S[j + 1]) === up) j++;
+      const end = Math.min(j + 1, b), P = [];
+      for (let k = i; k <= end; k++) P.push(pt(k));
+      if (!P.some((p) => p.includes(null))) {
+        x.fillStyle = up ? cfg.up : cfg.dn;
+        x.beginPath();
+        P.forEach((p, n) => (n ? x.lineTo(p[0] * hr, p[1] * vr) : x.moveTo(p[0] * hr, p[1] * vr)));
+        for (let n = P.length - 1; n >= 0; n--) x.lineTo(P[n][0] * hr, P[n][2] * vr);
+        x.closePath(); x.fill();
+      }
+      i = j + 1;
+    }
+  }
+}
+const cloud = new Cloud();
+ls.attachPrimitive(cloud);
+
+/* ---------- data model ---------- */
+const volPt = (c) => ({ time: c.time, value: c.volume, color: c.close >= c.open ? UP + '66' : DN + '66' });
+const ema = (k) => { let p; return candles.map((c) => (p = p === undefined ? c.close : c.close * k + p * (1 - k))); };
+function emaAll() { kF = 2 / (cfg.fast + 1); kS = 2 / (cfg.slow + 1); F = ema(kF); S = ema(kS); }
+function liveEma(i) {
+  const c = candles[i].close;
+  F[i] = c * kF + (i ? F[i - 1] : c) * (1 - kF);
+  S[i] = c * kS + (i ? S[i - 1] : c) * (1 - kS);
+}
+function paint() {
+  cs.setData(candles);
+  vs.setData(candles.map(volPt));
+  lf.setData(candles.map((c, i) => ({ time: c.time, value: F[i] })));
+  ls.setData(candles.map((c, i) => ({ time: c.time, value: S[i] })));
+  cloud.update(); legend();
+}
+function styleLines() {
+  lf.applyOptions({ color: cfg.fc, lineWidth: cfg.w, visible: cfg.on });
+  ls.applyOptions({ color: cfg.sc, lineWidth: cfg.w, visible: cfg.on });
+  $('l-f').style.color = cfg.fc; $('l-w').style.color = cfg.sc; $('l-n').textContent = `${cfg.fast} ${cfg.slow}`;
+}
+function digits(bars) {
+  let d = 0;
+  for (const c of bars.slice(-50)) d = Math.max(d, (c.close.toFixed(5).replace(/0+$/, '').split('.')[1] || '').length);
+  return Math.min(5, Math.max(2, d));
+}
+
+function apply(m) { // live tick -> forming bar (cheap); drawing is batched per frame
+  const L = candles.length - 1;
+  if (L < 0) return;
+  const tf = TFS[st.tf], p = m.b, t = Math.floor(m.t / 1000), c = candles[L];
+  if (tf <= 14400 && t >= c.time + tf) {
+    candles.push({ time: Math.floor(t / tf) * tf, open: p, high: p, low: p, close: p, volume: +hasVol });
+    F.push(0); S.push(0); liveEma(L + 1);
+  } else {
+    if (p > c.high) c.high = p;
+    if (p < c.low) c.low = p;
+    c.close = p; if (hasVol) c.volume++; liveEma(L);
+  }
+  dirty = true; raf ||= requestAnimationFrame(flush);
+}
+function flush() {
+  raf = 0;
+  if (!dirty) return;
+  dirty = false;
+  const L = candles.length - 1, c = candles[L];
+  cs.update(c); vs.update(volPt(c));
+  lf.update({ time: c.time, value: F[L] }); ls.update({ time: c.time, value: S[L] });
+  cloud.update(); legend();
+}
+
+/* ---------- legend ---------- */
+const f = (v) => v.toFixed(prec);
+function legend(i = candles.length - 1) {
+  const c = candles[i];
+  if (!c) return;
+  const prev = i ? candles[i - 1].close : c.open, ch = c.close - prev, col = ch >= 0 ? UP : DN;
+  $('l-s').textContent = st.sym; $('l-t').textContent = st.tf;
+  $('l-o').textContent = f(c.open); $('l-h').textContent = f(c.high); $('l-l').textContent = f(c.low); $('l-c').textContent = f(c.close);
+  const e = $('l-ch'); e.textContent = `${ch >= 0 ? '+' : ''}${f(ch)} (${((ch / prev) * 100).toFixed(2)}%)`; e.style.color = col;
+  $('l-v').textContent = c.volume;
+  $('l-f').textContent = f(F[i]); $('l-w').textContent = f(S[i]);
+}
+chart.subscribeCrosshairMove((p) => legend(p.time !== undefined && p.logical !== undefined ? Math.min(candles.length - 1, Math.max(0, Math.round(p.logical))) : undefined));
+
+/* ---------- network ---------- */
+const api = async (u, o) => {
+  const r = await fetch(u, o), j = await r.json();
+  if (!r.ok) throw Object.assign(new Error(j.error || r.status), { status: r.status });
+  return j;
+};
+let tt;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(tt); tt = setTimeout(() => (t.style.display = 'none'), 3500); }
+const q = () => `src=${st.src}&symbol=${encodeURIComponent(st.sym)}&tf=${st.tf}`;
+
+async function load() {
+  const g = ++gen;
+  try {
+    const { bars } = await api(`/api/bars?${q()}&count=1000`);
+    if (g !== gen) return;
+    candles = bars; exhausted = false; prec = digits(bars);
+    cs.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 1 / 10 ** prec } });
+    emaAll(); paint();
+    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 150), to: candles.length + 8 });
+    subscribe(); loadAlerts();
+  } catch (e) {
+    if (g !== gen) return;
+    toast(e.message);
+    if (!e.status || e.status >= 500) setTimeout(() => g === gen && load(), 3000); // retry only transient errors
+  }
+}
+async function more() {
+  if (loadingMore || exhausted || !candles.length) return;
+  loadingMore = true;
+  const g = gen;
+  try {
+    const { bars } = await api(`/api/bars?${q()}&count=1000&to=${candles[0].time * 1000 - 1}`);
+    if (g !== gen) return;
+    const older = bars.filter((b) => b.time < candles[0].time);
+    if (!older.length) { exhausted = true; return; }
+    const r = chart.timeScale().getVisibleLogicalRange();
+    candles = older.concat(candles); emaAll(); paint();
+    if (r) chart.timeScale().setVisibleLogicalRange({ from: r.from + older.length, to: r.to + older.length });
+  } catch (e) { toast(e.message); } finally { loadingMore = false; }
+}
+chart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (r && r.from < 30) more(); });
+
+let sock;
+const dot = () => ($('dot').className = ups[st.src] ? 'up' : '');
+const subscribe = () => sock && sock.readyState === 1 && sock.send(JSON.stringify({ sub: st.sym, src: st.src }));
+function connect() {
+  sock = new WebSocket(`ws://${location.host}/ws`);
+  sock.onopen = () => (candles.length ? load() : subscribe());
+  sock.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.b !== undefined) { if (m.src === st.src && m.s === st.sym) apply(m); }
+    else if (m.alert) { toast('🔔 ' + m.text); loadAlerts(); }
+    else if (m.status) { ups[m.src] = m.status === 'up'; dot(); }
+  };
+  sock.onclose = () => { for (const k in ups) ups[k] = false; dot(); setTimeout(connect, 1500); };
+}
+/* D1/W1 bars don't align to the epoch, so keep their tail fresh by polling instead of bucketing ticks */
+setInterval(async () => {
+  if (TFS[st.tf] <= 14400 || !candles.length || document.hidden) return;
+  try {
+    const { bars } = await api(`/api/bars?${q()}&count=2`);
+    for (const b of bars) {
+      const i = candles.findIndex((c) => c.time === b.time);
+      if (i < 0 && b.time < candles[candles.length - 1].time) continue;
+      if (i < 0) { candles.push(b); F.push(0); S.push(0); liveEma(candles.length - 1); } else { candles[i] = b; liveEma(i); }
+    }
+    dirty = true; flush();
+  } catch {}
+}, 30000);
+
+/* ---------- alerts ---------- */
+async function loadAlerts() {
+  try {
+    const list = await api('/api/alerts');
+    alertLines.forEach((l) => cs.removePriceLine(l));
+    alertLines = list.filter((a) => a.src === st.src && a.symbol === key(st.sym))
+      .map((a) => cs.createPriceLine({ price: a.price, color: '#f5a623', lineStyle: 2, lineWidth: 1, axisLabelVisible: true, title: '🔔' }));
+  } catch {}
+}
+chart.subscribeClick(async (p) => {
+  if (!armed || !p.point) return;
+  armed = false; $('al').classList.remove('on');
+  const price = cs.coordinateToPrice(p.point.y);
+  try { await api('/api/alerts', { method: 'POST', body: JSON.stringify({ src: st.src, symbol: st.sym, price: +price.toFixed(prec) }) }); toast('Alert set at ' + price.toFixed(prec)); loadAlerts(); }
+  catch (e) { toast(e.message); }
+});
+$('al').onclick = () => { armed = !armed; $('al').classList.toggle('on', armed); if (armed) toast('Tap the chart where you want the alert'); };
+$('ac').onclick = async () => { await api(`/api/alerts?src=${st.src}&symbol=${encodeURIComponent(st.sym)}`, { method: 'DELETE' }).catch(() => {}); loadAlerts(); };
+
+/* ---------- controls ---------- */
+const save = () => localStorage.setItem('fx', JSON.stringify({ src: st.src, sym: st.sym, tf: st.tf }));
+const tfBox = $('tfs'), srcBox = $('src');
+const cur = () => sources.find((x) => x.id === st.src);
+const mark = () => tfBox.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tf === st.tf));
+function buildTfs() {
+  const tfs = cur().tfs.filter((k) => TFS[k]);
+  if (!tfs.includes(st.tf)) st.tf = tfs.includes('M5') ? 'M5' : tfs[0];
+  tfBox.replaceChildren(...tfs.map((k) => {
+    const b = document.createElement('button');
+    b.textContent = b.dataset.tf = k;
+    b.onclick = () => { st.tf = k; mark(); save(); candles = []; load(); };
+    return b;
+  }));
+  mark();
+}
+function volume() {
+  hasVol = cur().volume;
+  vs.applyOptions({ visible: hasVol });
+  $('l-vw').style.display = hasVol ? '' : 'none';
+}
+
+/* Switch data source: rebuild timeframes, load that source's symbols, then the chart */
+async function setSource(id) {
+  st.src = id; srcBox.value = id; candles = []; const g = ++gen;
+  buildTfs(); volume(); dot(); save();
+  let list;
+  for (let first = true; ; first = false) { // the provider connects lazily, so wait for it
+    try { list = await api(`/api/symbols?src=${id}`); break; }
+    catch (e) {
+      if (g !== gen) return;
+      if (first || e.status < 500) toast(e.message);
+      if (e.status < 500) return;
+      await new Promise((r) => setTimeout(r, 2000));
+      if (g !== gen) return;
+    }
+  }
+  if (g !== gen) return;
+  const have = new Set(list);
+  $('syms').replaceChildren(...list.map((v) => Object.assign(document.createElement('option'), { value: v })));
+  if (!have.has(key(st.sym))) {
+    st.sym = have.has('EURUSD') ? 'EURUSD' : list[0]; $('sym').value = st.sym; save();
+    toast(`Symbol not on ${cur().label}; showing ${st.sym}`);
+  }
+  load();
+}
+srcBox.onchange = () => setSource(srcBox.value);
+
+$('sym').value = st.sym;
+$('sym').onchange = (e) => {
+  const v = key(e.target.value);
+  if (!v) return;
+  st.sym = v; e.target.value = v; save(); candles = []; load();
+};
+
+for (const k of ['fast', 'slow', 'fc', 'sc', 'up', 'dn', 'op', 'w']) {
+  const el = $('c-' + k);
+  el.value = cfg[k];
+  el.oninput = () => {
+    cfg[k] = el.type === 'number' || el.type === 'range' ? +el.value : el.value;
+    if (k === 'fast' || k === 'slow') { if (cfg.fast < 1 || cfg.slow < 1) return; emaAll(); paint(); }
+    styleLines(); cloud.update();
+    localStorage.setItem('ema', JSON.stringify(cfg));
+  };
+}
+$('gear').onclick = () => $('dlg').showModal();
+$('eye').onclick = () => { cfg.on = !cfg.on; styleLines(); cloud.update(); localStorage.setItem('ema', JSON.stringify(cfg)); };
+
+styleLines(); connect();
+(async function boot() {
+  try { sources = await api('/api/sources'); } catch { return void setTimeout(boot, 1500); }
+  for (const x of sources) {
+    ups[x.id] = x.up;
+    srcBox.append(Object.assign(document.createElement('option'), { value: x.id, disabled: !x.configured, textContent: x.label + (x.configured ? '' : ' (not set up)') }));
+  }
+  const ok = (id) => sources.some((x) => x.id === id && x.configured);
+  setSource(ok(st.src) ? st.src : sources.find((x) => x.configured).id);
+})();
+</script>
+</body>
+</html>

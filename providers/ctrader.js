@@ -1,0 +1,109 @@
+import { WebSocket } from 'ws';
+import { norm, fail, backoff } from './util.js';
+
+const SCALE = 1e5;
+const PERIOD = { M1: 1, M5: 5, M15: 7, M30: 8, H1: 9, H4: 10, D1: 12, W1: 13 };
+
+export default function ctrader({ env, emit, status, log }) {
+  const { CT_CLIENT_ID, CT_CLIENT_SECRET, CT_ACCESS_TOKEN, CT_ENV } = env;
+  const LIVE = CT_ENV === 'live';
+  const URL_WS = `wss://${LIVE ? 'live' : 'demo'}.ctraderapi.com:5036`; // JSON endpoint
+  let ct, ready = false, accountId = +env.CT_ACCOUNT_ID || 0, nextId = 1, retry = 0;
+  const pending = new Map(), symbols = new Map(), names = new Map(), want = new Set();
+
+  const send = (payloadType, payload = {}) =>
+    new Promise((res, rej) => {
+      if (ct?.readyState !== WebSocket.OPEN) return rej(fail('Not connected to cTrader', 503));
+      const id = String(nextId++);
+      const t = setTimeout(() => { pending.delete(id); rej(fail('cTrader request timed out', 504)); }, 15000);
+      pending.set(id, { res, rej, t });
+      ct.send(JSON.stringify({ clientMsgId: id, payloadType, payload }));
+    });
+
+  function onMessage(raw) {
+    const m = JSON.parse(raw), p = m.payload || {}, isErr = m.payloadType === 2142 || m.payloadType === 50;
+    const w = pending.get(m.clientMsgId);
+    if (w) {
+      clearTimeout(w.t); pending.delete(m.clientMsgId);
+      return isErr ? w.rej(fail(p.description || p.errorCode || 'cTrader error')) : w.res(p);
+    }
+    if (m.payloadType === 2131) onSpot(p);
+    else if (isErr) log('error:', p.errorCode, p.description);
+    else if (m.payloadType === 2148 || m.payloadType === 2164) ct.close();
+  }
+
+  function onSpot(p) {
+    const n = names.get(+p.symbolId);
+    if (n && p.bid) emit(n, p.bid / SCALE, p.ask ? p.ask / SCALE : undefined);
+  }
+
+  const subscribe = (ids) => send(2127, { ctidTraderAccountId: accountId, symbolId: ids }).catch((e) => log(e.message));
+
+  function connect() {
+    ready = false;
+    ct = new WebSocket(URL_WS);
+    let hb;
+    ct.on('open', async () => {
+      hb = setInterval(() => ct.readyState === WebSocket.OPEN && ct.send('{"payloadType":51,"payload":{}}'), 10000);
+      try {
+        await send(2100, { clientId: CT_CLIENT_ID, clientSecret: CT_CLIENT_SECRET });
+        if (!accountId) {
+          const r = await send(2149, { accessToken: CT_ACCESS_TOKEN });
+          const list = r.ctidTraderAccount || [];
+          accountId = (list.find((a) => !!a.isLive === LIVE) || list[0] || {}).ctidTraderAccountId;
+          if (!accountId) throw new Error('No trading account found for this token');
+        }
+        await send(2102, { ctidTraderAccountId: accountId, accessToken: CT_ACCESS_TOKEN });
+        const r = await send(2114, { ctidTraderAccountId: accountId });
+        symbols.clear(); names.clear();
+        for (const s of r.symbol || []) {
+          if (s.enabled === false || !s.symbolName) continue;
+          const n = norm(s.symbolName);
+          symbols.set(n, +s.symbolId); names.set(+s.symbolId, n);
+        }
+        const ids = [...want].map((n) => symbols.get(n)).filter(Boolean);
+        if (ids.length) await subscribe(ids);
+        ready = true; retry = 0; status(true);
+        log(`ready: ${symbols.size} symbols, account ${accountId}`);
+      } catch (e) { console.error('[ctrader] setup failed:', e.message); ct.close(); }
+    });
+    ct.on('message', onMessage);
+    ct.on('error', (e) => console.error('[ctrader] socket:', e.message));
+    ct.on('close', () => {
+      clearInterval(hb); ready = false; status(false);
+      for (const w of pending.values()) { clearTimeout(w.t); w.rej(fail('Disconnected from cTrader', 503)); }
+      pending.clear();
+      setTimeout(connect, backoff(retry++));
+    });
+  }
+
+  return {
+    id: 'ctrader', label: 'cTrader', volume: true, tfs: Object.keys(PERIOD),
+    configured: !!(CT_CLIENT_ID && CT_CLIENT_SECRET && CT_ACCESS_TOKEN),
+    start: connect,
+    ready: () => ready,
+    async symbols() { if (!ready) throw fail('Connecting to cTrader…', 503); return [...symbols.keys()].sort(); },
+    async bars(sym, tf, to, count) {
+      if (!ready) throw fail('Connecting to cTrader…', 503);
+      const symbolId = symbols.get(sym);
+      if (!symbolId || !PERIOD[tf]) throw fail('Unknown symbol or timeframe', 400);
+      const r = await send(2137, { ctidTraderAccountId: accountId, period: PERIOD[tf], symbolId, toTimestamp: to, count });
+      return (r.trendbar || [])
+        .map((b) => {
+          const lo = +b.low;
+          return {
+            time: b.utcTimestampInMinutes * 60,
+            open: (lo + +(b.deltaOpen || 0)) / SCALE, high: (lo + +(b.deltaHigh || 0)) / SCALE,
+            low: lo / SCALE, close: (lo + +(b.deltaClose || 0)) / SCALE, volume: +b.volume,
+          };
+        })
+        .sort((x, y) => x.time - y.time);
+    },
+    watch(sym) { want.add(sym); const id = symbols.get(sym); if (ready && id) subscribe([id]); },
+    unwatch(sym) {
+      want.delete(sym);
+      const id = symbols.get(sym);
+      if (ready && id) send(2129, { ctidTraderAccountId: accountId, symbolId: [id] }).catch(() => {});
+    },
+  };
+}

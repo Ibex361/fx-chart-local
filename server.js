@@ -1,0 +1,174 @@
+import http from 'node:http';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { WebSocket, WebSocketServer } from 'ws';
+import { norm, fail } from './providers/util.js';
+import ctrader from './providers/ctrader.js';
+import deriv from './providers/deriv.js';
+import oanda from './providers/oanda.js';
+import capital from './providers/capital.js';
+
+const env = process.env;
+const PORT = +env.PORT || 3000;
+const here = (p) => new URL(p, import.meta.url);
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+
+/* ---------- Data sources ----------
+   Every provider implements: id, label, tfs, volume, configured, start(), ready(),
+   symbols(), bars(sym, tf, toMs, count), watch(sym), unwatch(sym).
+   Providers are built up front (cheap) but only connect when first used. */
+const providers = new Map();
+const started = new Set();
+const up = new Map(); // id -> boolean
+
+for (const make of [ctrader, deriv, oanda, capital]) {
+  let id;
+  const p = make({
+    env,
+    log: (...a) => log(`[${id}]`, ...a),
+    emit: (sym, b, a) => onTick(id, sym, b, a),
+    status: (v) => { if (up.get(id) === v) return; up.set(id, v); broadcast({ status: v ? 'up' : 'down', src: id }); },
+  });
+  id = p.id;
+  providers.set(id, p);
+}
+
+function use(id) {
+  const p = providers.get(id);
+  if (!p) throw fail('Unknown data source', 400);
+  if (!p.configured) throw fail(`${p.label} is not set up. Add its keys to .env and restart.`, 400);
+  if (!started.has(id)) { started.add(id); p.start(); }
+  return p;
+}
+
+/* ---------- Subscriptions (ref-counted per source+symbol) ---------- */
+const subs = new Map(); // "src:SYM" -> refcount
+const quotes = new Map(); // "src:SYM" -> { b, a }
+const retain = (src, sym) => {
+  const k = `${src}:${sym}`, c = (subs.get(k) || 0) + 1;
+  subs.set(k, c);
+  if (c === 1) providers.get(src).watch(sym);
+};
+const release = (src, sym) => {
+  const k = `${src}:${sym}`, c = (subs.get(k) || 1) - 1;
+  if (c > 0) return void subs.set(k, c);
+  subs.delete(k); quotes.delete(k);
+  providers.get(src)?.unwatch(sym);
+};
+
+function onTick(src, sym, b, a) {
+  const k = `${src}:${sym}`;
+  quotes.set(k, { b, a });
+  const msg = JSON.stringify({ src, s: sym, t: Date.now(), b, a });
+  for (const c of wss.clients) if (c.src === src && c.sym === sym && c.readyState === WebSocket.OPEN) c.send(msg);
+  checkAlerts(src, sym, b);
+}
+
+/* ---------- Price alerts (persisted, notify through Termux:API) ---------- */
+const AFILE = here('./alerts.json');
+let alerts = [];
+try {
+  if (existsSync(AFILE)) alerts = JSON.parse(readFileSync(AFILE, 'utf8')).map((a) => ({ ...a, src: a.src || 'ctrader' }));
+} catch { log('alerts.json unreadable, starting empty'); }
+const saveAlerts = () => writeFileSync(AFILE, JSON.stringify(alerts));
+
+function checkAlerts(src, sym, bid) {
+  const hit = alerts.filter((a) => a.src === src && a.symbol === sym && (a.dir > 0 ? bid >= a.price : bid <= a.price));
+  if (!hit.length) return;
+  alerts = alerts.filter((a) => !hit.includes(a));
+  saveAlerts();
+  for (const a of hit) {
+    release(src, sym);
+    const text = `${sym} ${a.dir > 0 ? 'rose to' : 'fell to'} ${a.price} (${providers.get(src).label})`;
+    spawn('termux-notification', ['--title', 'Price alert', '--content', text, '--vibrate', '300,200,300'], { stdio: 'ignore' }).on('error', () => {});
+    broadcast({ alert: a, text });
+  }
+}
+
+/* ---------- HTTP + browser WebSocket ---------- */
+const page = readFileSync(here('./public/index.html'));
+const lib = readFileSync(here('./node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js'));
+const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+const readBody = (req) => new Promise((ok, no) => {
+  let s = '';
+  req.on('data', (d) => { s += d; if (s.length > 1e4) { req.destroy(); no(fail('Body too large', 413)); } });
+  req.on('end', () => { try { ok(JSON.parse(s || '{}')); } catch { no(fail('Bad JSON', 400)); } });
+});
+// Only accept requests addressed to localhost (blocks DNS-rebinding and cross-site abuse of the local API)
+const LOCAL = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+const allowed = (req) => {
+  if (!LOCAL.has(req.headers.host)) return false;
+  const o = req.headers.origin;
+  if (!o) return true;
+  try { return LOCAL.has(new URL(o).host); } catch { return false; }
+};
+
+const server = http.createServer(async (req, res) => {
+  if (!allowed(req)) return json(res, 403, { error: 'Forbidden' });
+  const u = new URL(req.url, 'http://localhost'), q = u.searchParams;
+  try {
+    switch (u.pathname) {
+      case '/':
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(page);
+      case '/lw.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'max-age=86400' }); return res.end(lib);
+      case '/api/sources':
+        return json(res, 200, [...providers.values()].map((p) => ({
+          id: p.id, label: p.label, tfs: p.tfs, volume: p.volume, configured: p.configured, up: !!up.get(p.id),
+        })));
+      case '/api/symbols':
+        return json(res, 200, await use(q.get('src')).symbols());
+      case '/api/bars': {
+        const p = use(q.get('src')), sym = norm(q.get('symbol')), tf = q.get('tf');
+        if (!p.tfs.includes(tf)) throw fail(`${p.label} has no ${tf} timeframe`, 400);
+        const count = Math.min(+q.get('count') || 1000, 5000), to = +q.get('to') || Date.now();
+        return json(res, 200, { bars: await p.bars(sym, tf, to, count) });
+      }
+      case '/api/alerts': {
+        if (req.method === 'POST') {
+          const { src, symbol, price } = await readBody(req), p = use(src), n = norm(symbol), bid = quotes.get(`${src}:${n}`)?.b;
+          if (!(price > 0) || !(await p.symbols()).includes(n)) throw fail('Bad alert', 400);
+          if (!bid) throw fail('No live price yet for ' + n, 409);
+          alerts.push({ id: Date.now().toString(36), src, symbol: n, price: +price, dir: price > bid ? 1 : -1 });
+          retain(src, n); saveAlerts();
+        } else if (req.method === 'DELETE') {
+          const src = q.get('src'), n = norm(q.get('symbol'));
+          for (const a of alerts) if (a.src === src && a.symbol === n) release(src, n);
+          alerts = alerts.filter((a) => !(a.src === src && a.symbol === n)); saveAlerts();
+        }
+        return json(res, 200, alerts);
+      }
+      default:
+        return json(res, 404, { error: 'Not found' });
+    }
+  } catch (e) { json(res, e.status || 500, { error: e.message }); }
+});
+
+const wss = new WebSocketServer({ server, path: '/ws', verifyClient: ({ req }) => allowed(req) });
+const broadcast = (o) => { const s = JSON.stringify(o); for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(s); };
+wss.on('connection', (c) => {
+  c.src = c.sym = null;
+  for (const [src, v] of up) c.send(JSON.stringify({ status: v ? 'up' : 'down', src }));
+  c.on('message', (d) => {
+    let m;
+    try { m = JSON.parse(d); } catch { return; }
+    const n = norm(m.sub), src = m.src;
+    if (!n || !providers.get(src)?.configured || (n === c.sym && src === c.src)) return;
+    try { use(src); } catch { return; }
+    if (c.sym) release(c.src, c.sym);
+    c.src = src; c.sym = n; retain(src, n);
+  });
+  c.on('close', () => c.sym && release(c.src, c.sym));
+});
+
+/* Resume watching the symbols that still have alerts */
+alerts = alerts.filter((a) => {
+  try { use(a.src); retain(a.src, a.symbol); return true; } catch (e) { log(`dropping alert: ${e.message}`); return false; }
+});
+
+server.listen(PORT, '127.0.0.1', () => {
+  const on = [...providers.values()].filter((p) => p.configured).map((p) => p.label);
+  log(`Chart: http://localhost:${PORT}  (sources: ${on.join(', ')})`);
+});
+process.on('SIGINT', () => process.exit(0));
+process.on('SIGTERM', () => process.exit(0));
