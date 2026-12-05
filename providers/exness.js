@@ -52,7 +52,7 @@ export default function exness({ env, emit, status, log }) {
     if (!r.ok || !j) {
       // An HTML page means we reached a website or firewall, not the API: show status + title, not the markup
       const title = text.match(/<title>([^<]*)/i)?.[1]?.trim();
-      const body = title ? `got a web page ("${title}")` : j?.error_message || text.replace(/\s+/g, ' ').slice(0, 160) || 'empty reply';
+      const body = title ? `got a web page ("${title}")` : (j?.error_message && j.error_message + (j.description ? ' - ' + j.description : '')) || text.replace(/\s+/g, ' ').slice(0, 160) || 'empty reply';
       const hint = r.status === 401 || j?.code === 1001 ? ' (check the key, and that the phone clock is correct)' : '';
       throw fail(`Exness: HTTP ${r.status} from ${new URL(base).host}${path.split('?')[0]}: ${body}${j?.code ? ' [' + j.code + ']' : ''}${hint}`, r.status === 429 ? 429 : 502);
     }
