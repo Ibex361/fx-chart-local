@@ -58,6 +58,7 @@ before cTrader's hourly data (about 2011 for Gold) is daily/weekly only and its 
 close there are approximate. Only symbols listed in `feed-offsets.json` are borrowed
 (`{"XAUUSD": 0.065}`, or `{"USTEC": {"offset": 1.5, "ct": "US100"}}` when cTrader names it differently).
 Measure an offset first: `npm run compare -- SYMBOL`, then `npm run rebuild-check -- SYMBOL --offset X`.
+The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](docs/FEED-TOOLS.md).
 
 ## Notes
 - Symbols are normalised (`EUR_USD`, `EUR/USD` and `EURUSD` are the same). The symbol list in the box
