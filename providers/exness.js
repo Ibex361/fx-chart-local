@@ -38,11 +38,15 @@ export default function exness({ env, emit, status, log }) {
   const map = new Map(), rev = new Map(), want = new Set();
 
   function headers(method, path) {
+    const timestamp = Date.now();
     const data = Buffer.from(JSON.stringify({
-      api_key: apiKey, idempotency_key: '', timestamp: Date.now(), sign_version: 1,
+      api_key: apiKey, idempotency_key: '', timestamp, sign_version: 1,
       method, path, body_hash: EMPTY_BODY_HASH,
     }));
-    return { 'EXN-DATA': data.toString('base64url'), 'EXN-SIGN': edSign(null, data, key).toString('base64url') };
+    return {
+      'EXN-API-KEY': apiKey, 'EXN-IDEMPOTENCY-KEY': '', 'EXN-TIMESTAMP': String(timestamp), 'EXN-SIGN-VERSION': '1',
+      'EXN-DATA': data.toString('base64url'), 'EXN-SIGN': edSign(null, data, key).toString('base64url'),
+    };
   }
 
   async function get(base, path) {
