@@ -33,7 +33,7 @@ dialog input[type=color]{padding:0;height:30px}
 <div id="wrap">
   <div id="chart"></div>
   <div id="legend">
-    <div><b id="l-s"></b> <span class="m" id="l-t"></span> &nbsp;O<span id="l-o"></span> H<span id="l-h"></span> L<span id="l-l"></span> C<span id="l-c"></span> <span id="l-ch"></span> <span id="l-vw">&nbsp;<span class="m">Vol</span> <span id="l-v"></span></span></div>
+    <div><b id="l-s"></b> <span class="m" id="l-t"></span> &nbsp;O<span id="l-o"></span> H<span id="l-h"></span> L<span id="l-l"></span> C<span id="l-c"></span> <span id="l-ch"></span> <span class="m" id="l-x"></span> <span id="l-vw">&nbsp;<span class="m">Vol</span> <span id="l-v"></span></span></div>
     <div><span class="m">EMA</span> <span id="l-n"></span> <span id="l-f" style="color:#2962ff"></span> <span id="l-w" style="color:#ff6d00"></span>
       <button id="eye" title="Show / hide">👁</button><button id="gear" title="Settings">⚙</button></div>
   </div>
@@ -55,7 +55,7 @@ dialog input[type=color]{padding:0;height:30px}
 <script src="/candles.js"></script>
 <script>
 'use strict';
-const { createChart, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode } = LightweightCharts;
+const { createChart, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode, createSeriesMarkers } = LightweightCharts;
 const $ = (id) => document.getElementById(id);
 const TFS = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400, W1: 604800 };
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -87,6 +87,7 @@ const chart = createChart($('chart'), {
   localization: { timeFormatter: (t) => dt.format(t * 1000) },
 });
 const cs = chart.addSeries(CandlestickSeries, { upColor: UP, downColor: DN, borderVisible: false, wickUpColor: UP, wickDownColor: DN });
+const sm = createSeriesMarkers ? createSeriesMarkers(cs, []) : null; // seam markers for borrowed history
 const vs = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: '', lastValueVisible: false, priceLineVisible: false });
 vs.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
 const lineOpts = { lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false };
@@ -137,8 +138,25 @@ function liveEma(i) {
   F[i] = c * kF + (i ? F[i - 1] : c) * (1 - kF);
   S[i] = c * kS + (i ? S[i - 1] : c) * (1 - kS);
 }
+/* Borrowed history (x: 1 = from cTrader intraday bars, 2 = from cTrader daily bars only) is drawn muted, with a
+   marker where Exness's own bars start (and where the daily-only stretch ends). */
+function tint(c) {
+  if (!c.x) return c;
+  const col = (c.close >= c.open ? UP : DN) + (c.x === 2 ? '55' : '99');
+  return { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close, color: col, wickColor: col, borderColor: col };
+}
+function seamMarks() {
+  if (!sm) return;
+  const m = [];
+  for (let i = 1; i < candles.length; i++) {
+    const a = candles[i - 1].x || 0, b = candles[i].x || 0;
+    if (a && !b) m.push({ time: candles[i].time, position: 'aboveBar', color: '#f0b90b', shape: 'arrowDown', text: 'Exness data starts' });
+    else if (a === 2 && b === 1) m.push({ time: candles[i].time, position: 'aboveBar', color: '#8a8f9a', shape: 'arrowDown', text: 'Older: cTrader daily only' });
+  }
+  sm.setMarkers(m);
+}
 function paint() {
-  cs.setData(candles);
+  cs.setData(candles.map(tint)); seamMarks();
   vs.setData(candles.map(volPt));
   lf.setData(candles.map((c, i) => ({ time: c.time, value: F[i] })));
   ls.setData(candles.map((c, i) => ({ time: c.time, value: S[i] })));
@@ -191,6 +209,7 @@ function legend(i = candles.length - 1) {
   $('l-o').textContent = f(c.open); $('l-h').textContent = f(c.high); $('l-l').textContent = f(c.low); $('l-c').textContent = f(c.close);
   const e = $('l-ch'); e.textContent = `${ch >= 0 ? '+' : ''}${f(ch)} (${((ch / prev) * 100).toFixed(2)}%)`; e.style.color = col;
   $('l-v').textContent = c.volume;
+  $('l-x').textContent = c.x === 2 ? '· borrowed: cTrader daily, other day boundary' : c.x ? '· borrowed: cTrader' : '';
   $('l-f').textContent = f(F[i]); $('l-w').textContent = f(S[i]);
 }
 chart.subscribeCrosshairMove((p) => legend(p.time !== undefined && p.logical !== undefined ? Math.min(candles.length - 1, Math.max(0, Math.round(p.logical))) : undefined));

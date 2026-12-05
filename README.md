@@ -12,6 +12,7 @@ Pick the source from the dropdown at the top-left of the chart. Your choice is r
 | **Capital.com** | Account + API key | M1 to W1 | Yes |
 | **cTrader** | Open API app + access token | M1 to W1 | Yes |
 | **Exness** | Trading API key (read access) + account number | M1 to W1 | No |
+| **Exness + history** | Exness and cTrader both set up | M1 to W1 | No |
 
 Sources you haven't configured show as "(not set up)". A source connects only when you first select
 it, so unused ones cost nothing. Prices differ slightly between brokers because each feeds its own quotes.
@@ -48,6 +49,15 @@ Open http://localhost:3000 in Chrome or Samsung Internet.
   with Ed25519 and the key never leaves the server. Symbols are your account's own instruments (e.g. `USTEC`).
   Candles and the live chart use bid prices. Signatures are only valid for about 10 seconds, so keep the
   phone clock automatic.
+
+## Exness + history
+Exness's own history is short (about 2019 for Gold). This source shows Exness bars as they are and, when you
+scroll back past where they start, fills in older bars from cTrader: shifted by a measured price offset and, for
+H4/D1/W1, rebuilt on Exness's own UTC grid. Borrowed candles are drawn muted with a marker at the seam; the stretch
+before cTrader's hourly data (about 2011 for Gold) is daily/weekly only and its day boundary differs, so open and
+close there are approximate. Only symbols listed in `feed-offsets.json` are borrowed
+(`{"XAUUSD": 0.065}`, or `{"USTEC": {"offset": 1.5, "ct": "US100"}}` when cTrader names it differently).
+Measure an offset first: `npm run compare -- SYMBOL`, then `npm run rebuild-check -- SYMBOL --offset X`.
 
 ## Notes
 - Symbols are normalised (`EUR_USD`, `EUR/USD` and `EURUSD` are the same). The symbol list in the box

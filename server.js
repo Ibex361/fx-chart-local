@@ -8,6 +8,7 @@ import deriv from './providers/deriv.js';
 import oanda from './providers/oanda.js';
 import capital from './providers/capital.js';
 import exness from './providers/exness.js';
+import exnessExt from './providers/exness-ext.js';
 
 const env = process.env;
 const PORT = +env.PORT || 3000;
@@ -22,12 +23,13 @@ const providers = new Map();
 const started = new Set();
 const up = new Map(); // id -> boolean
 
-for (const make of [ctrader, deriv, oanda, capital, exness]) {
+for (const make of [ctrader, deriv, oanda, capital, exness, exnessExt]) {
   let id;
   const p = make({
     env,
     log: (...a) => log(`[${id}]`, ...a),
     emit: (sym, b, a, ts) => onTick(id, sym, b, a, ts),
+    base: (other) => use(other), // lets a composite source borrow another source (started on demand)
     status: (v) => { if (up.get(id) === v) return; up.set(id, v); broadcast({ status: v ? 'up' : 'down', src: id }); },
   });
   id = p.id;
