@@ -3,24 +3,32 @@
 
      node --env-file=.env tools/feed-compare.mjs XAUUSD
      node --env-file=.env tools/feed-compare.mjs US100 --ex USTEC --m5-weeks 6
+     node --env-file=.env tools/feed-compare.mjs XAUUSD --src oanda
+     node --env-file=.env tools/feed-compare.mjs USTEC --src oanda --as NAS100USD --ex USTEC
 
-   A = cTrader (Pepperstone), B = Exness. Report goes to reports/ (git-ignored) and a summary to the screen. */
+   A = the source (default cTrader/Pepperstone; --src ctrader|oanda|capital|deriv), B = Exness. --as names the
+   instrument on the source (--ct is the old spelling of the same option). Report goes to reports/ (git-ignored) and a summary to the screen. */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import ctrader from '../providers/ctrader.js';
+import oanda from '../providers/oanda.js';
+import capital from '../providers/capital.js';
+import deriv from '../providers/deriv.js';
 import exness from '../providers/exness.js';
 import { norm } from '../providers/util.js';
 import * as F from './feed-analysis.mjs';
 
 const argv = process.argv.slice(2), pos = argv.filter((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--'));
 const opt = (n, d) => { const i = argv.indexOf('--' + n); return i >= 0 ? argv[i + 1] : d; };
-const SYM = norm(pos[0] || 'XAUUSD'), SYM_A = norm(opt('ct', SYM)), SYM_B = norm(opt('ex', SYM));
+const SOURCES = { ctrader, oanda, capital, deriv }, SRC = opt('src', 'ctrader').toLowerCase();
+if (!SOURCES[SRC]) { console.error(`Unknown --src ${SRC}. Choose one of: ${Object.keys(SOURCES).join(', ')}`); process.exit(1); }
+const SYM = norm(pos[0] || 'XAUUSD'), SYM_A = norm(opt('as', opt('ct', SYM))), SYM_B = norm(opt('ex', SYM));
 const BATCH = +opt('batch', 1000), M5_WEEKS = +opt('m5-weeks', 8), MAX_CALLS = +opt('max-calls', 120);
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const nope = () => {};
 
 const mk = (make) => make({ env: process.env, emit: nope, status: nope, log: (...a) => say(...a) });
-const A = mk(ctrader), B = mk(exness);
-for (const [p, n] of [[A, 'cTrader'], [B, 'Exness']]) if (!p.configured) { console.error(`${n} is not set up in .env`); process.exit(1); }
+const A = mk(SOURCES[SRC]), B = mk(exness), LA = A.label, LB = B.label;
+for (const p of [A, B]) if (!p.configured) { console.error(`${p.label} is not set up in .env`); process.exit(1); }
 
 async function ready(p) {
   p.start();
@@ -53,7 +61,7 @@ const r4 = (x) => (Number.isFinite(x) ? +x.toPrecision(4) : x);
 const NOW = Math.floor(Date.now() / 1000);
 
 (async () => {
-  say(`Comparing ${SYM_A} (cTrader) with ${SYM_B} (Exness)`);
+  say(`Comparing ${SYM_A} (${LA}) with ${SYM_B} (${LB})`);
   await Promise.all([ready(A), ready(B)]);
   for (const [p, s] of [[A, SYM_A], [B, SYM_B]]) if (!(await p.symbols()).includes(s)) throw new Error(`${p.label} has no symbol ${s} (use --ct / --ex to name it)`);
 
@@ -61,7 +69,7 @@ const NOW = Math.floor(Date.now() / 1000);
   const [d1A, d1B] = [await history(A, SYM_A, 'D1', 0, NOW), await history(B, SYM_B, 'D1', 0, NOW)];
   if (!d1A.length || !d1B.length) throw new Error('no daily bars returned by one of the feeds');
   const startA = d1A[0].time, startB = d1B[0].time, from = Math.max(startA, startB);
-  say(`   cTrader from ${iso(startA)}, Exness from ${iso(startB)} -> overlap from ${iso(from)}`);
+  say(`   ${LA} from ${iso(startA)}, ${LB} from ${iso(startB)} -> overlap from ${iso(from)}`);
 
   say('2/4 hourly history over the overlap (the main sample)');
   const [h1A, h1B] = [await history(A, SYM_A, 'H1', from, NOW), await history(B, SYM_B, 'H1', from, NOW)];
@@ -85,9 +93,9 @@ const NOW = Math.floor(Date.now() / 1000);
   const v = F.verdict({ lag: lagH1, dayA, dayB, holdout, driftInfo: dr, medRange: ex.medRange });
 
   const report = {
-    symbol: { cTrader: SYM_A, Exness: SYM_B }, generated: new Date().toISOString(), thresholds: F.THRESHOLDS,
-    history: { cTraderFrom: iso(startA), ExnessFrom: iso(startB), overlapFrom: iso(from) },
-    dayOpenUTC: { cTrader: dayA, Exness: dayB },
+    source: SRC, symbol: { [LA]: SYM_A, [LB]: SYM_B }, generated: new Date().toISOString(), thresholds: F.THRESHOLDS,
+    history: { [LA + 'From']: iso(startA), [LB + 'From']: iso(startB), overlapFrom: iso(from) },
+    dayOpenUTC: { [LA]: dayA, [LB]: dayB },
     lag: { H1: { bars: lagH1.best, clear: lagH1.clear, scores: lagH1.scores }, M5: { bars: lagM5.best, clear: lagM5.clear, scores: lagM5.scores } },
     pairs: { H1: pairs.length, M5: pm5.length },
     closeDiff: F.summarize(pairs.map((p) => p.a.close - p.b.close)),
@@ -96,14 +104,14 @@ const NOW = Math.floor(Date.now() / 1000);
     holdout, verdict: v,
   };
   mkdirSync(new URL('../reports/', import.meta.url), { recursive: true });
-  const file = new URL(`../reports/feed-compare-${SYM}-${new Date().toISOString().slice(0, 10)}.json`, import.meta.url);
+  const file = new URL(`../reports/feed-compare-${SRC === 'ctrader' ? '' : SRC + '-'}${SYM}-${new Date().toISOString().slice(0, 10)}.json`, import.meta.url);
   writeFileSync(file, JSON.stringify(report, null, 1));
 
-  console.log(`\n=== ${SYM_A} (cTrader) vs ${SYM_B} (Exness) ===`);
-  console.log(`History: cTrader ${iso(startA)}, Exness ${iso(startB)}; overlap ${pairs.length} H1 bars, ${pm5.length} M5 bars`);
+  console.log(`\n=== ${SYM_A} (${LA}) vs ${SYM_B} (${LB}) ===`);
+  console.log(`History: ${LA} ${iso(startA)}, ${LB} ${iso(startB)}; overlap ${pairs.length} H1 bars, ${pm5.length} M5 bars`);
   console.log(`Time shift: H1 ${lagH1.best} bar(s)${lagH1.clear ? '' : ' (not clear = none)'}; M5 ${lagM5.best} bar(s)`);
-  console.log(`D1 opens (UTC winter/summer): cTrader ${dayA.winter}/${dayA.summer}, Exness ${dayB.winter}/${dayB.summer}`);
-  console.log(`Close diff (cT - Ex): median ${r4(report.closeDiff.median)}, MAD ${r4(report.closeDiff.mad)}, p95|d| ${r4(report.closeDiff.p95abs)}; typical H1 range ${r4(ex.medRange)}`);
+  console.log(`D1 opens (UTC winter/summer): ${LA} ${dayA.winter}/${dayA.summer}, ${LB} ${dayB.winter}/${dayB.summer}`);
+  console.log(`Close diff (${LA} - ${LB}): median ${r4(report.closeDiff.median)}, MAD ${r4(report.closeDiff.mad)}, p95|d| ${r4(report.closeDiff.p95abs)}; typical H1 range ${r4(ex.medRange)}`);
   console.log(`High/Low mismatch vs range: ${r4(ex.highRatio)} / ${r4(ex.lowRatio)}   Drift: ${r4(dr.slopePerYear)} per year, scale ${r4(dr.scaleSlope)}`);
   console.log('Year   median   MAD     noise/range');
   for (const y of report.byYear) console.log(`${y.year}  ${String(r4(y.median)).padEnd(8)} ${String(r4(y.mad)).padEnd(7)} ${r4(y.noiseRatio)}`);

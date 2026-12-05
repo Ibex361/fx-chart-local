@@ -108,6 +108,13 @@ Names are normalised: `EUR_USD`, `EUR/USD` and `EURUSD` are the same symbol.
 Naming rule used everywhere below:
 
 - `--ct` is the **cTrader** name, `--ex` is the **Exness** name.
+- To compare a different source against Exness, add `--src ctrader|oanda|capital|deriv` (default `ctrader`). Then
+  `--as` is the name on that source (`--ct` still works as the same option). Example:
+  `npm run compare -- USTEC --src oanda --as NAS100USD --ex USTEC`. List its names with
+  `curl -s "localhost:3000/api/symbols?src=oanda"`. Reports for a non-cTrader source are named
+  `reports/feed-compare-<src>-<SYMBOL>-<date>.json`, so they never overwrite the cTrader report.
+- Only the measuring step (`feed-compare`) takes `--src`. Borrowing history in the chart, `history-audit`,
+  `rebuild-check` and `feed-offsets.json` still use cTrader only.
 - In `feed-offsets.json` the key is the **Exness** name and `ct` is the cTrader name.
 
 ### 4.2 `feed-compare`: offset, drift and time alignment
