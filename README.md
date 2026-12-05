@@ -11,6 +11,7 @@ Pick the source from the dropdown at the top-left of the chart. Your choice is r
 | **OANDA** | Practice account + API token | M1 to W1 | Yes |
 | **Capital.com** | Account + API key | M1 to W1 | Yes |
 | **cTrader** | Open API app + access token | M1 to W1 | Yes |
+| **Exness** | Trading API key (read access) + account number | M1 to W1 | No |
 
 Sources you haven't configured show as "(not set up)". A source connects only when you first select
 it, so unused ones cost nothing. Prices differ slightly between brokers because each feeds its own quotes.
@@ -41,6 +42,12 @@ Open http://localhost:3000 in Chrome or Samsung Internet.
   password). Two-factor authentication must be on to create keys.
 - **cTrader:** register an app at openapi.ctrader.com for `CT_CLIENT_ID` and `CT_CLIENT_SECRET`, then
   generate `CT_ACCESS_TOKEN` for your account. Tokens expire; repeat the authorization if login stops working.
+- **Exness:** in your Exness Personal Area open Key Management and create an API key with *Trading read*
+  access (a demo account works). Set `EXNESS_API_KEY`, `EXNESS_PRIVATE_KEY`, `EXNESS_ACCOUNT_ID` and
+  `EXNESS_GATEWAY_URL` (the Gateway host shown by the DNS widget on that page). Requests are signed
+  with Ed25519 and the key never leaves the server. Symbols are your account's own instruments (e.g. `USTEC`).
+  Candles and the live chart use bid prices. Signatures are only valid for about 10 seconds, so keep the
+  phone clock automatic.
 
 ## Notes
 - Symbols are normalised (`EUR_USD`, `EUR/USD` and `EURUSD` are the same). The symbol list in the box
@@ -56,6 +63,6 @@ Open http://localhost:3000 in Chrome or Samsung Internet.
 ## Layout
 ```
 server.js            HTTP + browser WebSocket, alerts, subscriptions
-providers/*.js       one file per source: ctrader, deriv, oanda, capital (+ util.js)
+providers/*.js       one file per source: ctrader, deriv, oanda, capital, exness (+ util.js)
 public/index.html    chart UI
 ```

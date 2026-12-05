@@ -1,0 +1,144 @@
+import { createPrivateKey, createHash, sign as edSign } from 'node:crypto';
+import { WebSocket } from 'ws';
+import { norm, fail, backoff } from './util.js';
+
+/* Exness Trading API (read-only use): signed REST for instruments + candles, signed WebSocket for ticks.
+   Signing: EXN-DATA = base64url(JSON{api_key, idempotency_key, timestamp, sign_version, method, path, body_hash}),
+   EXN-SIGN = base64url(Ed25519 signature of those JSON bytes). Signatures are only valid ~10 s, so every
+   request and every WebSocket handshake is signed fresh. */
+
+const TF = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400, W1: 604800 };
+const EMPTY_BODY_HASH = createHash('sha256').update('').digest('base64url');
+
+function parseKey(text) {
+  const t = String(text || '').trim().replace(/\\n/g, '\n'); // .env keeps a PEM on one line as literal \n
+  if (t.startsWith('-----BEGIN')) return createPrivateKey(t);
+  let seed;
+  if (/^[0-9a-fA-F]{64}$/.test(t)) seed = Buffer.from(t, 'hex');
+  else if (/^[0-9a-fA-F]{128}$/.test(t)) seed = Buffer.from(t, 'hex').subarray(0, 32);
+  else {
+    const b = Buffer.from(t.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+    if (b.length === 32) seed = b; else if (b.length === 64) seed = b.subarray(0, 32);
+  }
+  if (!seed) throw new Error('EXNESS_PRIVATE_KEY must be a PEM, a 64/128-char hex key or a base64 seed');
+  // PKCS#8 wrapper around a raw 32-byte Ed25519 seed
+  const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]);
+  return createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
+}
+
+const baseUrl = (u) => (u ? (/^https?:\/\//i.test(u) ? u : `https://${u}`).replace(/\/+$/, '') : '');
+const qs = (o) => Object.entries(o).filter(([, v]) => v != null).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+
+export default function exness({ env, emit, status, log }) {
+  const { EXNESS_API_KEY: apiKey, EXNESS_PRIVATE_KEY, EXNESS_ACCOUNT_ID: account } = env;
+  const gateway = baseUrl(env.EXNESS_GATEWAY_URL);
+  const PAGE = Math.max(50, +env.EXNESS_MAX_CANDLES || 500); // candles requested per call
+  const configured = !!(apiKey && EXNESS_PRIVATE_KEY && account && (gateway || env.EXNESS_ACCESS_POINT));
+  let key, host = baseUrl(env.EXNESS_ACCESS_POINT), ready = false, ws, wsTimer, hb, lastSeen = 0, retry = 0;
+  const map = new Map(), rev = new Map(), want = new Set();
+
+  function headers(method, path) {
+    const data = Buffer.from(JSON.stringify({
+      api_key: apiKey, idempotency_key: '', timestamp: Date.now(), sign_version: 1,
+      method, path, body_hash: EMPTY_BODY_HASH,
+    }));
+    return { 'EXN-DATA': data.toString('base64url'), 'EXN-SIGN': edSign(null, data, key).toString('base64url') };
+  }
+
+  async function get(base, path) {
+    const r = await fetch(base + path, { headers: headers('GET', path), signal: AbortSignal.timeout(20000) });
+    const text = await r.text();
+    let j; try { j = JSON.parse(text); } catch { /* non-JSON body */ }
+    if (!r.ok) {
+      const hint = r.status === 401 || j?.code === 1001 ? ' (check the key, and that the phone clock is correct)' : '';
+      throw fail(`Exness: ${j?.error_message || text.slice(0, 160) || 'HTTP ' + r.status}${j?.code ? ' [' + j.code + ']' : ''}${hint}`, r.status === 429 ? 429 : 502);
+    }
+    return j;
+  }
+
+  async function init() {
+    try {
+      key ||= parseKey(EXNESS_PRIVATE_KEY);
+      // Discovery is rate limited: resolve the account's Access Point once and keep it
+      host ||= baseUrl((await get(gateway, `/v1/trading/access-point?${qs({ account_id: account })}`)).access_point);
+      if (!host) throw new Error('discovery returned no access_point');
+      const list = (await get(host, `/v1/configuration/accounts/${account}/instruments`)).instruments || [];
+      map.clear(); rev.clear();
+      for (const n of list) { const k = norm(n); map.set(k, n); rev.set(n, k); }
+      ready = true; retry = 0;
+      log(`ready: ${map.size} instruments, account ${account}`);
+      connect();
+    } catch (e) {
+      console.error('[exness] setup failed:', e.message);
+      setTimeout(init, Math.max(5000, backoff(retry++)));
+    }
+  }
+
+  const send = (type, names) => {
+    if (ws?.readyState !== WebSocket.OPEN || !names.length) return;
+    ws.send(JSON.stringify({ id: crypto.randomUUID(), [type]: { event: 'ticks', instruments: names } }));
+  };
+  const natives = () => [...want].map((s) => map.get(s)).filter(Boolean);
+
+  function connect() {
+    clearTimeout(wsTimer);
+    const path = `/v1/server-events/accounts/${account}/ws/ticks`;
+    const c = (ws = new WebSocket(host.replace(/^http/i, 'ws') + path, { headers: headers('GET', path) }));
+    c.on('open', () => { lastSeen = Date.now(); retry = 0; status(true); send('subscribe', natives()); });
+    c.on('message', (d) => {
+      lastSeen = Date.now();
+      let m; try { m = JSON.parse(d); } catch { return; }
+      if (m.error_message) return log('ws:', m.error_message);
+      const sym = rev.get(m.instrument), b = +m.bid;
+      if (sym && b > 0) emit(sym, b, +m.ask > 0 ? +m.ask : b);
+    });
+    c.on('pong', () => { lastSeen = Date.now(); });
+    c.on('error', (e) => log('ws:', e.message));
+    c.on('close', () => {
+      if (c !== ws) return;
+      status(false);
+      wsTimer = setTimeout(connect, Math.max(2000, backoff(retry++)));
+    });
+  }
+  hb = setInterval(() => {
+    if (ws?.readyState !== WebSocket.OPEN) return;
+    if (Date.now() - lastSeen > 45000) return ws.terminate();
+    ws.ping();
+  }, 15000);
+  hb.unref?.();
+
+  const need = () => { if (!ready) throw fail('Connecting to Exness…', 503); };
+  return {
+    id: 'exness', label: 'Exness', volume: false, tfs: Object.keys(TF),
+    configured,
+    start: init,
+    ready: () => ready,
+    async symbols() { need(); return [...map.keys()].sort(); },
+    async bars(sym, tf, to, count) {
+      need();
+      const name = map.get(sym), sec = TF[tf];
+      if (!name || !sec) throw fail('Unknown symbol or timeframe', 400);
+      // "to" is exclusive; for the latest bars nudge it past now so the forming candle is included
+      let hi = to >= Date.now() - 5000 ? Date.now() + sec * 1000 : to;
+      const out = new Map();
+      let empty = 0;
+      // Page backwards in exact-size windows (from inclusive, to exclusive) so no call spans more than
+      // PAGE candles. Weekends/holidays return empty windows, so tolerate enough of them to cross ~4 days.
+      for (let page = 0; page < 40 && out.size < count; page++) {
+        const n = Math.max(50, Math.min(PAGE, count - out.size + 20)), lo = hi - n * sec * 1000;
+        if (empty > Math.ceil((4 * 86400) / (n * sec)) + 1) break;
+        const q = qs({ instrument: name, timeframe: tf, price_type: 'bid', from: new Date(lo).toISOString(), to: new Date(hi).toISOString() });
+        const { candles = [] } = await get(host, `/v1/market-data/accounts/${account}/candles?${q}`);
+        empty = candles.length ? 0 : empty + 1;
+        for (const c of candles) {
+          const t = Math.floor(Date.parse(c.time) / 1000), o = c.bid || c;
+          if (Number.isFinite(t) && +o.open > 0) out.set(t, { time: t, open: +o.open, high: +o.high, low: +o.low, close: +o.close, volume: 0 });
+        }
+        hi = lo;
+      }
+      return [...out.values()].sort((a, b) => a.time - b.time).slice(-count);
+    },
+    watch(sym) { want.add(sym); if (map.has(sym)) send('subscribe', [map.get(sym)]); },
+    unwatch(sym) { want.delete(sym); if (map.has(sym)) send('unsubscribe', [map.get(sym)]); },
+  };
+}

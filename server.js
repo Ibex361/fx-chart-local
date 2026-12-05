@@ -7,6 +7,7 @@ import ctrader from './providers/ctrader.js';
 import deriv from './providers/deriv.js';
 import oanda from './providers/oanda.js';
 import capital from './providers/capital.js';
+import exness from './providers/exness.js';
 
 const env = process.env;
 const PORT = +env.PORT || 3000;
@@ -21,7 +22,7 @@ const providers = new Map();
 const started = new Set();
 const up = new Map(); // id -> boolean
 
-for (const make of [ctrader, deriv, oanda, capital]) {
+for (const make of [ctrader, deriv, oanda, capital, exness]) {
   let id;
   const p = make({
     env,
