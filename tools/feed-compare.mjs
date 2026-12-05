@@ -1,4 +1,4 @@
-/* Step 1 of "extend Exness history with cTrader": MEASURE how the two feeds differ. Read-only: it never touches
+/* Step 1 of "extend Exness history with another source": MEASURE how the two feeds differ. Read-only: it never touches
    the chart, alerts or server. Run it in the repo (Termux) with the server stopped:
 
      node --env-file=.env tools/feed-compare.mjs XAUUSD
@@ -6,29 +6,19 @@
      node --env-file=.env tools/feed-compare.mjs XAUUSD --src oanda
      node --env-file=.env tools/feed-compare.mjs USTEC --src oanda --as NAS100USD --ex USTEC
 
-   A = the source (default cTrader/Pepperstone; --src ctrader|oanda|capital|deriv), B = Exness. --as names the
-   instrument on the source (--ct is the old spelling of the same option). Report goes to reports/ (git-ignored) and a summary to the screen. */
+   A = the source (--src ctrader|oanda|capital|deriv, default ctrader), B = Exness. --as names the instrument on
+   the source (--ct is the old spelling of the same option). Report goes to reports/ (git-ignored) and a summary to the screen. */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import ctrader from '../providers/ctrader.js';
-import oanda from '../providers/oanda.js';
-import capital from '../providers/capital.js';
-import deriv from '../providers/deriv.js';
 import exness from '../providers/exness.js';
-import { norm } from '../providers/util.js';
 import * as F from './feed-analysis.mjs';
+import { parseArgs, build, needConfigured } from './sources.mjs';
 
-const argv = process.argv.slice(2), pos = argv.filter((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--'));
-const opt = (n, d) => { const i = argv.indexOf('--' + n); return i >= 0 ? argv[i + 1] : d; };
-const SOURCES = { ctrader, oanda, capital, deriv }, SRC = opt('src', 'ctrader').toLowerCase();
-if (!SOURCES[SRC]) { console.error(`Unknown --src ${SRC}. Choose one of: ${Object.keys(SOURCES).join(', ')}`); process.exit(1); }
-const SYM = norm(pos[0] || 'XAUUSD'), SYM_A = norm(opt('as', opt('ct', SYM))), SYM_B = norm(opt('ex', SYM));
+const { opt, src: SRC, make, SYM, SYM_A, SYM_B } = parseArgs();
 const BATCH = +opt('batch', 1000), M5_WEEKS = +opt('m5-weeks', 8), MAX_CALLS = +opt('max-calls', 120);
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
-const nope = () => {};
 
-const mk = (make) => make({ env: process.env, emit: nope, status: nope, log: (...a) => say(...a) });
-const A = mk(SOURCES[SRC]), B = mk(exness), LA = A.label, LB = B.label;
-for (const p of [A, B]) if (!p.configured) { console.error(`${p.label} is not set up in .env`); process.exit(1); }
+const A = build(make, say), B = build(exness, say), LA = A.label, LB = B.label;
+needConfigured(A, B);
 
 async function ready(p) {
   p.start();
@@ -104,7 +94,7 @@ const NOW = Math.floor(Date.now() / 1000);
     holdout, verdict: v,
   };
   mkdirSync(new URL('../reports/', import.meta.url), { recursive: true });
-  const file = new URL(`../reports/feed-compare-${SRC === 'ctrader' ? '' : SRC + '-'}${SYM}-${new Date().toISOString().slice(0, 10)}.json`, import.meta.url);
+  const file = new URL(`../reports/feed-compare-${SRC}-${SYM}-${new Date().toISOString().slice(0, 10)}.json`, import.meta.url);
   writeFileSync(file, JSON.stringify(report, null, 1));
 
   console.log(`\n=== ${SYM_A} (${LA}) vs ${SYM_B} (${LB}) ===`);

@@ -19,7 +19,8 @@ button.on{background:#2962ff;border-color:#2962ff}#sym{width:90px;text-transform
 </head>
 <body>
 <div id="bar">
-  <input id="sym" value="XAUUSD" title="Symbol (must be in feed-offsets.json)">
+  <select id="src" title="Which borrowed source to compare with Exness"></select>
+  <input id="sym" value="XAUUSD" title="Exness symbol (must be listed for this source in feed-offsets.json)">
   <span id="tfs"></span>
   <input id="end" type="datetime-local" title="Window end, UTC (empty = now)">
   <select id="cnt"><option>300</option><option selected>500</option><option>1000</option></select>
@@ -27,14 +28,15 @@ button.on{background:#2962ff;border-color:#2962ff}#sym{width:90px;text-transform
 </div>
 <div id="stats">Pick a window inside the overlap (Exness history starts about 2019 for Gold) and press Load.</div>
 <div class="pane" id="p1"><span>Exness (real bars)</span><div></div></div>
-<div class="pane" id="p2"><span>Derived from cTrader (offset-shifted, on Exness's grid)</span><div></div></div>
+<div class="pane" id="p2"><span id="lab2">Derived (offset-shifted, on Exness's grid)</span><div></div></div>
 <div class="pane" id="p3"><span>Close difference: derived − Exness</span><div></div></div>
 <script src="/lw.js"></script>
 <script>
 const { createChart, CandlestickSeries, HistogramSeries, CrosshairMode } = LightweightCharts;
 const $ = (id) => document.getElementById(id);
 const TFS = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400, W1: 604800 };
-let tf = localStorage.getItem('cmpTf') || 'H1', data = null;
+let tf = localStorage.getItem('cmpTf') || 'H1', data = null, srcs = [];
+const src = () => srcs.find((x) => x.id === $('src').value);
 const opts = { layout: { background: { color: '#0e1116' }, textColor: '#d1d4dc' }, grid: { vertLines: { color: '#1b1f27' }, horzLines: { color: '#1b1f27' } },
   crosshair: { mode: CrosshairMode.Normal }, rightPriceScale: { minimumWidth: 70 }, timeScale: { timeVisible: true, secondsVisible: false, borderColor: '#2a2e39' } };
 const mk = (id) => createChart($(id).querySelector('div'), opts);
@@ -71,6 +73,7 @@ const f3 = (x) => (Number.isFinite(x) ? x.toFixed(3) : '–');
 const pc = (x) => (Number.isFinite(x) ? (100 * x).toFixed(1) + '%' : '–');
 
 function show({ exness, derived, offset }) {
+  $('lab2').textContent = `Derived from ${src().borrow} (offset-shifted, on Exness's grid)`;
   const dm = new Map(derived.map((b) => [b.time, b]));
   const pairs = exness.filter((b) => dm.has(b.time)).map((b) => [b, dm.get(b.time)]);
   sA.setData(exness.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
@@ -97,9 +100,10 @@ async function load(shiftBars = 0) {
   let end = $('end').value ? Date.parse($('end').value + ':00Z') : Date.now();
   end += shiftBars * n * TFS[tf] * 1000;
   $('end').value = new Date(end).toISOString().slice(0, 16);
-  $('stats').textContent = 'Loading… (older windows take a few seconds: cTrader is paced)';
+  if (!src()) { $('stats').textContent = 'No "Exness + source" is set up. List a symbol for a source in feed-offsets.json, restart the server and reload.'; return; }
+  $('stats').textContent = `Loading… (older windows take a few seconds: ${src().borrow} is paced)`;
   try {
-    const r = await fetch(`/api/compare?symbol=${sym}&tf=${tf}&count=${n}&to=${end}`);
+    const r = await fetch(`/api/compare?src=${$('src').value}&symbol=${sym}&tf=${tf}&count=${n}&to=${end}`);
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.status);
     data = j; show(j);
@@ -110,6 +114,13 @@ const paint = () => $('tfs').querySelectorAll('button').forEach((b) => b.classLi
 $('tfs').onclick = (e) => { const k = e.target.dataset?.tf; if (!k) return; tf = k; localStorage.setItem('cmpTf', k); paint(); load(); };
 $('go').onclick = () => load(); $('prev').onclick = () => load(-1); $('next').onclick = () => load(1);
 paint();
+$('src').onchange = () => { localStorage.setItem('cmpSrc', $('src').value); load(); };
+(async function boot() {
+  try { srcs = (await (await fetch('/api/sources')).json()).filter((x) => x.borrow && x.configured); } catch { return void setTimeout(boot, 1500); }
+  $('src').innerHTML = srcs.map((x) => `<option value="${x.id}">Exness vs ${x.borrow}</option>`).join('');
+  const saved = localStorage.getItem('cmpSrc'); if (srcs.some((x) => x.id === saved)) $('src').value = saved;
+  if (!srcs.length) $('stats').textContent = 'No "Exness + source" is set up. Add the source\'s keys to .env, list a symbol for it in feed-offsets.json, restart the server and reload.';
+})();
 </script>
 </body>
 </html>

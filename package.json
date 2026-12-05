@@ -6,7 +6,8 @@
   "scripts": { "start": "node --env-file=.env server.js", "test": "node --test test/*.test.mjs",
     "compare": "node --env-file=.env tools/feed-compare.mjs",
     "audit": "node --env-file=.env tools/history-audit.mjs",
-    "rebuild-check": "node --env-file=.env tools/rebuild-check.mjs" },
+    "rebuild-check": "node --env-file=.env tools/rebuild-check.mjs",
+    "src-check": "node --env-file=.env tools/src-check.mjs" },
   "engines": { "node": ">=20.6" },
   "dependencies": { "lightweight-charts": "^5.0.0", "ws": "^8.18.0" }
 }

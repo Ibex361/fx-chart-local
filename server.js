@@ -8,7 +8,7 @@ import deriv from './providers/deriv.js';
 import oanda from './providers/oanda.js';
 import capital from './providers/capital.js';
 import exness from './providers/exness.js';
-import exnessExt from './providers/exness-ext.js';
+import { BORROW_FROM, exnessPlus, LEGACY_IDS } from './providers/exness-ext.js';
 
 const env = process.env;
 const PORT = +env.PORT || 3000;
@@ -23,13 +23,16 @@ const providers = new Map();
 const started = new Set();
 const up = new Map(); // id -> boolean
 
-for (const make of [ctrader, deriv, oanda, capital, exness, exnessExt]) {
+/* The "Exness + <source>" providers are built last: they look at the plain sources made before them. */
+const canon = (id) => LEGACY_IDS[id] || id; // ids saved by older versions (exness_ext is now exness_ctrader)
+for (const make of [ctrader, deriv, oanda, capital, exness, ...BORROW_FROM.map((id) => exnessPlus(id))]) {
   let id;
   const p = make({
     env,
     log: (...a) => log(`[${id}]`, ...a),
     emit: (sym, b, a, ts) => onTick(id, sym, b, a, ts),
     base: (other) => use(other), // lets a composite source borrow another source (started on demand)
+    peek: (other) => providers.get(other), // reads another source without starting it
     status: (v) => { if (up.get(id) === v) return; up.set(id, v); broadcast({ status: v ? 'up' : 'down', src: id }); },
   });
   id = p.id;
@@ -37,7 +40,7 @@ for (const make of [ctrader, deriv, oanda, capital, exness, exnessExt]) {
 }
 
 function use(id) {
-  const p = providers.get(id);
+  const p = providers.get(canon(id));
   if (!p) throw fail('Unknown data source', 400);
   if (!p.configured) throw fail(`${p.label} is not set up. Add its keys to .env and restart.`, 400);
   if (!started.has(id)) { started.add(id); p.start(); }
@@ -74,7 +77,7 @@ function onTick(src, sym, b, a, ts) {
 const AFILE = here('./alerts.json');
 let alerts = [];
 try {
-  if (existsSync(AFILE)) alerts = JSON.parse(readFileSync(AFILE, 'utf8')).map((a) => ({ ...a, src: a.src || 'ctrader' }));
+  if (existsSync(AFILE)) alerts = JSON.parse(readFileSync(AFILE, 'utf8')).map((a) => ({ ...a, src: canon(a.src || 'ctrader') }));
 } catch { log('alerts.json unreadable, starting empty'); }
 const saveAlerts = () => writeFileSync(AFILE, JSON.stringify(alerts));
 
@@ -121,7 +124,8 @@ const server = http.createServer(async (req, res) => {
       case '/compare':
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(comparePage);
       case '/api/compare': {
-        const p = use('exness_ext'), sym = norm(q.get('symbol')), tf = q.get('tf');
+        const p = use(q.get('src') || 'exness_ctrader'), sym = norm(q.get('symbol')), tf = q.get('tf');
+        if (!p.compare) throw fail('That source has no borrowed history to compare', 400);
         const count = Math.min(+q.get('count') || 500, 1000), to = +q.get('to') || Date.now();
         return json(res, 200, await p.compare(sym, tf, to, count));
       }
@@ -130,8 +134,8 @@ const server = http.createServer(async (req, res) => {
       case '/lw.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'max-age=86400' }); return res.end(lib);
       case '/api/sources':
-        return json(res, 200, [...providers.values()].map((p) => ({
-          id: p.id, label: p.label, tfs: p.tfs, volume: p.volume, configured: p.configured, up: !!up.get(p.id),
+        return json(res, 200, [...providers.values()].filter((p) => !p.hidden).map((p) => ({
+          id: p.id, label: p.label, tfs: p.tfs, volume: p.volume, configured: p.configured, up: !!up.get(p.id), borrow: p.borrow || null,
         })));
       case '/api/symbols':
         return json(res, 200, await use(q.get('src')).symbols());
@@ -169,7 +173,7 @@ wss.on('connection', (c) => {
   c.on('message', (d) => {
     let m;
     try { m = JSON.parse(d); } catch { return; }
-    const n = norm(m.sub), src = m.src;
+    const n = norm(m.sub), src = canon(m.src);
     if (!n || !providers.get(src)?.configured || (n === c.sym && src === c.src)) return;
     try { use(src); } catch { return; }
     if (c.sym) release(c.src, c.sym);
@@ -184,7 +188,7 @@ alerts = alerts.filter((a) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  const on = [...providers.values()].filter((p) => p.configured).map((p) => p.label);
+  const on = [...providers.values()].filter((p) => p.configured && !p.hidden).map((p) => p.label);
   log(`Chart: http://localhost:${PORT}  (sources: ${on.join(', ')})`);
 });
 process.on('SIGINT', () => process.exit(0));

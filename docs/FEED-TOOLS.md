@@ -1,7 +1,12 @@
 # Feed tools guide
 
-How to measure whether a cTrader (Pepperstone) price feed can stand in for the Exness feed, and how to
-switch borrowed history on for an instrument in the **Exness + history** source.
+How to measure whether another broker's price feed (cTrader/Pepperstone, OANDA, Capital.com or Deriv) can
+stand in for the Exness feed, and how to switch borrowed history on for an instrument in the matching
+**Exness + <source>** chart source (Exness + cTrader, Exness + OANDA, Exness + Capital.com, Exness + Deriv).
+
+No source is special. Every tool takes `--src ctrader|oanda|capital|deriv` (default `ctrader`, only so that
+older commands keep working), and every source has its own offsets. Below, **the source** means whichever one
+you picked with `--src`.
 
 All tools are **read-only**. They never place orders, change settings or touch the chart, alerts or
 server state. They write reports to `reports/` (git-ignored).
@@ -10,9 +15,10 @@ server state. They write reports to `reports/` (git-ignored).
 
 ## 1. The goal and the method
 
-Exness's own history is short (about 2019 for Gold). cTrader's goes much further back (daily bars to 1998
-for Gold). If cTrader's bars can be turned into "what Exness would have shown", the Exness chart can
-reach back as far as cTrader's data allows.
+Exness's own history is short (about 2019 for Gold). Other brokers' goes further back (cTrader's daily bars
+reach 1998 for Gold). If a source's bars can be turned into "what Exness would have shown", the Exness chart
+can reach back as far as that source's data allows. Each source must be measured on its own: the same
+instrument can be a constant offset on one source and drift on another.
 
 Neither broker applies a documented formula to its feed, so the relationship is **measured**, not
 derived. The process has five questions, each answered by one step:
@@ -20,22 +26,25 @@ derived. The process has five questions, each answered by one step:
 | Question | Step | Tool |
 |---|---|---|
 | Are the two feeds aligned in time, and how large and stable is the price difference? | 2 | `feed-compare` |
-| How far back does cTrader have usable intraday data? | 3 | `history-audit` |
-| Can Exness's H4/D1/W1 bars be rebuilt from cTrader's hourly bars? | 4 | `rebuild-check` |
+| How far back does the source have usable intraday data? | 3 | `history-audit` |
+| Can Exness's H4/D1/W1 bars be rebuilt from the source's hourly bars? | 4 | `rebuild-check` |
 | Is the result good enough to turn on? | 5 | `feed-offsets.json` |
 | Does it look right on real charts? | 6 | `/compare` page |
 
-`ct-check` is separate: it only diagnoses cTrader login problems.
+`src-check` (any source: login, instrument names, daily depth) and `ct-check` (cTrader login problems only) are
+separate helpers.
 
 How borrowed history is built (so the results make sense):
 
 - Where Exness has bars, they are shown **unchanged**.
-- Before Exness's first bar, older bars come from cTrader, **minus the offset**.
-- M1, M5, M15, M30 and H1 are cTrader's own bars, shifted.
-- H4, D1 and W1 are **rebuilt from cTrader H1 bars** on Exness's fixed UTC grid, because the two brokers
+- Before Exness's first bar, older bars come from the source, **minus the offset**.
+- M1, M5, M15, M30 and H1 are the source's own bars, shifted.
+- H4, D1 and W1 are **rebuilt from the source's H1 bars** on Exness's fixed UTC grid, because the two brokers
   open their days at different hours.
-- Before cTrader's H1 history starts, D1 and W1 come from cTrader's own daily bars. Those use a different
+- Before the source's H1 history starts, D1 and W1 come from its own daily bars. Those use a different
   day boundary, so their open and close are approximate.
+- A source that lacks a timeframe (Deriv has no W1) simply cannot extend that timeframe: the chart then
+  shows Exness's own bars only and the server log says why.
 
 ---
 
@@ -44,8 +53,9 @@ How borrowed history is built (so the results make sense):
 - **Stop the chart server** (Ctrl+C in the `npm start` session). The tools open their own broker
   connections, and the Exness rate limit belongs to the account, so a running server competes with them.
 - Keep the phone awake: `termux-wake-lock`. Some tools run for several minutes.
-- `.env` must contain the cTrader keys (`CT_CLIENT_ID`, `CT_CLIENT_SECRET`, `CT_ACCESS_TOKEN`, and
-  `CT_ENV` matching the account: `demo` or `live`) and the Exness keys (`EXNESS_API_KEY`,
+- `.env` must contain the keys of the source you test (for cTrader: `CT_CLIENT_ID`, `CT_CLIENT_SECRET`,
+  `CT_ACCESS_TOKEN` and `CT_ENV` matching the account, `demo` or `live`; for OANDA `OANDA_TOKEN`; for
+  Capital.com `CAPITAL_API_KEY`, `CAPITAL_EMAIL`, `CAPITAL_PASSWORD`; Deriv needs none) and the Exness keys (`EXNESS_API_KEY`,
   `EXNESS_PRIVATE_KEY`, `EXNESS_ACCOUNT_ID`, `EXNESS_GATEWAY_URL`). If a tool says a source "is not set
   up in .env", one of those is missing.
 - The phone clock must be automatic. Exness signatures are valid for about 10 seconds.
@@ -64,6 +74,7 @@ The npm scripts only add `--env-file=.env` and the tool path:
 | `npm run compare -- ...` | `node --env-file=.env tools/feed-compare.mjs ...` |
 | `npm run audit -- ...` | `node --env-file=.env tools/history-audit.mjs ...` |
 | `npm run rebuild-check -- ...` | `node --env-file=.env tools/rebuild-check.mjs ...` |
+| `npm run src-check -- ...` | `node --env-file=.env tools/src-check.mjs ...` |
 | `npm test` | all tests |
 
 Keep the `--` before your options when using npm. Without it npm swallows them. `ct-check` has no npm
@@ -79,9 +90,10 @@ curl -s "localhost:3000/api/symbols?src=ctrader" | tr ',' '\n' | grep -i NAME
 curl -s "localhost:3000/api/symbols?src=exness"  | tr ',' '\n' | grep -i NAME
 
 # stop the server, then:
-npm run compare -- EXNAME --ct CTNAME --ex EXNAME      # 1. offset, drift, time alignment
-npm run audit -- CTNAME --from 1998                    # 2. how deep cTrader intraday goes
-npm run rebuild-check -- EXNAME --ct CTNAME --ex EXNAME --offset X   # 3. H4/D1/W1 rebuild test
+npm run compare -- EXNAME --src SRC --as SRCNAME --ex EXNAME      # 1. offset, drift, time alignment
+npm run audit -- SRCNAME --src SRC --from 1998                    # 2. how deep the source's intraday goes
+npm run rebuild-check -- EXNAME --src SRC --as SRCNAME --ex EXNAME --offset X   # 3. H4/D1/W1 rebuild test
+# SRC is ctrader, oanda, capital or deriv (default ctrader)
 
 # edit feed-offsets.json (section 4.5), then
 npm start                                              # 4. open /compare and check windows
@@ -107,26 +119,27 @@ Names are normalised: `EUR_USD`, `EUR/USD` and `EURUSD` are the same symbol.
 
 Naming rule used everywhere below:
 
-- `--ct` is the **cTrader** name, `--ex` is the **Exness** name.
-- To compare a different source against Exness, add `--src ctrader|oanda|capital|deriv` (default `ctrader`). Then
-  `--as` is the name on that source (`--ct` still works as the same option). Example:
-  `npm run compare -- USTEC --src oanda --as NAS100USD --ex USTEC`. List its names with
-  `curl -s "localhost:3000/api/symbols?src=oanda"`. Reports for a non-cTrader source are named
-  `reports/feed-compare-<src>-<SYMBOL>-<date>.json`, so they never overwrite the cTrader report.
-- Only the measuring step (`feed-compare`) takes `--src`. Borrowing history in the chart, `history-audit`,
-  `rebuild-check` and `feed-offsets.json` still use cTrader only.
-- In `feed-offsets.json` the key is the **Exness** name and `ct` is the cTrader name.
+- `--src` picks the source: `ctrader`, `oanda`, `capital` or `deriv` (default `ctrader`).
+- `--as` is the instrument's name **on that source**. `--ct` is the old spelling of the same option.
+- `--ex` is the **Exness** name.
+- List a source's names with `curl -s "localhost:3000/api/symbols?src=oanda"`, or without the server:
+  `npm run src-check -- oanda XAUUSD` (it also prints close matches when the name does not exist, and the
+  first and last daily bar).
+- Reports are named `reports/<tool>-<src>-<SYMBOL>-<date>.json`, so two sources never overwrite each other.
+  Each report also records the source in a `source` field.
+- In `feed-offsets.json` the key is the **Exness** name, then the source (section 4.5).
 
 ### 4.2 `feed-compare`: offset, drift and time alignment
 
 ```
-npm run compare -- SYMBOL [--ct NAME] [--ex NAME] [--m5-weeks N] [--batch N] [--max-calls N]
+npm run compare -- SYMBOL [--src SRC] [--as NAME] [--ex NAME] [--m5-weeks N] [--batch N] [--max-calls N]
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
 | `SYMBOL` (positional) | `XAUUSD` | Name used for both sides unless overridden. Also names the report file. |
-| `--ct NAME` | SYMBOL | cTrader symbol. |
+| `--src SRC` | ctrader | The source to compare with Exness: `ctrader`, `oanda`, `capital` or `deriv`. |
+| `--as NAME` | SYMBOL | Instrument name on the source (`--ct NAME` is the same option). |
 | `--ex NAME` | SYMBOL | Exness symbol. |
 | `--m5-weeks N` | 8 | Number of one-week M5 windows, spread across the overlap, sampled for the 5-minute check. |
 | `--batch N` | 1000 | Bars requested per call. Lower it if a broker rejects large ranges. |
@@ -138,7 +151,7 @@ What it does, in four stages (printed as it runs):
    later of the two start dates.
 2. **Hourly history** over the whole overlap. This is the main sample.
 3. **Five-minute windows**: `--m5-weeks` windows of one week each, spread across the overlap.
-4. **Analysis**, then the summary and a JSON report in `reports/feed-compare-SYMBOL-DATE.json`.
+4. **Analysis**, then the summary and a JSON report in `reports/feed-compare-SRC-SYMBOL-DATE.json`.
 
 It takes several minutes. Sending me the JSON report is the easiest way to get a second opinion.
 
@@ -163,7 +176,7 @@ VERDICT: offset
 | `History` | First bar of each feed and the overlap size. Overlap bar counts are H1 and M5 pairs found on both sides. | Overlap of several years. A very short overlap limits every later test. |
 | `Time shift` | Whole-bar shift that best lines the feeds up. `(not clear = none)` means no shift was clearly better, treated as 0. A shift counts as clear when the best score beats the runner-up by 30%. | `0 bar(s)` on both H1 and M5. |
 | `D1 opens` | Modal daily-bar open in UTC for northern winter and summer. | If they differ between brokers (as for Gold) D1/W1 must be rebuilt, which the source does automatically. |
-| `Close diff (cT - Ex)` | Cross-broker close difference, cTrader minus Exness. **`median` is the offset to use.** `MAD` is the typical scatter around it, `p95|d|` the 95th percentile of the absolute difference. `typical H1 range` is the median hourly high-low range of Exness. | MAD and p95 small compared with the typical range. |
+| `Close diff (<source> - Exness)` | Cross-broker close difference, the source minus Exness. **`median` is the offset to use.** `MAD` is the typical scatter around it, `p95|d|` the 95th percentile of the absolute difference. `typical H1 range` is the median hourly high-low range of Exness. | MAD and p95 small compared with the typical range. |
 | `High/Low mismatch vs range` | Median gap between the two feeds' highs (and lows) divided by the typical bar range. | A few percent. Wicks never match exactly, because per-bar noise is irreducible. |
 | `Drift: X per year, scale Y` | `X` is how fast the monthly offset moves, in price units per year. `scale` is the slope of the difference against price level (`0.0001` = a 0.01 % scale error). | Both near 0. |
 | `noise/range` per year | Yearly MAD of the difference divided by that year's typical bar range. | Small and similar every year. As a guideline, under about 0.05. |
@@ -187,20 +200,21 @@ Notes that can follow the verdict:
 - `DRIFT: offset moves N bar-ranges per year - a single constant is not enough...` (printed when the
   drift exceeds 0.05 bar-ranges per year)
 
-### 4.3 `history-audit`: how deep is cTrader's intraday history
+### 4.3 `history-audit`: how deep is the source's intraday history
 
 ```
-npm run audit -- CTNAME [--from YEAR]
+npm run audit -- SRCNAME [--src SRC] [--from YEAR]
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
-| `CTNAME` (positional) | `XAUUSD` | **cTrader** symbol name. This tool uses cTrader only and has no `--ct` or `--ex`. |
+| `SRCNAME` (positional) | `XAUUSD` | Symbol name **on the source**. This tool reads the source only (Exness is not needed), so it has no `--as` or `--ex`. |
+| `--src SRC` | ctrader | The source to audit: `ctrader`, `oanda`, `capital` or `deriv`. |
 | `--from YEAR` | 1998 | First year to check. A non-numeric value stops with an error. |
 
 For every year from `--from` to the current year it probes one mid-year Wednesday (12:00 UTC) and one
 mid-week window of hourly bars. About 140 paced calls, a few minutes. Report:
-`reports/history-audit-SYMBOL-DATE.json`.
+`reports/history-audit-SRC-SYMBOL-DATE.json`.
 
 #### Reading the output
 
@@ -227,18 +241,19 @@ minute borrowing starts. Before the H1 start, only daily and weekly bars are ava
 ### 4.4 `rebuild-check`: can H4/D1/W1 be rebuilt?
 
 ```
-npm run rebuild-check -- SYMBOL [--ct NAME] [--ex NAME] --offset X
+npm run rebuild-check -- SYMBOL [--src SRC] [--as NAME] [--ex NAME] --offset X
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
 | `SYMBOL` (positional) | `XAUUSD` | Used for both sides unless overridden. Also names the report file. |
-| `--ct NAME` / `--ex NAME` | SYMBOL | cTrader / Exness symbol names. |
-| `--offset X` | **0.065** | Price offset to subtract from cTrader. **The default is Gold's value. Always pass your own** (the `median` from `feed-compare`, or 0). |
+| `--src SRC` | ctrader | The source whose bars are used for the rebuild. |
+| `--as NAME` / `--ex NAME` | SYMBOL | Source / Exness symbol names (`--ct` also works for `--as`). |
+| `--offset X` | **0.065** | Price offset to subtract from the source's prices. **The default is Gold's value. Always pass your own** (the `median` from `feed-compare`, or 0). |
 
 It downloads Exness's real H4, D1 and W1 bars and cTrader's H1 and D1 bars, rebuilds each Exness bar from
 the H1 bars on Exness's fixed UTC grid, and scores the rebuild against the real thing over the period both
-exist. Report: `reports/rebuild-check-SYMBOL-DATE.json`.
+exist. Report: `reports/rebuild-check-SRC-SYMBOL-DATE.json`.
 
 #### Reading the output
 
@@ -262,7 +277,7 @@ Exness bars on one fixed grid: H4 1 (opens 00:00 UTC), D1 1 (opens 00:00 UTC), W
 Rows:
 
 - **`rebuilt X from H1`**: the method used for borrowed history in the intraday era.
-- **`cTrader own D1, shifted / as is`**: the fallback used before cTrader's hourly history starts. This
+- **`<source> own D1, shifted / as is`**: the fallback used before the source's hourly history starts. This
   shows how approximate that old stretch will be.
 - **`Exness bars on one fixed grid`**: the share of Exness bars that sit on a single fixed UTC grid, and
   the modal open time. The rebuild assumes a fixed grid, so this should be 1 (or very close).
@@ -271,16 +286,23 @@ Rows:
 
 ```
 {
-  "XAUUSD": 0.065,
-  "USTEC": { "offset": 12.5, "ct": "US100" }
+  "XAUUSD": { "ctrader": 0.065, "oanda": 0.11 },
+  "USTEC": { "oanda": { "offset": 12.5, "sym": "NAS100USD" } }
 }
 ```
 
-- The **key is the Exness name**. This is what the chart asks for.
-- A bare number means the cTrader name is the same. Use the object form when the names differ.
-- `offset` is **subtracted** from cTrader prices: `Exness price = cTrader price - offset`. Use the
-  `median` from `feed-compare` (cTrader minus Exness).
-- `0` is valid: it borrows cTrader bars unchanged.
+- The **first key is the Exness name**. This is what the chart asks for.
+- The **second key is the source** (`ctrader`, `oanda`, `capital`, `deriv`). Each source has its own offset
+  for the same instrument, because each broker's feed differs from Exness's in its own way. Measure each one
+  separately.
+- A bare number means the source's name is the same as Exness's. Use `{ "offset": X, "sym": "NAME" }` when
+  the names differ.
+- `offset` is **subtracted** from the source's prices: `Exness price = source price - offset`. Use the
+  `median` from `feed-compare` (source minus Exness).
+- `0` is valid: it borrows the source's bars unchanged.
+- The old forms still load and mean cTrader: `"XAUUSD": 0.065` and `"USTEC": { "offset": 1.5, "ct": "US100" }`.
+- A chart source **Exness + <source>** appears in the picker only when at least one symbol is listed for that
+  source. Add the entry, restart, and it shows up (as "not set up" if the source's keys are missing).
 - Symbols **not listed** behave exactly like plain Exness.
 - **Restart the server** after editing the file. It is read once at start.
 - To switch an instrument off again, delete its entry and restart.
@@ -294,13 +316,18 @@ How borrowing behaves in the chart:
 - Per request, the borrow is capped at 400 H4 bars, 300 D1 bars and 60 W1 bars. You get more as you
   scroll further.
 - Live prices and alerts always come from Exness.
+- Pick the source in the chart's source picker: **Exness + cTrader**, **Exness + OANDA** and so on. They share
+  Exness's live feed and request queue; only the older bars differ. Alerts set on the old name
+  "Exness + history" carry over to **Exness + cTrader**.
 
 ### 4.6 The `/compare` page
 
-Open `http://localhost:3000/compare` with the server running. It shows one window three ways:
+Open `http://localhost:3000/compare` with the server running. The first box picks the source ("Exness vs
+OANDA" and so on; it lists the sources that have symbols in `feed-offsets.json` and are set up). It shows one
+window three ways:
 
 1. **Top:** Exness's real bars.
-2. **Middle:** the same window rebuilt only from cTrader (offset-shifted, on Exness's grid): exactly how
+2. **Middle:** the same window rebuilt only from the chosen source (offset-shifted, on Exness's grid): exactly how
    borrowed history is made.
 3. **Bottom:** close difference per bar, derived minus Exness.
 
@@ -314,7 +341,7 @@ Controls:
 | Timeframe | M1 to W1. The choice is remembered. |
 | End date | Window end, **UTC**. Empty means now. |
 | 300 / 500 / 1000 | Number of bars in the window. For D1 the effective cap is 300, H4 400, W1 60. |
-| Load | Fetches the window. Older windows take a few seconds because cTrader requests are paced. |
+| Load | Fetches the window. Older windows take a few seconds because the source's requests are paced. |
 | Earlier / Later | Moves the end date by one window. |
 
 Stats line:
@@ -343,7 +370,19 @@ Check at least these windows:
 This page can only test the overlap period. The borrowed zone before Exness exists cannot be compared,
 because there is nothing to compare against.
 
-### 4.7 `ct-check`: cTrader login diagnostic
+### 4.7 `src-check` and `ct-check`: login and name diagnostics
+
+`src-check` works for any source:
+
+```
+npm run src-check -- oanda XAUUSD
+```
+
+It logs in, prints how many instruments the source lists and its timeframes, and, when you pass a symbol,
+says whether the name exists (with close names if not) and the first and last daily bar. Server stopped. If
+it says the source is "not set up in .env", add its keys. Use it first when a `--as` name is rejected.
+
+#### `ct-check`: cTrader login diagnostic
 
 ```
 node --env-file=.env tools/ct-check.mjs
@@ -373,7 +412,7 @@ number.
 
 | Verdict / note | What it means | What to do |
 |---|---|---|
-| `VERDICT: offset` and no `DRIFT` note | A constant offset clearly beats raw cTrader, and the offset is stable. | **Good case.** Use the printed `median` as the offset. Continue to `history-audit` and `rebuild-check`. |
+| `VERDICT: offset` and no `DRIFT` note | A constant offset clearly beats the raw source, and the offset is stable. | **Good case.** Use the printed `median` as the offset. Continue to `history-audit` and `rebuild-check`. |
 | `VERDICT: identity` | A constant offset gives no clear gain (under 10 % better). The feeds already agree closely, or the holdout was too small to prove otherwise. | Check the numbers: if the holdout errors are small (a few percent of range) borrowing raw is fine. Enable the symbol with `"offset": 0`. If the holdout errors are **large**, do not enable it. The feeds differ in a way a constant does not fix. |
 | `VERDICT: linear` | A slope fits better than a constant, meaning the difference scales with price. | **Not supported yet.** `feed-offsets.json` only accepts a constant. Do not enable the symbol. Share the report with me so a scaled transform can be added. |
 | `DRIFT: ...` note | The offset moves over time by more than 0.05 bar-ranges per year, typical of futures-based CFDs, where each broker rolls contracts differently. A single constant would be right in some years and wrong in others. | **Do not enable.** Look at the `byYear` medians in the report JSON. If they jump in steps (roll dates), the instrument needs a back-adjusted offset, which is not built yet. |
@@ -391,8 +430,8 @@ number.
 | Overlap H1 bar count much lower than expected | Pulls were capped. Re-run with a higher `--max-calls`. |
 | `noise/range` grows in some years | The feeds disagree more in those years. Look at what changed (the instrument, a contract roll, a data-source change) before trusting borrowed data from that period. |
 | `High/Low mismatch` large (for example above 0.1) | Highs and lows differ a lot. Structure will match, but wicks will not. Judge on the `/compare` page whether that is acceptable. |
-| `Failed: cTrader has no symbol X (use --ct / --ex to name it)` | Wrong symbol name. Look the names up (section 4.1) and pass `--ct` and `--ex`. |
-| `Failed: ... did not become ready in 60 s` | The broker connection did not come up. Run `ct-check` for cTrader. For Exness check the keys, the gateway URL and the phone clock. |
+| `Failed: <source> has no symbol X (use --as / --ex to name it)` | Wrong symbol name. Look the names up (section 4.1, or `src-check`) and pass `--as` and `--ex`. |
+| `Failed: ... did not become ready in 60 s` | The broker connection did not come up. Run `src-check` for the source (`ct-check` for cTrader login errors). For Exness check the keys, the gateway URL and the phone clock. |
 | `Failed: no daily bars returned by one of the feeds` | The symbol exists but has no data. Check the names and that the instrument is tradable. |
 
 ### 5.3 `history-audit` results
@@ -401,7 +440,7 @@ number.
 |---|---|
 | `D1:yes` for all years, `H1:no` before a year | Hourly borrowing starts at the first `H1:yes` year. Earlier than that, only the approximate daily/weekly bars are available. Expect them in the chart as the muted daily-only stretch. |
 | `M1:no M5:no` but `H1:yes` in a year | Minute borrowing starts later than hourly. M1 and M5 charts will only reach back to the first `M1/M5:yes` year. |
-| All timeframes `no` for every year | Wrong cTrader name, or the instrument has no history. Check the name. |
+| All timeframes `no` for every year | Wrong name on the source, or the instrument has no history. Check the name with `src-check`. |
 | `H1 bars` well below 46 to 48 in a full-data year | Gaps in that year. Check how `gap` and the `/compare` page look there. |
 | Large `flat %` in some years | Filled or interpolated data. Do not trust borrowed intraday bars from those years for detailed work. |
 | `range %` shifts abruptly between years | The data source changed. Be careful with that boundary, and check the `/compare` page near it if it is in the overlap. |
@@ -414,7 +453,7 @@ number.
 | `rebuilt D1 / H4 / W1`: `cover` about 0.99 or higher, errors of a few percent of range or less, `close<10%` about 95 % or higher | The rebuild is trustworthy. Enable the symbol. |
 | `cover` clearly below 1 | Exness has bars the rebuild does not reproduce (for example Sunday stub bars when the instrument's week starts in a different place). Look at which period is missing, and judge the effect on the `/compare` page. |
 | `Exness bars on one fixed grid` clearly below 1 for a timeframe | Exness's D1, W1 or H4 bars do not sit on one fixed UTC grid (for example they follow DST). The rebuild would put bars in the wrong place. **Do not rely on H4/D1/W1 borrowing for that symbol.** Share the report with me. |
-| `cTrader own D1, shifted` much worse than `rebuilt D1` | Expected. It shows how approximate the pre-hourly daily stretch will be. If it is very poor, treat that old stretch as indicative only. |
+| `<source> own D1, shifted` much worse than `rebuilt D1` | Expected. It shows how approximate the pre-hourly daily stretch will be. If it is very poor, treat that old stretch as indicative only. |
 | `rebuilt W1` open error larger than the others | Normal. The Sunday-evening open is where the two brokers differ most. |
 | Result looks wrong and you did not pass `--offset` | You used Gold's default (0.065). Re-run with the right offset. |
 
@@ -458,8 +497,9 @@ These are expectations to test, not facts. Always measure.
 | Exness `got a web page (...)` | The gateway URL points at a website or firewall, not the API | Check `EXNESS_GATEWAY_URL` |
 | cTrader `Cannot route request` | cTrader cannot reach the broker's trading environment (a cTrader/broker-side problem) or `CT_ENV` or `CT_ACCOUNT_ID` is wrong | Run `ct-check`; retry later |
 | `history-audit` report is empty | Old bug, fixed | `git pull` |
-| Exness + history shows no older bars | cTrader not connected yet, or the symbol is not in `feed-offsets.json` | Check the server log for `[ctrader] ready`, then scroll again |
-| Exness + history shows rate-limit messages | Old behaviour, fixed (the source now skips Exness once its start is known, and shares one request queue) | `git pull` |
+| Exness + <source> shows no older bars | The source is not connected yet, the symbol is not listed for that source in `feed-offsets.json` (or the file was not restarted after editing), or the source lacks that timeframe | Check the server log (for example `[oanda] ready`, or `no borrowed history for ... has no W1 bars`), then scroll again |
+| A source's "Exness + <source>" is missing from the picker | No symbol is listed for it in `feed-offsets.json` | Add an entry (section 4.5) and restart |
+| Exness + <source> shows rate-limit messages | Old behaviour, fixed (the source now skips Exness once its start is known, and shares one request queue) | `git pull` |
 | `npm test` fails after an edit | A change broke an existing behaviour | Read the failing test name; do not commit until it passes |
 
 ---
@@ -468,16 +508,16 @@ These are expectations to test, not facts. Always measure.
 
 ### Sign convention and units
 
-- Differences are always **cTrader minus Exness**.
-- `offset` is subtracted from cTrader: `Exness price = cTrader price - offset`.
+- Differences are always **source minus Exness**.
+- `offset` is subtracted from the source: `Exness price = source price - offset`.
 - Errors in `rebuild-check` and the holdout are **fractions of the bar's own range**, so they are
   comparable between instruments.
 - Prices are **bid** prices.
 
 ### Bar tags in borrowed history
 
-- `x = 1`: derived from cTrader intraday bars (M1 to H1 as they are, H4/D1/W1 rebuilt from H1).
-- `x = 2`: derived from cTrader's own daily bars (before its hourly history starts). The day boundary
+- `x = 1`: derived from the source's intraday bars (M1 to H1 as they are, H4/D1/W1 rebuilt from H1).
+- `x = 2`: derived from the source's own daily bars (before its hourly history starts). The day boundary
   differs, so open and close are approximate.
 
 ### Thresholds used by the code
@@ -498,25 +538,28 @@ the code.
 |---|---|
 | `feed-offsets.json` | Which instruments are borrowed, and their offsets |
 | `tools/feed-compare.mjs` | Offset, drift and time alignment |
-| `tools/history-audit.mjs` | Depth of cTrader history |
+| `tools/history-audit.mjs` | Depth of a source's history |
+| `tools/src-check.mjs` | Login, names and daily depth of any source |
+| `tools/sources.mjs` | Shared `--src` / `--as` handling for the tools |
 | `tools/rebuild-check.mjs` | H4/D1/W1 rebuild accuracy |
 | `tools/ct-check.mjs` | cTrader login diagnostic |
 | `tools/feed-analysis.mjs` | Shared analysis functions (tested) |
 | `tools/history.mjs` | Shared history paging |
-| `providers/exness-ext.js` | The "Exness + history" source |
+| `providers/exness-ext.js` | The "Exness + <source>" sources (one per source id: `exness_ctrader`, `exness_oanda`, `exness_capital`, `exness_deriv`) |
 | `public/compare.html` | The `/compare` page |
 | `reports/` | JSON reports (git-ignored) |
 
 ### Environment variables used by the tools
 
-`CT_CLIENT_ID`, `CT_CLIENT_SECRET`, `CT_ACCESS_TOKEN`, `CT_ENV`, `CT_ACCOUNT_ID` (optional), and
-`EXNESS_API_KEY`, `EXNESS_PRIVATE_KEY`, `EXNESS_ACCOUNT_ID`, `EXNESS_GATEWAY_URL`,
+For the source you test: cTrader `CT_CLIENT_ID`, `CT_CLIENT_SECRET`, `CT_ACCESS_TOKEN`, `CT_ENV`, `CT_ACCOUNT_ID`
+(optional); OANDA `OANDA_TOKEN`, `OANDA_ENV`, `OANDA_ACCOUNT_ID` (optional); Capital.com `CAPITAL_API_KEY`,
+`CAPITAL_EMAIL`, `CAPITAL_PASSWORD`, `CAPITAL_ENV`; Deriv none. For Exness: `EXNESS_API_KEY`, `EXNESS_PRIVATE_KEY`, `EXNESS_ACCOUNT_ID`, `EXNESS_GATEWAY_URL`,
 `EXNESS_ACCESS_POINT` (optional), `EXNESS_MAX_CANDLES` (optional), `EXNESS_MIN_GAP_MS` (optional pause
 between Exness candle calls, default 400).
 
 ---
 
-## 9. Worked example: Gold (XAUUSD), 5 Dec 2026
+## 9. Worked example: Gold (XAUUSD) from cTrader, 5 Dec 2026
 
 | Step | Result |
 |---|---|

@@ -12,7 +12,7 @@ Pick the source from the dropdown at the top-left of the chart. Your choice is r
 | **Capital.com** | Account + API key | M1 to W1 | Yes |
 | **cTrader** | Open API app + access token | M1 to W1 | Yes |
 | **Exness** | Trading API key (read access) + account number | M1 to W1 | No |
-| **Exness + history** | Exness and cTrader both set up | M1 to W1 | No |
+| **Exness + cTrader / OANDA / Capital.com / Deriv** | Exness and that source both set up, and a symbol listed for it in `feed-offsets.json` | M1 to W1 (Deriv: no W1) | No |
 
 Sources you haven't configured show as "(not set up)". A source connects only when you first select
 it, so unused ones cost nothing. Prices differ slightly between brokers because each feeds its own quotes.
@@ -50,14 +50,20 @@ Open http://localhost:3000 in Chrome or Samsung Internet.
   Candles and the live chart use bid prices. Signatures are only valid for about 10 seconds, so keep the
   phone clock automatic.
 
-## Exness + history
-Exness's own history is short (about 2019 for Gold). This source shows Exness bars as they are and, when you
-scroll back past where they start, fills in older bars from cTrader: shifted by a measured price offset and, for
-H4/D1/W1, rebuilt on Exness's own UTC grid. Borrowed candles are drawn muted with a marker at the seam; the stretch
-before cTrader's hourly data (about 2011 for Gold) is daily/weekly only and its day boundary differs, so open and
-close there are approximate. Only symbols listed in `feed-offsets.json` are borrowed
-(`{"XAUUSD": 0.065}`, or `{"USTEC": {"offset": 1.5, "ct": "US100"}}` when cTrader names it differently).
-Measure an offset first: `npm run compare -- SYMBOL`, then `npm run rebuild-check -- SYMBOL --offset X`.
+## Exness + <source> (borrowed history)
+Exness's own history is short (about 2019 for Gold). Each of these sources shows Exness bars as they are and,
+when you scroll back past where they start, fills in older bars from the other source: **Exness + cTrader**,
+**Exness + OANDA**, **Exness + Capital.com** and **Exness + Deriv**. Older bars are shifted by a price offset measured
+for that source and, for H4/D1/W1, rebuilt on Exness's own UTC grid. Borrowed candles are drawn muted with a marker
+at the seam; where the other source has only daily data, its day boundary differs, so open and close there are
+approximate. Live prices and alerts always come from Exness.
+
+Only symbols listed in `feed-offsets.json` are borrowed, per source (Exness name first, then the source; `sym`
+when the source names the instrument differently):
+`{"XAUUSD": {"ctrader": 0.065}, "USTEC": {"oanda": {"offset": 12.5, "sym": "NAS100USD"}}}`.
+A source appears in the picker once it has at least one symbol. The old `{"XAUUSD": 0.065}` form still means cTrader.
+Measure an offset first: `npm run compare -- SYMBOL --src oanda`, then
+`npm run rebuild-check -- SYMBOL --src oanda --offset X`. Every tool takes `--src ctrader|oanda|capital|deriv`.
 The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](docs/FEED-TOOLS.md).
 
 ## Notes
@@ -74,6 +80,6 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
 ## Layout
 ```
 server.js            HTTP + browser WebSocket, alerts, subscriptions
-providers/*.js       one file per source: ctrader, deriv, oanda, capital, exness (+ util.js)
+providers/*.js       one file per source: ctrader, deriv, oanda, capital, exness, exness-ext (+ util.js)
 public/index.html    chart UI
 ```

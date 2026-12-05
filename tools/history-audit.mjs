@@ -1,19 +1,19 @@
-/* Step 2b: how far back is the cTrader history usable, per timeframe, and does its quality change over the years?
-   Read-only; cTrader only (Exness is not needed). Run with the server stopped:
-     node --env-file=.env tools/history-audit.mjs XAUUSD [--from 1998] */
+/* Step 2b: how far back is a source's history usable, per timeframe, and does its quality change over the years?
+   Read-only; the source only (Exness is not needed). Run with the server stopped:
+     node --env-file=.env tools/history-audit.mjs XAUUSD [--src oanda] [--from 1998]
+   The symbol is the name on the source. --src is ctrader|oanda|capital|deriv (default ctrader). */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import ctrader from '../providers/ctrader.js';
-import { norm } from '../providers/util.js';
 import * as F from './feed-analysis.mjs';
+import { parseArgs, build, needConfigured } from './sources.mjs';
 
-const argv = process.argv.slice(2), SYM = norm(argv.find((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--')) || 'XAUUSD');
+const { argv, src: SRC, make, SYM } = parseArgs();
 const fi = argv.indexOf('--from'), FROM = fi >= 0 ? +argv[fi + 1] : 1998, THIS = new Date().getUTCFullYear();
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const STEP = { M1: 60, M5: 300, H1: 3600, D1: 86400 };
 
-const A = ctrader({ env: process.env, emit() {}, status() {}, log: say });
-if (!A.configured) { console.error('cTrader is not set up in .env'); process.exit(1); }
+const A = build(make, say);
+needConfigured(A);
 
 async function bars(tf, toMs, count) {
   for (let i = 0; ; i++) {
@@ -29,8 +29,8 @@ if (!Number.isInteger(FROM) || FROM < 1970) { console.error('--from needs a year
 (async () => {
   A.start();
   for (let i = 0; i < 120 && !A.ready(); i++) await sleep(500);
-  if (!A.ready()) throw new Error('cTrader did not become ready');
-  if (!(await A.symbols()).includes(SYM)) throw new Error(`cTrader has no symbol ${SYM}`);
+  if (!A.ready()) throw new Error(`${A.label} did not become ready`);
+  if (!(await A.symbols()).includes(SYM)) throw new Error(`${A.label} has no symbol ${SYM}`);
 
   const rows = [];
   for (let y = FROM; y <= THIS; y++) {
@@ -49,8 +49,8 @@ if (!Number.isInteger(FROM) || FROM < 1970) { console.error('--from needs a year
       row.h1Week.n ? `flat ${(row.h1Week.flatFrac * 100).toFixed(0)}% range ${row.h1Week.medRangePct.toFixed(3)}% gap ${row.h1Week.maxGapSteps}` : '');
   }
   mkdirSync(new URL('../reports/', import.meta.url), { recursive: true });
-  const f = `reports/history-audit-${SYM}-${new Date().toISOString().slice(0, 10)}.json`;
-  writeFileSync(new URL('../' + f, import.meta.url), JSON.stringify({ symbol: SYM, generated: new Date().toISOString(), rows }, null, 1));
+  const f = `reports/history-audit-${SRC}-${SYM}-${new Date().toISOString().slice(0, 10)}.json`;
+  writeFileSync(new URL('../' + f, import.meta.url), JSON.stringify({ source: SRC, symbol: SYM, generated: new Date().toISOString(), rows }, null, 1));
   console.log('\nFull report:', f);
   process.exit(0);
 })().catch((e) => { console.error('Failed:', e.message); process.exit(1); });
