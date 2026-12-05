@@ -124,3 +124,38 @@ test('tickMs: seconds, milliseconds, numeric strings and ISO strings; junk gives
   assert.equal(tickMs('2026-12-04T10:00:00.250Z'), Date.parse('2026-12-04T10:00:00.250Z'));
   for (const v of [undefined, null, '', 'abc', 0, -5, NaN]) assert.equal(tickMs(v), undefined);
 });
+
+test('aggregate: hourly bars become daily bars on the target grid (00:00 UTC), first bucket dropped', () => {
+  const day0 = T('2026-12-01T00:00:00Z'), H = 3600, hrs = [];
+  for (let i = 0; i < 72; i++) hrs.push(bar(day0 + i * H, 100 + i, 101 + i, 99 + i, 100.5 + i, 10));
+  const anchor = T('2026-11-20T00:00:00Z'); // any real bar of the target broker
+  const d = Candles.aggregate(hrs, anchor, 86400, false);
+  assert.equal(d.length, 3);
+  assert.deepEqual(d[0], bar(day0, 100, 124, 99, 123.5, 240)); // 24 bars: open of first, high/low extremes, close of last
+  assert.equal(d[1].time, day0 + 86400);
+  assert.equal(Candles.aggregate(hrs, anchor, 86400).length, 2); // default drops the first (possibly partial) bucket
+});
+
+test('aggregate: a 22:00 UTC-opening feed is regrouped onto midnight days, and buckets before the anchor work', () => {
+  const t0 = T('2026-12-01T22:00:00Z'), H = 3600, hrs = [];
+  for (let i = 0; i < 48; i++) hrs.push(bar(t0 + i * H, 1, 1 + (i === 5 ? 5 : 0), 1 - (i === 30 ? 2 : 0), 1));
+  const anchor = T('2026-12-10T00:00:00Z'); // anchor later than the data: negative bucket indexes
+  const d = Candles.aggregate(hrs, anchor, 86400, false);
+  assert.deepEqual(d.map((x) => x.time), [T('2026-12-01T00:00:00Z'), T('2026-12-02T00:00:00Z'), T('2026-12-03T00:00:00Z')]);
+  assert.equal(d[0].high, 1); // only 22:00 and 23:00 fall on Dec 1
+  assert.equal(d[1].high, 6); // the spike at 03:00 on Dec 2
+  assert.equal(d[1].low, 1);  // the dip at 04:00 on Dec 3 does not leak into Dec 2
+  assert.equal(d[2].low, -1); // it belongs to Dec 3
+});
+
+test('aggregate: W1 on a fixed 7-day span from a real Monday anchor; volume is summed', () => {
+  const mon = T('2026-11-30T00:00:00Z'), hrs = [bar(mon + 3600, 5, 6, 4, 5.5, 1), bar(mon + 3 * 86400, 5.5, 9, 5, 8, 2), bar(mon + 7 * 86400 + 3600, 8, 8, 7, 7.5, 4)];
+  const w = Candles.aggregate(hrs, mon - 14 * 86400, 7 * 86400, false);
+  assert.deepEqual(w, [bar(mon, 5, 9, 4, 8, 3), bar(mon + 7 * 86400, 8, 8, 7, 7.5, 4)]);
+});
+
+test('shift moves all four prices and leaves the input alone', () => {
+  const src = [bar(0, 10, 12, 9, 11, 3)], out = Candles.shift(src, -0.5);
+  assert.deepEqual(out[0], bar(0, 9.5, 11.5, 8.5, 10.5, 3));
+  assert.equal(src[0].open, 10);
+});

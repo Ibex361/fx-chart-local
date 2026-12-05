@@ -4,3 +4,4 @@ alerts.json
 chart_project_rules_and_context.json
 live-check.mjs
 capital-status.mjs
+reports/

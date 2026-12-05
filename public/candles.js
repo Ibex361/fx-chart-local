@@ -63,5 +63,31 @@
     return { candles: out, changed: d >= 0, tailOnly: d >= 0 && out.length === local.length && d === out.length - 1 };
   }
 
-  globalThis.Candles = { NONE, UPDATE, NEW, NEXT, tick, merge };
+  /* Rebuild bars on another broker's grid from finer bars (ascending): bucket k starts at anchor + k * span, where
+     anchor is the time of any real bar of the target broker and span its fixed length in seconds (Exness opens
+     its H4, D1 and W1 bars on fixed UTC spans, so this reproduces them). A bucket takes the first open, the highest
+     high, the lowest low, the last close and the summed volume. The first bucket is dropped by default because the
+     history may start in the middle of it. Used for the borrowed history before the target broker's own bars start. */
+  function aggregate(bars, anchor, span, dropFirst = true) {
+    const out = [];
+    let cur = null, idx = null;
+    for (const b of bars) {
+      const k = Math.floor((b.time - anchor) / span);
+      if (k !== idx) {
+        cur = { time: anchor + k * span, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0 };
+        out.push(cur); idx = k;
+      } else {
+        if (b.high > cur.high) cur.high = b.high;
+        if (b.low < cur.low) cur.low = b.low;
+        cur.close = b.close;
+        cur.volume += b.volume || 0;
+      }
+    }
+    return dropFirst ? out.slice(1) : out;
+  }
+
+  /* Move every price of the bars by delta (new objects; the input is untouched). */
+  const shift = (bars, delta) => bars.map((b) => ({ ...b, open: b.open + delta, high: b.high + delta, low: b.low + delta, close: b.close + delta }));
+
+  globalThis.Candles = { NONE, UPDATE, NEW, NEXT, tick, merge, aggregate, shift };
 })();

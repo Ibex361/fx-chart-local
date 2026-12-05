@@ -54,7 +54,7 @@ export default function exness({ env, emit, status, log }) {
   const GAP = +env.EXNESS_MIN_GAP_MS || 400, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let chain = Promise.resolve(), nextAt = 0;
   const paced = (task) => {
-    const run = chain.then(async () => { await sleep(nextAt - Date.now()); nextAt = Date.now() + GAP; return task(); });
+    const run = chain.then(async () => { await sleep(Math.max(0, nextAt - Date.now())); nextAt = Date.now() + GAP; return task(); });
     chain = run.catch(() => {});
     return run;
   };
