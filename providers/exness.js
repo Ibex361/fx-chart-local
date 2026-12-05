@@ -29,6 +29,15 @@ function parseKey(text) {
 const baseUrl = (u) => (u ? (/^https?:\/\//i.test(u) ? u : `https://${u}`).replace(/\/+$/, '') : '');
 const qs = (o) => Object.entries(o).filter(([, v]) => v != null).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
 
+/* One request queue and one result cache per Exness account, shared by every source built on it ("Exness" and
+   "Exness + history"): the rate limit belongs to the account, not to the source, so two separate queues could
+   together exceed it. */
+const lanes = new Map();
+const laneOf = (account) => {
+  if (!lanes.has(account)) lanes.set(account, { chain: Promise.resolve(), nextAt: 0, recent: new Map() });
+  return lanes.get(account);
+};
+
 export default function exness({ env, emit, status, log }) {
   const { EXNESS_API_KEY: apiKey, EXNESS_PRIVATE_KEY, EXNESS_ACCOUNT_ID: account } = env;
   const gateway = baseUrl(env.EXNESS_GATEWAY_URL);
@@ -52,10 +61,10 @@ export default function exness({ env, emit, status, log }) {
   /* Exness rate-limits requests (HTTP 429), so candle calls go through one queue with a small gap,
      retry politely when told to wait, and identical recent requests are shared. */
   const GAP = +env.EXNESS_MIN_GAP_MS || 400, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  let chain = Promise.resolve(), nextAt = 0;
+  const lane = laneOf(account);
   const paced = (task) => {
-    const run = chain.then(async () => { await sleep(Math.max(0, nextAt - Date.now())); nextAt = Date.now() + GAP; return task(); });
-    chain = run.catch(() => {});
+    const run = lane.chain.then(async () => { await sleep(Math.max(0, lane.nextAt - Date.now())); lane.nextAt = Date.now() + GAP; return task(); });
+    lane.chain = run.catch(() => {});
     return run;
   };
   async function getPaced(base, path) {
@@ -64,11 +73,11 @@ export default function exness({ env, emit, status, log }) {
         if (e.status !== 429 || i >= 4) throw e.status === 429 ? Object.assign(e, { status: 503 }) : e; // 503 makes the page retry on its own
         const wait = Math.max(e.retryAfter || 0, 1000 * 2 ** i);
         log(`rate limited, waiting ${wait} ms`);
-        nextAt = Math.max(nextAt, Date.now() + wait);
+        lane.nextAt = Math.max(lane.nextAt, Date.now() + wait);
       }
     }
   }
-  const recent = new Map(); // key -> { t, p } : shares identical bars() calls made within a few seconds
+  const recent = lane.recent; // key -> { t, p } : shares identical bars() calls made within a few seconds
 
   async function get(base, path) {
     const r = await fetch(base + path, { headers: headers('GET', path), signal: AbortSignal.timeout(20000) });

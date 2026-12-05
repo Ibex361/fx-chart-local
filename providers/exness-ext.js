@@ -33,6 +33,10 @@ export function loadOffsets(url, log = () => {}) {
 
 export function makeExtended({ ex, getCt, offsets, log = () => {}, now = Date.now }) {
   const anchors = new Map();
+  /* Where Exness's own history starts, per symbol+timeframe, learned the first time a request reaches past it.
+     Later requests that end at or before that point skip Exness entirely: it can only answer with empty windows,
+     and paging through those burns its rate limit for nothing. */
+  const starts = new Map();
   async function anchorOf(sym, tf, exBars) {
     const k = `${sym}|${tf}`;
     if (exBars.length) anchors.set(k, exBars[0].time);
@@ -88,9 +92,12 @@ export function makeExtended({ ex, getCt, offsets, log = () => {}, now = Date.no
 
   return {
     async bars(sym, tf, to, count) {
-      const exBars = await ex.bars(sym, tf, to, count), cfg = offsets[sym];
+      const cfg = offsets[sym], sk = `${sym}|${tf}`, known = starts.get(sk);
+      const before = cfg && count >= 50 && SPAN[tf] && known != null && Math.floor(to / 1000) <= known;
+      const exBars = before ? [] : await ex.bars(sym, tf, to, count);
       // Exness returns fewer bars than asked only when its history has run out (count >= 50 keeps tiny live syncs out of this)
-      if (!cfg || exBars.length >= count || count < 50 || !SPAN[tf]) return exBars;
+      if (!cfg || (!before && exBars.length >= count) || count < 50 || !SPAN[tf]) return exBars;
+      if (exBars.length) starts.set(sk, Math.min(exBars[0].time, starts.get(sk) ?? Infinity));
       const ct = getCt();
       if (!ct) return exBars;
       const cut = exBars.length ? exBars[0].time : Math.floor(to / 1000);

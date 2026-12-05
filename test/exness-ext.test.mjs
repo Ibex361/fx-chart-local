@@ -100,3 +100,31 @@ test('loadOffsets accepts a number or {offset, ct}, normalises names and ignores
     assert.deepEqual(loadOffsets(new URL('./does-not-exist.json', import.meta.url)), {});
   });
 });
+
+test('once Exness\'s start is known, scrolling further back never calls Exness again', async () => {
+  const ex = fake({ H1: mkBars(T0, 300, H), M1: mkBars(T0, 3000, 60) });
+  const ct = fake({ H1: mkBars(T0 - 5000 * H, 5000, H, (i) => 1000 + i), M1: mkBars(T0 - 5000 * 60, 5000, 60, (i) => 1000 + i) });
+  const p = makeExtended({ ex, getCt: () => ct, offsets: cfg });
+  const first = await p.bars('XAUUSD', 'H1', (T0 + 100 * H) * 1000, 400); // straddles the start: learns it
+  assert.ok(first.some((b) => b.x) && first.some((b) => !b.x));
+  const calls = ex.calls, older = first.find((b) => !b.x).time - 1;
+  const back = await p.bars('XAUUSD', 'H1', first[0].time * 1000, 400);   // entirely before Exness
+  assert.equal(ex.calls, calls, 'Exness was not asked again');
+  assert.equal(back.length, 400);
+  assert.ok(back.every((b) => b.x === 1 && b.time < first[0].time) && asc(back));
+  // a different timeframe has not been learned yet, so it still asks Exness once
+  await p.bars('XAUUSD', 'M1', (T0 + 100 * 60) * 1000, 400);
+  assert.equal(ex.calls, calls + 1);
+  assert.ok(older < T0);
+});
+
+test('a request before the known start still works when Exness is rate limited', async () => {
+  const ex = fake({ H1: mkBars(T0, 300, H) });
+  const ct = fake({ H1: mkBars(T0 - 5000 * H, 5000, H, (i) => 1000 + i) });
+  const p = makeExtended({ ex, getCt: () => ct, offsets: cfg });
+  await p.bars('XAUUSD', 'H1', (T0 + 100 * H) * 1000, 400);
+  ex.bars = async () => { throw Object.assign(new Error('rate limited'), { status: 503 }); };
+  const out = await p.bars('XAUUSD', 'H1', (T0 - 400 * H) * 1000, 400);
+  assert.equal(out.length, 400);
+  assert.ok(out.every((b) => b.x === 1));
+});
