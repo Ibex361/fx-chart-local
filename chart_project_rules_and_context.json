@@ -24,43 +24,49 @@
       "category": "maintenance",
       "since_revision": 1,
       "status": "active",
-      "text": "Update this file only if the new information is important for later feature work (a standing rule or a major decision). Routine feature changes do not belong here. Whenever the file changes, bump meta.revision and meta.updated."
+      "text": "Update only for standing rules or major decisions, not routine features. On any change bump meta.revision and meta.updated."
     },
     "json_structure": {
       "category": "maintenance",
       "since_revision": 1,
       "status": "active",
-      "text": "Keep the file diff-friendly: every rule and decision is an object under a stable, never-renamed id key. Do not use arrays of objects. Retire an entry by setting status to retired (with a reason) instead of deleting it, so diff.py shows exactly what changed between revisions."
+      "text": "Stay diff-friendly: each rule and decision is an object under a stable, never-renamed id; no arrays of objects. Retire entries with status retired and a reason; never delete."
     },
     "read_before_features": {
       "category": "workflow",
       "since_revision": 1,
       "status": "active",
-      "text": "Read this file before starting any feature addition and follow every active rule and decision in it."
+      "text": "Read this file before any feature work and follow every active entry."
     },
     "delivery_zip_changed_only": {
       "category": "delivery",
       "since_revision": 1,
       "status": "active",
-      "text": "Deliver feature updates as a zip that contains only the added or changed files, keeping their repo-relative paths so the zip can be unzipped straight into the repo root. A zip cannot carry deletions, so any removed file is listed in the reply together with its git rm command."
+      "text": "Deliver a zip of only the added or changed files, with repo-relative paths (unzips into the repo root). List removed files in the reply with their git rm commands."
     },
     "delivery_commands": {
       "category": "delivery",
       "since_revision": 1,
       "status": "active",
-      "text": "Every delivery reply ends with copy-paste Termux commands, in this order: (1) move the zip from /sdcard/Download to /sdcard/Download/dev/fx-chart-local/ (the repo); (2) cd into the repo and unzip -o the zip, then remove the zip; (3) git add the changed files, git commit with a ready-made commit message, git push. The commit message is always included."
+      "text": "End every delivery reply with copy-paste Termux commands: (1) move the zip from /sdcard/Download into the repo; (2) cd to the repo, unzip -o, remove the zip; (3) git add the changed files, git commit with a ready message, git push."
     },
     "diff_tool": {
       "category": "tooling",
       "since_revision": 1,
       "status": "active",
-      "text": "diff.py in the repo root compares two revisions of this file: python diff.py old.json new.json. Keep the JSON structure compatible with it (see json_structure)."
+      "text": "python diff.py old.json new.json compares revisions; keep the structure compatible (see json_structure)."
     },
     "candle_tests": {
       "category": "workflow",
       "since_revision": 2,
       "status": "active",
-      "text": "Any change that touches how candles are built, merged or timed must keep npm test passing and add a test in test/candles.test.mjs for the new behaviour."
+      "text": "Changes to how candles are built, merged or timed must keep npm test passing and add a test in test/candles.test.mjs."
+    },
+    "concise_entries": {
+      "category": "maintenance",
+      "since_revision": 4,
+      "status": "active",
+      "text": "Write every entry as briefly as possible without losing meaning: short sentences, no examples, history or measurements unless essential."
     }
   },
   "decisions": {
@@ -68,36 +74,36 @@
       "since_revision": 1,
       "status": "active",
       "title": "Stack and no build step",
-      "decision": "Node >= 20.6 ES-module server (server.js) with the ws package, Lightweight Charts v5 served locally, plain browser JavaScript served from public/. No bundler or build step.",
-      "rationale": "Must install and run on Termux with minimal tooling."
+      "decision": "Node >=20.6 ES-module server (server.js) with ws, Lightweight Charts v5 served locally, plain browser JS in public/; no bundler or build step.",
+      "rationale": "Must run on Termux with minimal tooling."
     },
     "alerts_storage": {
       "since_revision": 1,
       "status": "active",
       "title": "Alerts persisted server-side",
-      "decision": "Alerts are stored in alerts.json (git-ignored) by the server, belong to the source they were set on, and notify through termux-notification.",
-      "rationale": "Alerts must keep working when the browser tab is closed, as long as Termux is running."
+      "decision": "Alerts live in git-ignored alerts.json, belong to the source they were set on, and notify via termux-notification.",
+      "rationale": "Must work with the tab closed while Termux runs."
     },
     "candle_accuracy": {
       "since_revision": 2,
       "status": "active",
       "title": "Candles follow the broker's own bars",
-      "decision": "The broker's history bars are the truth; live ticks only extend the newest bar between syncs. Candle logic lives in public/candles.js (pure functions) and is not duplicated elsewhere. M1-H4 bar boundaries are anchored on the broker's newest bar, never on epoch maths; D1/W1 new bars come only from the broker. Ticks are bucketed by the broker's own tick time when the source provides it (arrival time otherwise). The page re-reads the latest bars from the broker after each new bar, every 30 s while visible, on reconnect and on return from the background, and merges them in (closed bars take the broker's exact OHLC). Candles use bid prices wherever the source offers them.",
-      "rationale": "Bars must match the broker's charts exactly whatever its alignment, and must heal after missed ticks, a sleeping phone or a dropped socket."
+      "decision": "Broker history bars are the truth; ticks only extend the newest bar between syncs. Candle logic is pure functions in public/candles.js, never duplicated. M1-H4 boundaries anchor on the broker's newest bar, not epoch maths; D1/W1 bars come only from the broker. Ticks bucket by broker tick time when given. The page re-reads the latest bars after each new bar, every 30 s while visible, on reconnect and on return from background; closed bars take the broker's OHLC. Candles use bid prices where offered.",
+      "rationale": "Bars must match the broker's charts exactly and heal after missed ticks, sleep or dropped sockets."
     },
     "borrowed_history": {
       "since_revision": 3,
       "status": "active",
-      "title": "Exness history extended with another source (derived, never presented as Exness's own)",
-      "decision": "The sources exness_<src> (Exness + cTrader, Exness + OANDA, Exness + Capital.com, Exness + Deriv) show Exness's own bars unchanged and, only where Exness history has run out, borrow older bars from the named source, moved by the per-symbol, per-source price offset in feed-offsets.json and rebuilt on Exness's fixed UTC grids (H4, D1 opening 00:00 UTC, W1 opening Sunday 00:00 UTC) with Candles.aggregate. Borrowed bars carry x=1 (from the source's intraday bars) or x=2 (from its daily bars only, before its hourly history starts; its day boundary differs from Exness's) and are drawn muted with a seam marker. Only symbols with a measured offset for that source are borrowed. Live ticks, symbols and alerts come from Exness alone. This is the one exception to candle_accuracy: the borrowed part is derived, not the broker's own bars.",
-      "rationale": "Measured on XAUUSD against cTrader/Pepperstone over 2019-2026 (tools/feed-compare.mjs, tools/rebuild-check.mjs): constant offset of about 0.065 with no drift, hourly bars line up in time, and rebuilt H4/D1/W1 match Exness within about 0.5 percent of bar range. cTrader's hourly history only starts around 2011 (M1/M5 around 2013), so earlier daily bars are approximate. Pre-2019 behaviour cannot be verified against Exness. Each source must be measured on its own; USTEC vs cTrader/Pepperstone failed (drifting offset, about -4.7 per year) and is not borrowed."
+      "title": "Exness history extended from another source (derived)",
+      "decision": "exness_<src> sources show Exness bars unchanged and, only past the start of Exness history, borrow older bars from that source: shifted by its per-symbol offset and rebuilt on Exness's UTC grids (H4, D1 00:00, W1 Sunday 00:00) with Candles.aggregate. Borrowed bars carry x=1 (source intraday) or x=2 (source daily only, different day boundary) and are drawn muted with a seam marker. Only symbols with a measured offset for that source are borrowed. Ticks, symbols and alerts come from Exness. The one exception to candle_accuracy.",
+      "rationale": "Gold vs cTrader: constant offset ~0.065, aligned hours, rebuilt H4/D1/W1 within ~0.5% of bar range; cTrader H1 starts ~2011, so older daily bars are approximate. Measure each source and symbol separately (USTEC vs cTrader drifts, so is not borrowed)."
     },
     "source_neutral": {
       "since_revision": 4,
       "status": "active",
-      "title": "No source is special: every comparison source is handled the same way",
-      "decision": "Any of ctrader, oanda, capital and deriv can extend Exness. Chart source ids are exness_<src> (the old id exness_ext maps to exness_ctrader, including saved alerts and the saved source choice). feed-offsets.json is keyed by Exness symbol, then by source id ({\"XAUUSD\": {\"ctrader\": 0.065}}; the old bare-number and {offset, ct} forms still load and mean cTrader). An exness_<src> source is listed in the picker only when it has at least one symbol. Every tool (feed-compare, history-audit, rebuild-check, src-check) takes --src ctrader|oanda|capital|deriv (default ctrader, kept only for backward compatibility) and --as for the source's own symbol name (--ct is a legacy alias); reports are named <tool>-<src>-<SYMBOL>-<date>.json. The /compare page has a source picker and /api/compare takes src. New features must not hard-code cTrader.",
-      "rationale": "cTrader/Pepperstone is only one possible reference; other brokers may match Exness better for a given instrument, and the choice is measured per source and symbol."
+      "title": "No source is special",
+      "decision": "Source ids are exness_<src> (ctrader, oanda, capital, deriv; old exness_ext = exness_ctrader). feed-offsets.json is keyed by Exness symbol, then source. Every tool takes --src (default ctrader) and --as; reports are <tool>-<src>-<SYMBOL>-<date>.json. Never hard-code cTrader.",
+      "rationale": "Another broker may match Exness better; measure per source and symbol."
     }
   }
 }
