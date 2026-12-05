@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Exness vs derived</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1116;--fg:#d1d4dc;--mut:#787b86;--ln:#2a2e39}
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:13px system-ui,sans-serif}
+body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#bar{display:flex;gap:6px;align-items:center;padding:6px;border-bottom:1px solid var(--ln);overflow-x:auto;white-space:nowrap}
+button,input,select{background:#1b1f27;color:var(--fg);border:1px solid var(--ln);border-radius:6px;padding:6px 9px;font:inherit}
+button.on{background:#2962ff;border-color:#2962ff}#sym{width:90px;text-transform:uppercase}#end{width:170px}
+#stats{padding:5px 8px;border-bottom:1px solid var(--ln);line-height:1.5;color:var(--mut);font-size:12px}#stats b{color:var(--fg)}
+.pane{position:relative;min-height:0;border-bottom:1px solid var(--ln)}.pane>div{position:absolute;inset:0}
+.pane span{position:absolute;left:8px;top:4px;z-index:3;pointer-events:none;color:var(--mut);text-shadow:0 0 4px var(--bg)}
+#p1,#p2{flex:3}#p3{flex:1.4}
+</style>
+</head>
+<body>
+<div id="bar">
+  <input id="sym" value="XAUUSD" title="Symbol (must be in feed-offsets.json)">
+  <span id="tfs"></span>
+  <input id="end" type="datetime-local" title="Window end, UTC (empty = now)">
+  <select id="cnt"><option>300</option><option selected>500</option><option>1000</option></select>
+  <button id="go">Load</button><button id="prev" title="Move the window one window earlier">◀ Earlier</button><button id="next" title="Move the window one window later">Later ▶</button>
+</div>
+<div id="stats">Pick a window inside the overlap (Exness history starts about 2019 for Gold) and press Load.</div>
+<div class="pane" id="p1"><span>Exness (real bars)</span><div></div></div>
+<div class="pane" id="p2"><span>Derived from cTrader (offset-shifted, on Exness's grid)</span><div></div></div>
+<div class="pane" id="p3"><span>Close difference: derived − Exness</span><div></div></div>
+<script src="/lw.js"></script>
+<script>
+const { createChart, CandlestickSeries, HistogramSeries, CrosshairMode } = LightweightCharts;
+const $ = (id) => document.getElementById(id);
+const TFS = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400, W1: 604800 };
+let tf = localStorage.getItem('cmpTf') || 'H1', data = null;
+const opts = { layout: { background: { color: '#0e1116' }, textColor: '#d1d4dc' }, grid: { vertLines: { color: '#1b1f27' }, horzLines: { color: '#1b1f27' } },
+  crosshair: { mode: CrosshairMode.Normal }, rightPriceScale: { minimumWidth: 70 }, timeScale: { timeVisible: true, secondsVisible: false, borderColor: '#2a2e39' } };
+const mk = (id) => createChart($(id).querySelector('div'), opts);
+const cA = mk('p1'), cB = mk('p2'), cD = mk('p3'), charts = [cA, cB, cD];
+const sA = cA.addSeries(CandlestickSeries, { upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350' });
+const sB = cB.addSeries(CandlestickSeries, { upColor: '#42a5f5', downColor: '#ff9800', borderVisible: false, wickUpColor: '#42a5f5', wickDownColor: '#ff9800' });
+const sD = cD.addSeries(HistogramSeries, { priceFormat: { type: 'price', precision: 3, minMove: 0.001 } });
+const series = [sA, sB, sD];
+
+// keep the three charts on the same time range and crosshair
+let lock = false;
+charts.forEach((c, i) => {
+  c.timeScale().subscribeVisibleTimeRangeChange((r) => {
+    if (lock || !r) return;
+    lock = true;
+    charts.forEach((o, j) => { if (j !== i) o.timeScale().setVisibleRange(r); });
+    lock = false;
+  });
+  c.subscribeCrosshairMove((p) => {
+    if (lock) return;
+    lock = true;
+    charts.forEach((o, j) => {
+      if (j === i) return;
+      const v = p.time && lookup[j]?.get(p.time);
+      if (v != null) o.setCrosshairPosition(v, p.time, series[j]); else o.clearCrosshairPosition();
+    });
+    lock = false;
+  });
+});
+let lookup = [new Map(), new Map(), new Map()];
+
+const q = (xs, f) => { if (!xs.length) return NaN; const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return f === 'med' ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : s[Math.min(s.length - 1, Math.floor(f * s.length))]; };
+const f3 = (x) => (Number.isFinite(x) ? x.toFixed(3) : '–');
+const pc = (x) => (Number.isFinite(x) ? (100 * x).toFixed(1) + '%' : '–');
+
+function show({ exness, derived, offset }) {
+  const dm = new Map(derived.map((b) => [b.time, b]));
+  const pairs = exness.filter((b) => dm.has(b.time)).map((b) => [b, dm.get(b.time)]);
+  sA.setData(exness.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
+  sB.setData(pairs.map(([, d]) => ({ time: d.time, open: d.open, high: d.high, low: d.low, close: d.close })));
+  const diff = pairs.map(([e, d]) => ({ time: e.time, value: d.close - e.close, color: d.close >= e.close ? '#42a5f5' : '#ff9800' }));
+  sD.setData(diff);
+  lookup = [new Map(exness.map((b) => [b.time, b.close])), new Map(pairs.map(([, d]) => [d.time, d.close])), new Map(diff.map((x) => [x.time, x.value]))];
+  const rng = pairs.map(([e]) => e.high - e.low), cl = pairs.map(([e, d]) => d.close - e.close);
+  const ac = cl.map(Math.abs), ao = pairs.map(([e, d]) => Math.abs(d.open - e.open));
+  const ah = pairs.map(([e, d]) => Math.abs(d.high - e.high)), al = pairs.map(([e, d]) => Math.abs(d.low - e.low));
+  const within = pairs.filter(([e, d], i) => rng[i] > 0 && Math.abs(d.close - e.close) <= 0.1 * rng[i]).length;
+  const rel = (xs) => q(xs.map((x, i) => (rng[i] > 0 ? x / rng[i] : NaN)).filter(Number.isFinite), 'med');
+  $('stats').innerHTML = pairs.length
+    ? `<b>${pairs.length}</b> bars compared (Exness ${exness.length}, derived ${derived.length}; offset ${offset}). ` +
+      `Close diff: median <b>${f3(q(cl, 'med'))}</b>, median |diff| <b>${f3(q(ac, 'med'))}</b>, 95th pct <b>${f3(q(ac, 0.95))}</b>, max <b>${f3(Math.max(...ac))}</b>. ` +
+      `Median |diff| as % of bar range: open <b>${pc(rel(ao))}</b>, high <b>${pc(rel(ah))}</b>, low <b>${pc(rel(al))}</b>, close <b>${pc(rel(ac))}</b>. ` +
+      `Close within 10% of the bar's range: <b>${pc(within / pairs.length)}</b>. Not on both sides: ${exness.length - pairs.length} Exness-only, ${derived.length - pairs.length} derived-only.`
+    : 'No bars in common for this window. Move the end date into the overlap period.';
+  charts.forEach((c) => c.timeScale().fitContent());
+}
+
+async function load(shiftBars = 0) {
+  const sym = $('sym').value.trim().toUpperCase(), n = +$('cnt').value;
+  let end = $('end').value ? Date.parse($('end').value + ':00Z') : Date.now();
+  end += shiftBars * n * TFS[tf] * 1000;
+  $('end').value = new Date(end).toISOString().slice(0, 16);
+  $('stats').textContent = 'Loading… (older windows take a few seconds: cTrader is paced)';
+  try {
+    const r = await fetch(`/api/compare?symbol=${sym}&tf=${tf}&count=${n}&to=${end}`);
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    data = j; show(j);
+  } catch (e) { $('stats').textContent = 'Error: ' + e.message + (/connecting|503/i.test(e.message) ? ' (press Load again in a few seconds)' : ''); }
+}
+$('tfs').innerHTML = Object.keys(TFS).map((k) => `<button data-tf="${k}">${k}</button>`).join('');
+const paint = () => $('tfs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tf === tf));
+$('tfs').onclick = (e) => { const k = e.target.dataset?.tf; if (!k) return; tf = k; localStorage.setItem('cmpTf', k); paint(); load(); };
+$('go').onclick = () => load(); $('prev').onclick = () => load(-1); $('next').onclick = () => load(1);
+paint();
+</script>
+</body>
+</html>

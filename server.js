@@ -93,6 +93,7 @@ function checkAlerts(src, sym, bid) {
 
 /* ---------- HTTP + browser WebSocket ---------- */
 const page = readFileSync(here('./public/index.html'));
+const comparePage = readFileSync(here('./public/compare.html'));
 const candlesJs = readFileSync(here('./public/candles.js'));
 const lib = readFileSync(here('./node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js'));
 const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
@@ -117,6 +118,13 @@ const server = http.createServer(async (req, res) => {
     switch (u.pathname) {
       case '/':
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(page);
+      case '/compare':
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(comparePage);
+      case '/api/compare': {
+        const p = use('exness_ext'), sym = norm(q.get('symbol')), tf = q.get('tf');
+        const count = Math.min(+q.get('count') || 500, 1000), to = +q.get('to') || Date.now();
+        return json(res, 200, await p.compare(sym, tf, to, count));
+      }
       case '/candles.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(candlesJs);
       case '/lw.js':

@@ -91,6 +91,20 @@ export function makeExtended({ ex, getCt, offsets, log = () => {}, now = Date.no
   }
 
   return {
+    /* Accuracy check: the same window twice, Exness's own bars and bars rebuilt purely from cTrader (offset-shifted,
+       on Exness's grid, exactly as borrowed history is made), so the two can be compared where both exist. */
+    async compare(sym, tf, to, count) {
+      const cfg = offsets[sym];
+      if (!cfg) throw fail(`${sym} has no entry in feed-offsets.json`, 400);
+      if (!SPAN[tf]) throw fail(`Unknown timeframe ${tf}`, 400);
+      const ct = getCt();
+      if (!ct) throw fail('cTrader is not available', 503);
+      const exness = await ex.bars(sym, tf, to, count);
+      if (!exness.length) return { exness, derived: [], offset: cfg.offset };
+      const cut = exness[exness.length - 1].time + SPAN[tf];
+      const derived = (await borrow(ct, cfg, sym, tf, cut, exness.length, exness)).filter((b) => b.time >= exness[0].time);
+      return { exness, derived, offset: cfg.offset };
+    },
     async bars(sym, tf, to, count) {
       const cfg = offsets[sym], sk = `${sym}|${tf}`, known = starts.get(sk);
       const before = cfg && count >= 50 && SPAN[tf] && known != null && Math.floor(to / 1000) <= known;
@@ -129,6 +143,7 @@ export default function extended({ env, emit, status, log, base }) {
     ready: () => inner.ready(),
     symbols: () => inner.symbols(),
     bars: core.bars,
+    compare: core.compare,
     watch: (s) => inner.watch(s),
     unwatch: (s) => inner.unwatch(s),
   };

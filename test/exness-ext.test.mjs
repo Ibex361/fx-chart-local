@@ -128,3 +128,17 @@ test('a request before the known start still works when Exness is rate limited',
   assert.equal(out.length, 400);
   assert.ok(out.every((b) => b.x === 1));
 });
+
+test('compare: derived bars cover the same window as Exness and equal them when cTrader = Exness + offset', async () => {
+  const ex = fake({ H1: mkBars(T0, 300, H), H4: mkBars(T0, 80, 4 * H) });
+  const ct = fake({ H1: mkBars(T0 - 100 * H, 600, H, (i) => 2000 + (i - 100) + OFF) });
+  const p = makeExtended({ ex, getCt: () => ct, offsets: cfg });
+  const r = await p.compare('XAUUSD', 'H1', (T0 + 300 * H) * 1000, 200);
+  assert.equal(r.exness.length, 200);
+  assert.deepEqual(r.derived.map((b) => b.time), r.exness.map((b) => b.time));
+  for (let i = 0; i < 200; i++) assert.ok(Math.abs(r.derived[i].close - r.exness[i].close) < 1e-9 && Math.abs(r.derived[i].low - r.exness[i].low) < 1e-9);
+  assert.ok(r.derived.every((b) => b.x === 1));
+  const h4 = await p.compare('XAUUSD', 'H4', (T0 + 300 * H) * 1000, 40);
+  assert.ok(h4.derived.length > 0 && h4.derived.every((b) => (b.time - T0) % (4 * H) === 0));
+  await assert.rejects(() => p.compare('EURUSD', 'H1', T0 * 1000, 50), { status: 400 });
+});
