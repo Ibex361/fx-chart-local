@@ -1,3 +1,4 @@
 {
-  "XAUUSD": { "ctrader": 0.065 }
+  "XAUUSD": { "ctrader": 0.065 },
+  "USTEC": { "oanda": { "offset": 0, "sym": "NAS100USD" } }
 }
