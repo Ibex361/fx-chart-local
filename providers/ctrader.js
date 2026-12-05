@@ -42,18 +42,22 @@ export default function ctrader({ env, emit, status, log }) {
   function connect() {
     ready = false;
     ct = new WebSocket(URL_WS);
-    let hb;
+    let hb, step = 'connect';
     ct.on('open', async () => {
       hb = setInterval(() => ct.readyState === WebSocket.OPEN && ct.send('{"payloadType":51,"payload":{}}'), 10000);
       try {
+        step = 'application auth';
         await send(2100, { clientId: CT_CLIENT_ID, clientSecret: CT_CLIENT_SECRET });
         if (!accountId) {
+          step = 'account list';
           const r = await send(2149, { accessToken: CT_ACCESS_TOKEN });
           const list = r.ctidTraderAccount || [];
           accountId = (list.find((a) => !!a.isLive === LIVE) || list[0] || {}).ctidTraderAccountId;
           if (!accountId) throw new Error('No trading account found for this token');
         }
+        step = `account auth (account ${accountId}, ${LIVE ? 'live' : 'demo'} host)`;
         await send(2102, { ctidTraderAccountId: accountId, accessToken: CT_ACCESS_TOKEN });
+        step = 'symbol list';
         const r = await send(2114, { ctidTraderAccountId: accountId });
         symbols.clear(); names.clear();
         for (const s of r.symbol || []) {
@@ -65,7 +69,7 @@ export default function ctrader({ env, emit, status, log }) {
         if (ids.length) await subscribe(ids);
         ready = true; retry = 0; status(true);
         log(`ready: ${symbols.size} symbols, account ${accountId}`);
-      } catch (e) { console.error('[ctrader] setup failed:', e.message); ct.close(); }
+      } catch (e) { console.error(`[ctrader] setup failed at ${step}:`, e.message); ct.close(); }
     });
     ct.on('message', onMessage);
     ct.on('error', (e) => console.error('[ctrader] socket:', e.message));
