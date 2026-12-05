@@ -49,6 +49,27 @@ export default function exness({ env, emit, status, log }) {
     };
   }
 
+  /* Exness rate-limits requests (HTTP 429), so candle calls go through one queue with a small gap,
+     retry politely when told to wait, and identical recent requests are shared. */
+  const GAP = +env.EXNESS_MIN_GAP_MS || 400, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let chain = Promise.resolve(), nextAt = 0;
+  const paced = (task) => {
+    const run = chain.then(async () => { await sleep(nextAt - Date.now()); nextAt = Date.now() + GAP; return task(); });
+    chain = run.catch(() => {});
+    return run;
+  };
+  async function getPaced(base, path) {
+    for (let i = 0; ; i++) {
+      try { return await paced(() => get(base, path)); } catch (e) {
+        if (e.status !== 429 || i >= 4) throw e.status === 429 ? Object.assign(e, { status: 503 }) : e; // 503 makes the page retry on its own
+        const wait = Math.max(e.retryAfter || 0, 1000 * 2 ** i);
+        log(`rate limited, waiting ${wait} ms`);
+        nextAt = Math.max(nextAt, Date.now() + wait);
+      }
+    }
+  }
+  const recent = new Map(); // key -> { t, p } : shares identical bars() calls made within a few seconds
+
   async function get(base, path) {
     const r = await fetch(base + path, { headers: headers('GET', path), signal: AbortSignal.timeout(20000) });
     const text = await r.text();
@@ -58,7 +79,7 @@ export default function exness({ env, emit, status, log }) {
       const title = text.match(/<title>([^<]*)/i)?.[1]?.trim();
       const body = title ? `got a web page ("${title}")` : (j?.error_message && j.error_message + (j.description ? ' - ' + j.description : '')) || text.replace(/\s+/g, ' ').slice(0, 160) || 'empty reply';
       const hint = r.status === 401 || j?.code === 1001 ? ' (check the key, and that the phone clock is correct)' : '';
-      throw fail(`Exness: HTTP ${r.status} from ${new URL(base).host}${path.split('?')[0]}: ${body}${j?.code ? ' [' + j.code + ']' : ''}${hint}`, r.status === 429 ? 429 : 502);
+      throw Object.assign(fail(`Exness: HTTP ${r.status} from ${new URL(base).host}${path.split('?')[0]}: ${body}${j?.code ? ' [' + j.code + ']' : ''}${hint}`, r.status === 429 ? 429 : 502), { retryAfter: (+r.headers.get('retry-after') || 0) * 1000 });
     }
     return j;
   }
@@ -74,6 +95,7 @@ export default function exness({ env, emit, status, log }) {
       for (const n of list) { const k = norm(n); map.set(k, n); rev.set(n, k); }
       ready = true; retry = 0;
       log(`ready: ${map.size} instruments, account ${account}`);
+      get(host, `/v1/configuration/accounts/${account}/limits`).then((l) => log('limits:', JSON.stringify(l).slice(0, 700))).catch(() => {});
       connect();
     } catch (e) {
       console.error('[exness] setup failed:', e.message);
@@ -118,6 +140,31 @@ export default function exness({ env, emit, status, log }) {
   }, 15000);
   hb.unref?.();
 
+  async function fetchBars(sym, tf, to, count, latest) {
+    const name = map.get(sym), sec = TF[tf];
+    if (!name || !sec) throw fail('Unknown symbol or timeframe', 400);
+    // "to" is exclusive; for the latest bars nudge it past now so the forming candle is included
+    let hi = latest ? Date.now() + sec * 1000 : to;
+    const out = new Map();
+    let empty = 0;
+    // Page backwards in exact-size windows (from inclusive, to exclusive) so no call spans more than PAGE
+    // candles. Weekends/holidays return empty windows, so keep going across ~4 days of them; a big
+    // window (D1/W1/H4) that comes back empty means the start of history, so stop at once.
+    for (let page = 0; page < 40 && out.size < count; page++) {
+      const n = Math.max(50, Math.min(PAGE, count - out.size + 20)), lo = hi - n * sec * 1000;
+      if (empty >= Math.ceil((4 * 86400) / (n * sec))) break;
+      const q = qs({ instrument: name, timeframe: tf, price_type: 'bid', from: new Date(lo).toISOString(), to: new Date(hi).toISOString() });
+      const { candles = [] } = await getPaced(host, `/v1/market-data/accounts/${account}/candles?${q}`);
+      empty = candles.length ? 0 : empty + 1;
+      for (const c of candles) {
+        const t = Math.floor(Date.parse(c.time) / 1000), o = c.bid || c;
+        if (Number.isFinite(t) && +o.open > 0) out.set(t, { time: t, open: +o.open, high: +o.high, low: +o.low, close: +o.close, volume: 0 });
+      }
+      hi = lo;
+    }
+    return [...out.values()].sort((a, b) => a.time - b.time).slice(-count);
+  }
+
   const need = () => { if (!ready) throw fail('Connecting to Exness…', 503); };
   return {
     id: 'exness', label: 'Exness', volume: false, tfs: Object.keys(TF),
@@ -125,29 +172,15 @@ export default function exness({ env, emit, status, log }) {
     start: init,
     ready: () => ready,
     async symbols() { need(); return [...map.keys()].sort(); },
-    async bars(sym, tf, to, count) {
+    bars(sym, tf, to, count) {
       need();
-      const name = map.get(sym), sec = TF[tf];
-      if (!name || !sec) throw fail('Unknown symbol or timeframe', 400);
-      // "to" is exclusive; for the latest bars nudge it past now so the forming candle is included
-      let hi = to >= Date.now() - 5000 ? Date.now() + sec * 1000 : to;
-      const out = new Map();
-      let empty = 0;
-      // Page backwards in exact-size windows (from inclusive, to exclusive) so no call spans more than
-      // PAGE candles. Weekends/holidays return empty windows, so tolerate enough of them to cross ~4 days.
-      for (let page = 0; page < 40 && out.size < count; page++) {
-        const n = Math.max(50, Math.min(PAGE, count - out.size + 20)), lo = hi - n * sec * 1000;
-        if (empty > Math.ceil((4 * 86400) / (n * sec)) + 1) break;
-        const q = qs({ instrument: name, timeframe: tf, price_type: 'bid', from: new Date(lo).toISOString(), to: new Date(hi).toISOString() });
-        const { candles = [] } = await get(host, `/v1/market-data/accounts/${account}/candles?${q}`);
-        empty = candles.length ? 0 : empty + 1;
-        for (const c of candles) {
-          const t = Math.floor(Date.parse(c.time) / 1000), o = c.bid || c;
-          if (Number.isFinite(t) && +o.open > 0) out.set(t, { time: t, open: +o.open, high: +o.high, low: +o.low, close: +o.close, volume: 0 });
-        }
-        hi = lo;
-      }
-      return [...out.values()].sort((a, b) => a.time - b.time).slice(-count);
+      const latest = to >= Date.now() - 5000, k = `${sym}|${tf}|${count}|${latest ? 'latest' : to}`, hit = recent.get(k);
+      if (hit && Date.now() - hit.t < (latest ? 3000 : 60000)) return hit.p;
+      const p = fetchBars(sym, tf, to, count, latest);
+      recent.set(k, { t: Date.now(), p });
+      p.catch(() => recent.delete(k));
+      for (const [kk, v] of recent) if (Date.now() - v.t > 60000) recent.delete(kk);
+      return p;
     },
     watch(sym) { want.add(sym); if (map.has(sym)) send('subscribe', [map.get(sym)]); },
     unwatch(sym) { want.delete(sym); if (map.has(sym)) send('unsubscribe', [map.get(sym)]); },
