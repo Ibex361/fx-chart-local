@@ -90,7 +90,11 @@ export default function exness({ env, emit, status, log }) {
   function connect() {
     clearTimeout(wsTimer);
     const path = `/v1/server-events/accounts/${account}/ws/ticks`;
-    const c = (ws = new WebSocket(host.replace(/^http/i, 'ws') + path, { headers: headers('GET', path) }));
+    const c = (ws = new WebSocket(host.replace(/^http/i, 'ws') + path, {
+      headers: headers('GET', path),
+      // Exness answers with a Sec-WebSocket-Protocol we never asked for, which ws rejects: drop it before ws checks
+      finishRequest: (req) => { req.prependListener('upgrade', (res) => { delete res.headers['sec-websocket-protocol']; }); req.end(); },
+    }));
     c.on('open', () => { lastSeen = Date.now(); retry = 0; status(true); send('subscribe', natives()); });
     c.on('message', (d) => {
       lastSeen = Date.now();
