@@ -49,9 +49,12 @@ export default function exness({ env, emit, status, log }) {
     const r = await fetch(base + path, { headers: headers('GET', path), signal: AbortSignal.timeout(20000) });
     const text = await r.text();
     let j; try { j = JSON.parse(text); } catch { /* non-JSON body */ }
-    if (!r.ok) {
+    if (!r.ok || !j) {
+      // An HTML page means we reached a website or firewall, not the API: show status + title, not the markup
+      const title = text.match(/<title>([^<]*)/i)?.[1]?.trim();
+      const body = title ? `got a web page ("${title}")` : j?.error_message || text.replace(/\s+/g, ' ').slice(0, 160) || 'empty reply';
       const hint = r.status === 401 || j?.code === 1001 ? ' (check the key, and that the phone clock is correct)' : '';
-      throw fail(`Exness: ${j?.error_message || text.slice(0, 160) || 'HTTP ' + r.status}${j?.code ? ' [' + j.code + ']' : ''}${hint}`, r.status === 429 ? 429 : 502);
+      throw fail(`Exness: HTTP ${r.status} from ${new URL(base).host}${path.split('?')[0]}: ${body}${j?.code ? ' [' + j.code + ']' : ''}${hint}`, r.status === 429 ? 429 : 502);
     }
     return j;
   }
