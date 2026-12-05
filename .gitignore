@@ -1,3 +1,4 @@
 node_modules
 .env
 alerts.json
+chart_project_rules_and_context.json

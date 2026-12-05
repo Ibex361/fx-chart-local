@@ -52,6 +52,7 @@ dialog input[type=color]{padding:0;height:30px}
 </dialog>
 <div id="toast"></div>
 <script src="/lw.js"></script>
+<script src="/candles.js"></script>
 <script>
 'use strict';
 const { createChart, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode } = LightweightCharts;
@@ -154,18 +155,20 @@ function digits(bars) {
   return Math.min(5, Math.max(2, d));
 }
 
+/* Live ticks only extend the newest bar between broker syncs (see sync below); candles.js has the rules.
+   M1-H4 are fixed-length, so their bar boundaries follow from the broker's own bars; D1/W1 are not,
+   so for those a tick past the end of the newest bar just asks the broker where the new bar starts. */
+const FIXED = 14400, SYNC_MS = 30000;
+let lastTickAt = 0;
 function apply(m) { // live tick -> forming bar (cheap); drawing is batched per frame
+  if (!candles.length) return;
+  const span = TFS[st.tf], r = Candles.tick(candles, span, span <= FIXED, m.t / 1000, m.b, hasVol);
+  if (r === Candles.NONE) return;
+  lastTickAt = Date.now();
+  if (r === Candles.NEXT) return sync(800);
   const L = candles.length - 1;
-  if (L < 0) return;
-  const tf = TFS[st.tf], p = m.b, t = Math.floor(m.t / 1000), c = candles[L];
-  if (tf <= 14400 && t >= c.time + tf) {
-    candles.push({ time: Math.floor(t / tf) * tf, open: p, high: p, low: p, close: p, volume: +hasVol });
-    F.push(0); S.push(0); liveEma(L + 1);
-  } else {
-    if (p > c.high) c.high = p;
-    if (p < c.low) c.low = p;
-    c.close = p; if (hasVol) c.volume++; liveEma(L);
-  }
+  if (r === Candles.NEW) { F.push(0); S.push(0); sync(2000); } // the bar that just closed gets its exact broker OHLC
+  liveEma(L);
   dirty = true; raf ||= requestAnimationFrame(flush);
 }
 function flush() {
@@ -239,7 +242,7 @@ const dot = () => ($('dot').className = ups[st.src] ? 'up' : '');
 const subscribe = () => sock && sock.readyState === 1 && sock.send(JSON.stringify({ sub: st.sym, src: st.src }));
 function connect() {
   sock = new WebSocket(`ws://${location.host}/ws`);
-  sock.onopen = () => (candles.length ? load() : subscribe());
+  sock.onopen = () => { subscribe(); catchUp(); };
   sock.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.b !== undefined) { if (m.src === st.src && m.s === st.sym) apply(m); }
@@ -248,19 +251,47 @@ function connect() {
   };
   sock.onclose = () => { for (const k in ups) ups[k] = false; dot(); setTimeout(connect, 1500); };
 }
-/* D1/W1 bars don't align to the epoch, so keep their tail fresh by polling instead of bucketing ticks */
-setInterval(async () => {
-  if (TFS[st.tf] <= 14400 || !candles.length || document.hidden) return;
+/* ---------- broker sync ----------
+   Ticks can be missed (phone asleep, socket dropped, tab in the background) and the broker may order its
+   bars differently than we guessed, so the latest bars are re-read from the broker and merged in:
+   - right after a new bar opens (finalises the bar that just closed), when a D1/W1 bar rolls over,
+   - every SYNC_MS while the page is visible, and when the socket reconnects or the tab comes back
+     (that one also fills any bars missed meanwhile).
+   Requests are coalesced and at least 3 s apart, so the broker's rate limits are respected. */
+let syncT = 0, syncBusy = false, syncAgain = false, syncAt = 0, syncCount = 3;
+function sync(delay = 0, count = 3) {
+  syncCount = Math.max(syncCount, count);
+  if (syncT) return;
+  syncT = setTimeout(runSync, Math.max(delay, syncAt + 3000 - Date.now()));
+}
+async function runSync() {
+  syncT = 0;
+  if (!candles.length || document.hidden) return;
+  if (syncBusy) { syncAgain = true; return; }
+  syncBusy = true; syncAt = Date.now();
+  const g = gen, count = syncCount, url = `/api/bars?${q()}&count=${count}`;
+  syncCount = 3;
   try {
-    const { bars } = await api(`/api/bars?${q()}&count=2`);
-    for (const b of bars) {
-      const i = candles.findIndex((c) => c.time === b.time);
-      if (i < 0 && b.time < candles[candles.length - 1].time) continue;
-      if (i < 0) { candles.push(b); F.push(0); S.push(0); liveEma(candles.length - 1); } else { candles[i] = b; liveEma(i); }
-    }
-    dirty = true; flush();
-  } catch {}
-}, 30000);
+    const { bars } = await api(url);
+    if (g === gen) adopt(Candles.merge(candles, bars, Date.now() - lastTickAt < 15000));
+  } catch (e) { if (g === gen && (!e.status || e.status >= 500)) sync(5000, count); } // transient: retry quietly
+  finally { syncBusy = false; if (syncAgain) { syncAgain = false; sync(); } }
+}
+function adopt(res) {
+  if (!res.changed) return;
+  const n0 = candles.length, ts = chart.timeScale(), r = ts.getVisibleLogicalRange();
+  candles = res.candles;
+  if (res.tailOnly && candles.length === n0) { liveEma(n0 - 1); dirty = true; return flush(); }
+  emaAll(); paint();
+  if (r) { const k = r.to >= n0 - 1 ? candles.length - n0 : 0; ts.setVisibleLogicalRange({ from: r.from + k, to: r.to + k }); } // stay put, or follow the newest bar
+}
+function catchUp() { // after a reconnect or a stay in the background: also fetch the bars that were missed
+  if (!candles.length) return;
+  const gap = Math.ceil((Date.now() / 1000 - candles[candles.length - 1].time) / TFS[st.tf]);
+  sync(0, Math.min(500, Math.max(3, gap + 2)));
+}
+setInterval(() => sync(), SYNC_MS);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUp(); });
 
 /* ---------- alerts ---------- */
 async function loadAlerts() {

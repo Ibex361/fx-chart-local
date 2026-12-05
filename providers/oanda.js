@@ -1,4 +1,4 @@
-import { norm, fail, backoff, fetchJSON } from './util.js';
+import { norm, fail, backoff, fetchJSON, tickMs } from './util.js';
 
 const GRAN = { M1: 'M1', M5: 'M5', M15: 'M15', M30: 'M30', H1: 'H1', H4: 'H4', D1: 'D', W1: 'W' };
 
@@ -48,7 +48,7 @@ export default function oanda({ env, emit, status, log }) {
             if (!line) continue;
             if (first) { first = false; status(true); } // stream is flowing
             const m = JSON.parse(line);
-            if (m.type === 'PRICE' && m.bids?.[0] && m.asks?.[0]) emit(norm(m.instrument), +m.bids[0].price, +m.asks[0].price);
+            if (m.type === 'PRICE' && m.bids?.[0] && m.asks?.[0]) emit(norm(m.instrument), +m.bids[0].price, +m.asks[0].price, tickMs(m.time));
           }
         }
         throw new Error('stream ended');

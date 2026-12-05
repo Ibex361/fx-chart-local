@@ -1,0 +1,67 @@
+/* Candle engine: pure functions, no DOM, no network. The page loads it as a plain script (globalThis.Candles)
+   and the tests import it in Node.
+
+   Principles
+   - The broker's own history bars are the truth. Live ticks only extend the newest bar between syncs.
+   - Bar boundaries are never guessed from the epoch: for M1-H4 (fixed-length bars) a new bar starts at
+     (newest broker bar time + k * length), so any broker alignment works (e.g. OANDA's H4 on 17:00 New York).
+   - D1/W1 cannot be derived that way (DST, week start), so a tick past the nominal end of the newest bar
+     only reports NEXT: the page then asks the broker where the new bar starts.
+   - A tick older than the newest bar belongs to a closed bar and is ignored; the next sync corrects that bar. */
+(() => {
+  const NONE = 0, UPDATE = 1, NEW = 2, NEXT = 3;
+
+  /* Apply one tick (t in seconds, p = bid) to the newest bar. Returns NONE, UPDATE, NEW or NEXT.
+     span = bar length in seconds, fixed = bar boundaries follow from the newest bar (M1-H4),
+     counts = the source has volume, which is the tick count while a bar is forming. */
+  function tick(candles, span, fixed, t, p, counts) {
+    const L = candles.length - 1;
+    if (L < 0 || !(p > 0) || !Number.isFinite(t)) return NONE;
+    const c = candles[L];
+    if (t < c.time) return NONE;
+    if (t >= c.time + span) {
+      if (!fixed) return NEXT;
+      candles.push({ time: c.time + Math.floor((t - c.time) / span) * span, open: p, high: p, low: p, close: p, volume: counts ? 1 : 0 });
+      return NEW;
+    }
+    if (p > c.high) c.high = p;
+    if (p < c.low) c.low = p;
+    c.close = p;
+    if (counts) c.volume++;
+    return UPDATE;
+  }
+
+  const same = (a, b) => a.time === b.time && a.open === b.open && a.high === b.high && a.low === b.low && a.close === b.close && a.volume === b.volume;
+
+  /* Merge the broker's latest bars (ascending) into the local ones.
+     - Local bars inside the broker's window are replaced by the broker's: closed bars get their exact final
+       OHLC, bars missed while the phone slept or the socket dropped are filled in.
+     - Older local bars stay. Local bars newer than the broker's newest stay too (broker hasn't published them yet).
+     - If the broker's newest bar is still forming, it keeps the highs/lows our live ticks saw (the history
+       call can lag the stream) and, when the stream is current (live = true), our latest close.
+     Returns { candles, changed, tailOnly }: tailOnly = only the newest bar differs, so the page can update
+     it in place instead of repainting everything. */
+  function merge(local, fresh, live) {
+    if (!fresh || !fresh.length) return { candles: local, changed: false, tailOnly: false };
+    const first = fresh[0].time, last = fresh[fresh.length - 1].time;
+    const head = local.filter((c) => c.time < first), tail = local.filter((c) => c.time > last);
+    const mid = fresh.map((c) => ({ ...c }));
+    if (!tail.length) {
+      const f = mid[mid.length - 1], o = local.find((c) => c.time === f.time);
+      if (o) {
+        if (o.high > f.high) f.high = o.high;
+        if (o.low < f.low) f.low = o.low;
+        if (live) f.close = o.close;
+        if (o.volume > f.volume) f.volume = o.volume;
+      }
+    }
+    const out = head.concat(mid, tail);
+    let d = -1;
+    for (let i = 0, n = Math.max(out.length, local.length); i < n; i++) {
+      if (!local[i] || !out[i] || !same(local[i], out[i])) { d = i; break; }
+    }
+    return { candles: out, changed: d >= 0, tailOnly: d >= 0 && out.length === local.length && d === out.length - 1 };
+  }
+
+  globalThis.Candles = { NONE, UPDATE, NEW, NEXT, tick, merge };
+})();

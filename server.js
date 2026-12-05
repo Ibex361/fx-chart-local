@@ -27,7 +27,7 @@ for (const make of [ctrader, deriv, oanda, capital, exness]) {
   const p = make({
     env,
     log: (...a) => log(`[${id}]`, ...a),
-    emit: (sym, b, a) => onTick(id, sym, b, a),
+    emit: (sym, b, a, ts) => onTick(id, sym, b, a, ts),
     status: (v) => { if (up.get(id) === v) return; up.set(id, v); broadcast({ status: v ? 'up' : 'down', src: id }); },
   });
   id = p.id;
@@ -57,10 +57,13 @@ const release = (src, sym) => {
   providers.get(src)?.unwatch(sym);
 };
 
-function onTick(src, sym, b, a) {
-  const k = `${src}:${sym}`;
+/* Candles are bucketed by the tick's own time, like the broker does, not by when it reached this phone.
+   ts (epoch ms) is the broker's tick time when the source gives one; it is used only if it is plausibly
+   "now" (within 2 minutes), otherwise the arrival time is. */
+function onTick(src, sym, b, a, ts) {
+  const k = `${src}:${sym}`, now = Date.now();
   quotes.set(k, { b, a });
-  const msg = JSON.stringify({ src, s: sym, t: Date.now(), b, a });
+  const msg = JSON.stringify({ src, s: sym, t: Math.abs(ts - now) < 120000 ? ts : now, b, a });
   for (const c of wss.clients) if (c.src === src && c.sym === sym && c.readyState === WebSocket.OPEN) c.send(msg);
   checkAlerts(src, sym, b);
 }
@@ -88,6 +91,7 @@ function checkAlerts(src, sym, bid) {
 
 /* ---------- HTTP + browser WebSocket ---------- */
 const page = readFileSync(here('./public/index.html'));
+const candlesJs = readFileSync(here('./public/candles.js'));
 const lib = readFileSync(here('./node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js'));
 const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
 const readBody = (req) => new Promise((ok, no) => {
@@ -111,6 +115,8 @@ const server = http.createServer(async (req, res) => {
     switch (u.pathname) {
       case '/':
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(page);
+      case '/candles.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(candlesJs);
       case '/lw.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'max-age=86400' }); return res.end(lib);
       case '/api/sources':

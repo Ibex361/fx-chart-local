@@ -1,5 +1,5 @@
 import { WebSocket } from 'ws';
-import { norm, fail, backoff } from './util.js';
+import { norm, fail, backoff, tickMs } from './util.js';
 
 const GRAN = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
 
@@ -21,7 +21,7 @@ export default function deriv({ env, emit, status, log }) {
     const m = JSON.parse(raw);
     if (m.msg_type === 'tick' && m.tick) {
       const sym = rev.get(m.tick.symbol);
-      if (sym) { subIds.set(sym, m.subscription?.id ?? m.tick.id); emit(sym, m.tick.bid ?? m.tick.quote, m.tick.ask); }
+      if (sym) { subIds.set(sym, m.subscription?.id ?? m.tick.id); emit(sym, m.tick.bid ?? m.tick.quote, m.tick.ask, tickMs(m.tick.epoch)); }
     }
     const w = pending.get(m.req_id);
     if (!w) return;

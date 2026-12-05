@@ -1,5 +1,5 @@
 import { WebSocket } from 'ws';
-import { norm, fail, backoff, fetchJSON } from './util.js';
+import { norm, fail, backoff, fetchJSON, tickMs } from './util.js';
 
 const RES = { M1: 'MINUTE', M5: 'MINUTE_5', M15: 'MINUTE_15', M30: 'MINUTE_30', H1: 'HOUR', H4: 'HOUR_4', D1: 'DAY', W1: 'WEEK' };
 const MAX_STREAM = 40; // documented limit of streamed instruments
@@ -48,7 +48,7 @@ export default function capital({ env, emit, status, log }) {
     });
     ws.on('message', (raw) => {
       const m = JSON.parse(raw);
-      if (m.destination === 'quote' && m.payload?.bid) emit(norm(m.payload.epic), m.payload.bid, m.payload.ofr);
+      if (m.destination === 'quote' && m.payload?.bid) emit(norm(m.payload.epic), m.payload.bid, m.payload.ofr, tickMs(m.payload.timestamp));
       else if (m.status && m.status !== 'OK') log('stream error:', JSON.stringify(m.payload || m));
     });
     ws.on('error', (e) => console.error('[capital] socket:', e.message));

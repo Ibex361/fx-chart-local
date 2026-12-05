@@ -1,6 +1,6 @@
 import { createPrivateKey, createHash, sign as edSign } from 'node:crypto';
 import { WebSocket } from 'ws';
-import { norm, fail, backoff } from './util.js';
+import { norm, fail, backoff, tickMs } from './util.js';
 
 /* Exness Trading API (read-only use): signed REST for instruments + candles, signed WebSocket for ticks.
    Signing: EXN-DATA = base64url(JSON{api_key, idempotency_key, timestamp, sign_version, method, path, body_hash}),
@@ -123,7 +123,7 @@ export default function exness({ env, emit, status, log }) {
       let m; try { m = JSON.parse(d); } catch { return; }
       if (m.error_message) return log('ws:', m.error_message);
       const sym = rev.get(m.instrument), b = +m.bid;
-      if (sym && b > 0) emit(sym, b, +m.ask > 0 ? +m.ask : b);
+      if (sym && b > 0) emit(sym, b, +m.ask > 0 ? +m.ask : b, tickMs(m.timestamp));
     });
     c.on('pong', () => { lastSeen = Date.now(); });
     c.on('error', (e) => log('ws:', e.message));

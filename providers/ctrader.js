@@ -1,5 +1,5 @@
 import { WebSocket } from 'ws';
-import { norm, fail, backoff } from './util.js';
+import { norm, fail, backoff, tickMs } from './util.js';
 
 const SCALE = 1e5;
 const PERIOD = { M1: 1, M5: 5, M15: 7, M30: 8, H1: 9, H4: 10, D1: 12, W1: 13 };
@@ -34,7 +34,7 @@ export default function ctrader({ env, emit, status, log }) {
 
   function onSpot(p) {
     const n = names.get(+p.symbolId);
-    if (n && p.bid) emit(n, p.bid / SCALE, p.ask ? p.ask / SCALE : undefined);
+    if (n && p.bid) emit(n, p.bid / SCALE, p.ask ? p.ask / SCALE : undefined, tickMs(p.timestamp));
   }
 
   const subscribe = (ids) => send(2127, { ctidTraderAccountId: accountId, symbolId: ids }).catch((e) => log(e.message));
