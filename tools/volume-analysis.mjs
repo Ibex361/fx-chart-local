@@ -1,4 +1,4 @@
-/* Pure helpers for tools/exness-volume.mjs: describe the volumes a broker stores and compare them with the number of
+/* Pure helpers for tools/volume-check.mjs: describe the volumes a source stores and compare them with the number of
    live ticks the chart counted for the same minutes. No network, so the tests can import it. */
 
 export const median = (a) => {
@@ -29,7 +29,7 @@ export function describeVolumes(bars) {
      larger     case C: broker volume is clearly larger than the tick count */
 export function compareVolumes(rows) {
   if (rows.length && rows.every((r) => !(r.volume > 0))) {
-    return { verdict: 'none', text: 'Every broker volume is 0: Exness sends no usable volume for this symbol.' };
+    return { verdict: 'none', text: 'Every stored volume is 0: the source sends no usable volume for this symbol.' };
   }
   const use = rows.filter((r) => r.ticks > 0 && r.volume > 0);
   if (use.length < 2) return { verdict: 'unknown', text: 'Not enough complete minutes with both ticks and a broker volume. Run it again while the market is busy.' };
