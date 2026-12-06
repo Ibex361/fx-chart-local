@@ -219,14 +219,16 @@ mid-week window of hourly bars. About 140 paced calls, a few minutes. Report:
 #### Reading the output
 
 ```
-2010 M1:no M5:no H1:no D1:yes H1 bars 0/48
-2011 M1:no M5:no H1:yes D1:yes H1 bars 46/48 flat 0% range 0.184% gap 1
-2013 M1:yes M5:yes H1:yes D1:yes H1 bars 48/48 flat 0% range 0.251% gap 0
+2010 M1:no M5:no H1:no H4:no D1:yes H1 bars 0/48
+2011 M1:no M5:no H1:yes H4:yes D1:yes H1 bars 46/48 flat 0% range 0.184% gap 1
+2013 M1:yes M5:yes H1:yes H4:yes D1:yes H1 bars 48/48 flat 0% range 0.251% gap 0
+first year seen: M1 2013, M5 2013, H1 2011, H4 2011, D1 1998
 ```
 
 | Field | Meaning |
 |---|---|
 | `M1:yes/no` ... | Whether cTrader has bars of that timeframe near the probe date (the newest bar must be within 3 steps, or 4 for D1). |
+| `first year seen` | The first probed year in which each timeframe was present (also saved as `firstYear` in the report). `H4` is the source's own H4; borrowing rebuilds H4 from H1, so what counts for the chart is the `H1` year. |
 | `H1 bars n/48` | Hourly bars found in a 48-hour Wednesday-Thursday window. 48 is a full window. |
 | `flat %` | Share of those bars with open = high = low = close. High values suggest filled or interpolated data. |
 | `range %` | Typical hourly high-low range as a percentage of price. A sudden change in one year hints at a different data source. |

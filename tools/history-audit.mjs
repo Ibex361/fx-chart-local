@@ -11,7 +11,7 @@ const { argv, src: SRC, make, SYM } = parseArgs();
 const fi = argv.indexOf('--from'), FROM = fi >= 0 ? +argv[fi + 1] : 1998, THIS = new Date().getUTCFullYear();
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const STEP = { M1: 60, M5: 300, H1: 3600, D1: 86400 };
+const STEP = { M1: 60, M5: 300, H1: 3600, H4: 14400, D1: 86400 };
 
 const A = build(make, say);
 needConfigured(A);
@@ -48,9 +48,12 @@ if (!Number.isInteger(FROM) || FROM < 1970) { console.error('--from needs a year
     say(y, Object.entries(row.present).map(([k, v]) => `${k}:${v ? 'yes' : 'no'}`).join(' '), `H1 bars ${row.h1Week.n}/48`,
       row.h1Week.n ? `flat ${(row.h1Week.flatFrac * 100).toFixed(0)}% range ${row.h1Week.medRangePct.toFixed(3)}% gap ${row.h1Week.maxGapSteps}` : '');
   }
+  // First year each timeframe was seen (each year is probed once, so this is only exact to the year; H4 here is the source's own H4)
+  const firstYear = Object.fromEntries(Object.keys(STEP).map((tf) => [tf, rows.find((r) => r.present[tf])?.year ?? null]));
+  say('first year seen:', Object.entries(firstYear).map(([k, v]) => `${k} ${v ?? 'never'}`).join(', '));
   mkdirSync(new URL('../reports/', import.meta.url), { recursive: true });
   const f = `reports/history-audit-${SRC}-${SYM}-${new Date().toISOString().slice(0, 10)}.json`;
-  writeFileSync(new URL('../' + f, import.meta.url), JSON.stringify({ source: SRC, symbol: SYM, generated: new Date().toISOString(), rows }, null, 1));
+  writeFileSync(new URL('../' + f, import.meta.url), JSON.stringify({ source: SRC, symbol: SYM, generated: new Date().toISOString(), firstYear, rows }, null, 1));
   console.log('\nFull report:', f);
   process.exit(0);
 })().catch((e) => { console.error('Failed:', e.message); process.exit(1); });
