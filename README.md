@@ -11,8 +11,8 @@ Pick the source from the dropdown at the top-left of the chart. Your choice is r
 | **OANDA** | Practice account + API token | M1 to W1 | Yes |
 | **Capital.com** | Account + API key | M1 to W1 | Yes |
 | **cTrader** | Open API app + access token | M1 to W1 | Yes |
-| **Exness** | Trading API key (read access) + account number | M1 to W1 | No |
-| **Exness + cTrader / OANDA / Capital.com / Deriv** | Exness and that source both set up, and a symbol listed for it in `feed-offsets.json` | M1 to W1 (Deriv: no W1) | No |
+| **Exness** | Trading API key (read access) + account number | M1 to W1 | Yes |
+| **Exness + cTrader / OANDA / Capital.com / Deriv** | Exness and that source both set up, and a symbol listed for it in `feed-offsets.json` | M1 to W1 (Deriv: no W1) | Yes (borrowed bars: that source's own, none for Deriv) |
 
 Sources you haven't configured show as "(not set up)". A source connects only when you first select
 it, so unused ones cost nothing. Prices differ slightly between brokers because each feeds its own quotes.
@@ -56,7 +56,8 @@ when you scroll back past where they start, fills in older bars from the other s
 **Exness + OANDA**, **Exness + Capital.com** and **Exness + Deriv**. Older bars are shifted by a price offset measured
 for that source and, for H4/D1/W1, rebuilt on Exness's own UTC grid. Borrowed candles are drawn muted with a marker
 at the seam; where the other source has only daily data, its day boundary differs, so open and close there are
-approximate. Live prices and alerts always come from Exness.
+approximate. Live prices and alerts always come from Exness. Volume: Exness bars keep Exness's own volume and
+borrowed bars keep the other source's own (none for Deriv); the two are never mixed within one bar.
 
 Only symbols listed in `feed-offsets.json` are borrowed, per source (Exness name first, then the source; `sym`
 when the source names the instrument differently):
@@ -79,7 +80,15 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
 
 ## Layout
 ```
-server.js            HTTP + browser WebSocket, alerts, subscriptions
-providers/*.js       one file per source: ctrader, deriv, oanda, capital, exness, exness-ext (+ util.js)
-public/index.html    chart UI
+server.js              HTTP + browser WebSocket, alerts, subscriptions
+providers/*.js         one file per source: ctrader, deriv, oanda, capital, exness, exness-ext (+ util.js)
+public/index.html      chart UI
+public/candles.js      candle engine: pure functions shared by the page and the tests
+public/compare.html    /compare page: Exness bars next to the rebuilt borrowed history of the same window
+feed-offsets.json      per-symbol price offsets for the borrowed-history sources
+tools/*.mjs            measuring and diagnostic tools (npm run compare, audit, rebuild-check, ...)
+docs/FEED-TOOLS.md     how to measure a symbol and turn its borrowed history on
+test/*.test.mjs        run with npm test
+diff.py                compares two revisions of chart_project_rules_and_context.json
+chart_project_rules_and_context.json   standing rules and decisions for feature work
 ```
