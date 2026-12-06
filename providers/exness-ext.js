@@ -66,7 +66,7 @@ export function makeExtended({ ex, getSrc, offsets, log = () => {}, now = Date.n
     const out = new Map();
     let to = beforeSec * 1000 - 1, ran = false;
     while (out.size < n) {
-      const b = (await src.bars(sym, tf, to, Math.min(1000, n - out.size))).filter((x) => x.time < beforeSec);
+      const b = (await src.bars(sym, tf, to, Math.min(src.batch || 1000, n - out.size))).filter((x) => x.time < beforeSec);
       const before = out.size;
       for (const x of b) out.set(x.time, x);
       if (!b.length || out.size === before) { ran = true; break; }

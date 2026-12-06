@@ -498,6 +498,7 @@ These are expectations to test, not facts. Always measure.
 | cTrader `Cannot route request` | cTrader cannot reach the broker's trading environment (a cTrader/broker-side problem) or `CT_ENV` or `CT_ACCOUNT_ID` is wrong | Run `ct-check`; retry later |
 | `history-audit` report is empty | Old bug, fixed | `git pull` |
 | Exness + <source> shows no older bars | The source is not connected yet, the symbol is not listed for that source in `feed-offsets.json` (or the file was not restarted after editing), or the source lacks that timeframe | Check the server log (for example `[oanda] ready`, or `no borrowed history for ... has no W1 bars`), then scroll again |
+| Capital.com is very slow on one connection (about 20 KB/s) | Some networks cap each download connection to Capital.com's servers; it has nothing to do with the server's speed | Already handled: big requests are split into 4 time windows fetched at once (about 4× faster). `node --env-file=.env tools/capital-probe.mjs --par 4` measures it. If still too slow, use another connection or `--m5-weeks 3` |
 | A source's "Exness + <source>" is missing from the picker | No symbol is listed for it in `feed-offsets.json` | Add an entry (section 4.5) and restart |
 | Exness + <source> shows rate-limit messages | Old behaviour, fixed (the source now skips Exness once its start is known, and shares one request queue) | `git pull` |
 | `npm test` fails after an edit | A change broke an existing behaviour | Read the failing test name; do not commit until it passes |

@@ -8,7 +8,7 @@ export async function waitReady(p, seconds = 180) {
   if (!p.ready()) throw new Error(`${p.label} did not become ready in ${seconds} s`);
 }
 
-export async function history(p, sym, tf, fromSec, toSec, { batch = 1000, maxCalls = 150 } = {}) {
+export async function history(p, sym, tf, fromSec, toSec, { batch = p.batch || 1000, maxCalls = 150 } = {}) {
   const out = new Map();
   let to = toSec * 1000;
   for (let call = 0; call < maxCalls; call++) {

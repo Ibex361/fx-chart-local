@@ -15,7 +15,7 @@ import { parseArgs, build, needConfigured } from './sources.mjs';
 import { history as hist, waitReady } from './history.mjs';
 
 const { opt, src: SRC, make, SYM, SYM_A, SYM_B } = parseArgs();
-const BATCH = +opt('batch', 1000), M5_WEEKS = +opt('m5-weeks', 8), MAX_CALLS = +opt('max-calls', 120);
+const BATCH = opt('batch') ? +opt('batch') : undefined, M5_WEEKS = +opt('m5-weeks', 8), MAX_CALLS = +opt('max-calls', 120);
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 const A = build(make, say), B = build(exness, say), LA = A.label, LB = B.label;

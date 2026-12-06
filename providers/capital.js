@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import { norm, fail, backoff, fetchJSON, tickMs } from './util.js';
 
 const RES = { M1: 'MINUTE', M5: 'MINUTE_5', M15: 'MINUTE_15', M30: 'MINUTE_30', H1: 'HOUR', H4: 'HOUR_4', D1: 'DAY', W1: 'WEEK' };
+const SEC = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400, W1: 604800 };
+const WIN = 900, MAX_PAR = 4; // bars per request window, and windows fetched at once
+const stamp = (ms) => new Date(ms).toISOString().slice(0, 19); // Capital.com takes UTC times without the Z
 const MAX_STREAM = 40; // documented limit of streamed instruments
 const LIST_MS = 24 * 3600e3; // how long the saved market list is reused (downloading it can take about a minute)
 
@@ -98,6 +101,19 @@ export default function capital({ env, emit, status, log }) {
     }
   }
 
+  async function prices(epic, tf, params) {
+    const q = new URLSearchParams({ resolution: RES[tf], ...params });
+    let list = [];
+    try { ({ prices: list = [] } = await api(`/prices/${epic}?${q}`)); } catch (e) {
+      if (e.message !== 'error.prices.not-found') throw e; // before the first bar, Capital.com errors instead of returning an empty list
+    }
+    return list.map((p) => ({
+      time: Math.floor(Date.parse(p.snapshotTimeUTC + 'Z') / 1000),
+      open: p.openPrice.bid, high: p.highPrice.bid, low: p.lowPrice.bid, close: p.closePrice.bid,
+      volume: p.lastTradedVolume || 0,
+    })).sort((a, b) => a.time - b.time);
+  }
+
   const need = () => { if (!ready) throw fail('Connecting to Capital.com…', 503); };
   return {
     id: 'capital', label: 'Capital.com', volume: true, tfs: Object.keys(RES),
@@ -105,22 +121,23 @@ export default function capital({ env, emit, status, log }) {
     start: init,
     ready: () => ready,
     async symbols() { need(); return [...map.keys()].sort(); },
+    batch: WIN * MAX_PAR, // bars the tools and the borrowing code ask for per call
     async bars(sym, tf, to, count) {
       need();
       const epic = map.get(sym);
       if (!RES[tf]) throw fail(`Capital.com has no ${tf} timeframe`, 400);
       if (!epic) throw fail(`No Capital.com market named ${sym}`, 400);
-      const q = new URLSearchParams({ resolution: RES[tf], max: Math.min(count, 1000) });
-      if (to && to < Date.now() - 5000) q.set('to', new Date(to).toISOString().slice(0, 19));
-      let prices = [];
-      try { ({ prices = [] } = await api(`/prices/${epic}?${q}`)); } catch (e) {
-        if (e.message !== 'error.prices.not-found') throw e; // before the first bar, Capital.com errors instead of returning an empty list
-      }
-      return prices.map((p) => ({
-        time: Math.floor(Date.parse(p.snapshotTimeUTC + 'Z') / 1000),
-        open: p.openPrice.bid, high: p.highPrice.bid, low: p.lowPrice.bid, close: p.closePrice.bid,
-        volume: p.lastTradedVolume || 0,
-      })).sort((a, b) => a.time - b.time);
+      const past = to && to < Date.now() - 5000;
+      if (count <= WIN) return prices(epic, tf, { max: count, ...(past && { to: stamp(to) }) });
+      /* A long download over one connection can be slow (a lossy international path caps each connection), so a big
+         request is split into time windows fetched at the same time. A window of WIN bar-lengths of calendar time can
+         never hold more than WIN bars, so none is cut off by the 1000-bar limit. */
+      const n = Math.min(count, WIN * MAX_PAR), hi = past ? to : Date.now(), span = WIN * SEC[tf] * 1000;
+      const parts = await Promise.all(Array.from({ length: Math.ceil(n / WIN) }, (_, i) =>
+        prices(epic, tf, { max: 1000, from: stamp(hi - (i + 1) * span), to: stamp(hi - i * span) })));
+      const all = new Map();
+      for (const part of parts) for (const b of part) all.set(b.time, b);
+      return [...all.values()].sort((x, y) => x.time - y.time).slice(-n);
     },
     watch(sym) {
       const epic = map.get(sym);
