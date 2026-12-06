@@ -88,14 +88,6 @@ export function byMonth(pairs) {
   return { months, stepByCalendarMonth };
 }
 
-/* One console line for stepByCalendarMonth: every calendar month with its average |change|, and the four largest. */
-const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-export function monthStepSummary(stepByCalendarMonth, fmt = (x) => x.toFixed(2)) {
-  const rows = MONTH_NAMES.map((name, i) => ({ name, v: stepByCalendarMonth[i + 1] })).filter((r) => r.v !== null && r.v !== undefined);
-  const top = [...rows].sort((a, b) => b.v - a.v).slice(0, 4).map((r) => r.name);
-  return { line: rows.map((r) => `${r.name} ${fmt(r.v)}`).join('  '), top };
-}
-
 /* Console lines for stepByCalendarMonth: the twelve averages in two rows, then the four calendar months where the offset moves most. */
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export function monthStepLines(s) {

@@ -108,14 +108,6 @@ test('monthly offsets: a smooth slide spreads the movement over every calendar m
   assert.ok(Math.max(...v) < 3 * Math.min(...v), JSON.stringify(s));
 });
 
-test('month step summary lists every month present and names the four largest', () => {
-  const s = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, i === 3 ? 9 : i === 6 ? 8 : i === 9 ? 7 : i === 0 ? 6 : 1]));
-  s[5] = null; // a month with no data is left out
-  const r = F.monthStepSummary(s, (x) => String(x));
-  assert.deepEqual(r.top, ['Apr', 'Jul', 'Oct', 'Jan']);
-  assert.ok(r.line.startsWith('Jan 6  Feb 1') && !r.line.includes('May'));
-});
-
 test('monthStepLines prints twelve months in two rows and names the four busiest', () => {
   const s = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, [1, 4, 6, 9].includes(i + 1) ? 5 : 0.5]));
   const l = F.monthStepLines(s);

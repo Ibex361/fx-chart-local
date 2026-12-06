@@ -87,12 +87,6 @@ const NOW = Math.floor(Date.now() / 1000);
   for (const l of F.monthStepLines(report.byMonth.stepByCalendarMonth)) console.log(l);
   console.log('Backward holdout (error / bar range): year identity offset linear');
   for (const h of holdout) console.log(`  ${h.year}  ${r4(h.identity)}  ${r4(h.offset)}  ${r4(h.linear)}`);
-  if (v.notes.some((n) => n.startsWith('DRIFT'))) { // only when the offset moves: do the moves cluster at contract rolls (3-4, 6-7, 9-10, 12-1) or spread evenly?
-    const ms = F.monthStepSummary(report.byMonth.stepByCalendarMonth, r4);
-    console.log('Monthly offset moves (average |change| of the monthly median, by calendar month):');
-    console.log(' ', ms.line);
-    console.log(`  Largest in: ${ms.top.join(', ')}  (rolls fall in Mar/Jun/Sep/Dec, so steps land in that month or the next)`);
-  }
   console.log(`\nVERDICT: ${v.model}`);
   for (const n of v.notes) console.log(' -', n);
   console.log(`\nFull report: reports/${file.pathname.split('/').pop()}`);
