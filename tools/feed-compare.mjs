@@ -34,20 +34,20 @@ const NOW = Math.floor(Date.now() / 1000);
   for (const [p, s] of [[A, SYM_A], [B, SYM_B]]) if (!(await p.symbols()).includes(s)) throw new Error(`${p.label} has no symbol ${s} (use --ct / --ex to name it)`);
 
   say('1/4 daily history (finds where each feed starts, and the day-open times)');
-  const [d1A, d1B] = [await history(A, SYM_A, 'D1', 0, NOW), await history(B, SYM_B, 'D1', 0, NOW)];
+  const [d1A, d1B] = await Promise.all([history(A, SYM_A, 'D1', 0, NOW), history(B, SYM_B, 'D1', 0, NOW)]); // the two brokers are independent, so ask both at once
   if (!d1A.length || !d1B.length) throw new Error('no daily bars returned by one of the feeds');
   const startA = d1A[0].time, startB = d1B[0].time, from = Math.max(startA, startB);
   say(`   ${LA} from ${iso(startA)}, ${LB} from ${iso(startB)} -> overlap from ${iso(from)}`);
 
   say('2/4 hourly history over the overlap (the main sample)');
-  const [h1A, h1B] = [await history(A, SYM_A, 'H1', from, NOW), await history(B, SYM_B, 'H1', from, NOW)];
+  const [h1A, h1B] = await Promise.all([history(A, SYM_A, 'H1', from, NOW), history(B, SYM_B, 'H1', from, NOW)]);
   say(`   ${h1A.length} / ${h1B.length} hourly bars`);
 
   say(`3/4 five-minute windows (${M5_WEEKS} weeks spread over the overlap)`);
   const m5 = [], span = NOW - from - 7 * 86400;
   for (let i = 0; i < M5_WEEKS; i++) {
     const w0 = Math.floor(from + (span * (i + 0.5)) / M5_WEEKS), w1 = w0 + 7 * 86400;
-    const [a, b] = [await history(A, SYM_A, 'M5', w0, w1), await history(B, SYM_B, 'M5', w0, w1)];
+    const [a, b] = await Promise.all([history(A, SYM_A, 'M5', w0, w1), history(B, SYM_B, 'M5', w0, w1)]);
     m5.push({ from: w0, a, b });
   }
 
