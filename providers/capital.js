@@ -44,18 +44,22 @@ export default function capital({ env, emit, status, log }) {
     ws = new WebSocket(WS_URL);
     ws.on('open', () => {
       wsRetry = 0;
-      if (want.size) wsSend('marketData.subscribe', { epics: [...want].map((s) => map.get(s)).filter(Boolean) });
+      const epics = [...want].map((s) => map.get(s)).filter(Boolean);
+      if (epics.length) wsSend('marketData.subscribe', { epics }); // an empty list makes Capital answer error.null.epic
     });
     ws.on('message', (raw) => {
       const m = JSON.parse(raw);
       if (m.destination === 'quote' && m.payload?.bid) emit(norm(m.payload.epic), m.payload.bid, m.payload.ofr, tickMs(m.payload.timestamp));
       else if (m.status && m.status !== 'OK') log('stream error:', JSON.stringify(m.payload || m));
     });
-    ws.on('error', (e) => console.error('[capital] socket:', e.message));
-    ws.on('close', () =>
+    ws.on('error', (e) => log('socket:', e.message));
+    ws.on('close', () => {
+      const wait = backoff(wsRetry++);
+      log(`stream closed, reconnecting in ${wait / 1000}s`);
       setTimeout(async () => {
         try { tok ||= await login(); connectWs(); } catch (e) { log('stream login failed:', e.message); ws.emit('close'); }
-      }, backoff(wsRetry++)));
+      }, wait);
+    });
   }
 
   async function init(retry = 0) {
@@ -64,6 +68,7 @@ export default function capital({ env, emit, status, log }) {
       const { markets = [] } = await api('/markets');
       map.clear();
       for (const m of markets) if (m.instrumentType !== 'SHARES') map.set(norm(m.epic), m.epic);
+      for (const s of want) if (!map.has(s)) want.delete(s); // symbols asked for before the market list arrived that Capital.com does not have
       ready = true; status(true);
       log(`ready: ${map.size} markets`);
       connectWs();
@@ -84,7 +89,8 @@ export default function capital({ env, emit, status, log }) {
     async bars(sym, tf, to, count) {
       need();
       const epic = map.get(sym);
-      if (!epic || !RES[tf]) throw fail('Unknown symbol or timeframe', 400);
+      if (!RES[tf]) throw fail(`Capital.com has no ${tf} timeframe`, 400);
+      if (!epic) throw fail(`No Capital.com market named ${sym}`, 400);
       const q = new URLSearchParams({ resolution: RES[tf], max: Math.min(count, 1000) });
       if (to && to < Date.now() - 5000) q.set('to', new Date(to).toISOString().slice(0, 19));
       const { prices = [] } = await api(`/prices/${epic}?${q}`);
@@ -95,9 +101,10 @@ export default function capital({ env, emit, status, log }) {
       })).sort((a, b) => a.time - b.time);
     },
     watch(sym) {
+      const epic = map.get(sym);
+      if (ready && !epic) return; // not a Capital.com market: nothing to stream
       if (want.size >= MAX_STREAM) return log(`stream limit (${MAX_STREAM}) reached, ignoring ${sym}`);
       want.add(sym);
-      const epic = map.get(sym);
       if (ready && epic) wsSend('marketData.subscribe', { epics: [epic] });
     },
     unwatch(sym) {
