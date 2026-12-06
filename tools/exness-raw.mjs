@@ -13,7 +13,7 @@ for (let i = 0; i < 60 && !p.ready(); i++) await sleep(500);
 if (!p.ready()) { console.error('Exness did not become ready in 30 s'); process.exit(1); }
 for (const tf of ['M5', 'H1']) {
   const bars = await p.bars(sym, tf, Date.now(), 3);
-  console.log(`${tf}: ${bars.length} bars parsed; the project keeps volume = ${bars.at(-1)?.volume}`);
+  console.log(`${tf}: ${bars.length} bars parsed; our project's code keeps volume = ${bars.at(-1)?.volume}`);
 }
 console.log('Look for a volume field in the "as sent" lines above. If there is none, the API gives no volume.');
 process.exit(0);
