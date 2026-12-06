@@ -46,13 +46,20 @@ const sB = cB.addSeries(CandlestickSeries, { upColor: '#42a5f5', downColor: '#ff
 const sD = cD.addSeries(HistogramSeries, { priceFormat: { type: 'price', precision: 3, minMove: 0.001 } });
 const series = [sA, sB, sD];
 
-// keep the three charts on the same time range and crosshair
+// Keep the three charts on exactly the same bars and the same crosshair. The panes share one bar slot per Exness bar (see show()),
+// so the visible bar range is copied as it is: zooming or scrolling any pane moves the other two live. After each move the
+// other panes re-fit their price axis to the bars now in view, so the difference chart always fills its pane.
 let lock = false;
+const same = (a, b) => a && b && Math.abs(a.from - b.from) < 1e-6 && Math.abs(a.to - b.to) < 1e-6;
 charts.forEach((c, i) => {
-  c.timeScale().subscribeVisibleTimeRangeChange((r) => {
+  c.timeScale().subscribeVisibleLogicalRangeChange((r) => {
     if (lock || !r) return;
     lock = true;
-    charts.forEach((o, j) => { if (j !== i) o.timeScale().setVisibleRange(r); });
+    charts.forEach((o, j) => {
+      if (j === i) return;
+      if (!same(o.timeScale().getVisibleLogicalRange(), r)) o.timeScale().setVisibleLogicalRange(r);
+      o.priceScale('right').applyOptions({ autoScale: true });
+    });
     lock = false;
   });
   c.subscribeCrosshairMove((p) => {
