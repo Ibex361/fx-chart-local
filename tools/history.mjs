@@ -14,11 +14,13 @@ export async function history(p, sym, tf, fromSec, toSec, { batch = 1000, maxCal
   for (let call = 0; call < maxCalls; call++) {
     let bars;
     for (let tries = 0; ; tries++) {
+      // say which call is slow, instead of leaving the screen silent while a request stalls
+      const slow = setTimeout(() => console.error(`  still waiting for ${p.label} ${tf} before ${new Date(to).toISOString().slice(0, 10)}...`), 8000);
       try { bars = await p.bars(sym, tf, to, batch); break; } catch (e) {
         if (tries >= 4) throw e;
         console.error(`  ${p.label} ${tf}: retry ${tries + 1}/4 after: ${e.message}`);
         await sleep(1500 * (tries + 1));
-      }
+      } finally { clearTimeout(slow); }
     }
     if (!bars.length) break;
     const before = out.size;

@@ -12,6 +12,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import exness from '../providers/exness.js';
 import * as F from './feed-analysis.mjs';
 import { parseArgs, build, needConfigured } from './sources.mjs';
+import { history as hist, waitReady } from './history.mjs';
 
 const { opt, src: SRC, make, SYM, SYM_A, SYM_B } = parseArgs();
 const BATCH = +opt('batch', 1000), M5_WEEKS = +opt('m5-weeks', 8), MAX_CALLS = +opt('max-calls', 120);
@@ -20,31 +21,8 @@ const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const A = build(make, say), B = build(exness, say), LA = A.label, LB = B.label;
 needConfigured(A, B);
 
-async function ready(p) {
-  p.start();
-  for (let i = 0; i < 120 && !p.ready(); i++) await new Promise((r) => setTimeout(r, 500));
-  if (!p.ready()) throw new Error(`${p.label} did not become ready in 60 s`);
-}
-
-/* Page backwards from `toSec` until `fromSec` or the start of the broker's history (empty / no progress). */
-async function history(p, sym, tf, fromSec, toSec) {
-  const out = new Map(); let to = toSec * 1000;
-  for (let call = 0; call < MAX_CALLS; call++) {
-    let bars;
-    for (let tries = 0; ; tries++) {
-      try { bars = await p.bars(sym, tf, to, BATCH); break; } catch (e) {
-        if (tries >= 4) throw e;
-        await new Promise((r) => setTimeout(r, 1500 * (tries + 1)));
-      }
-    }
-    if (!bars.length) break;
-    const before = out.size;
-    for (const b of bars) out.set(b.time, b);
-    if (out.size === before || bars[0].time <= fromSec) break;
-    to = bars[0].time * 1000 - 1;
-  }
-  return [...out.values()].filter((b) => b.time >= fromSec && b.time < toSec).sort((x, y) => x.time - y.time);
-}
+const ready = (p) => waitReady(p);
+const history = (p, sym, tf, from, to) => hist(p, sym, tf, from, to, { batch: BATCH, maxCalls: MAX_CALLS });
 
 const iso = (s) => new Date(s * 1000).toISOString().slice(0, 10);
 const r4 = (x) => (Number.isFinite(x) ? +x.toPrecision(4) : x);

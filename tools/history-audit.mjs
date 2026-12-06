@@ -5,6 +5,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import * as F from './feed-analysis.mjs';
 import { parseArgs, build, needConfigured } from './sources.mjs';
+import { waitReady } from './history.mjs';
 
 const { argv, src: SRC, make, SYM } = parseArgs();
 const fi = argv.indexOf('--from'), FROM = fi >= 0 ? +argv[fi + 1] : 1998, THIS = new Date().getUTCFullYear();
@@ -19,6 +20,7 @@ async function bars(tf, toMs, count) {
   for (let i = 0; ; i++) {
     try { await sleep(300); return await A.bars(SYM, tf, toMs, count); } catch (e) {
       if (i >= 3) return [];
+      console.error(`  ${A.label} ${tf}: retry ${i + 1}/3 after: ${e.message}`);
       await sleep(1500 * (i + 1));
     }
   }
@@ -27,9 +29,7 @@ async function bars(tf, toMs, count) {
 if (!Number.isInteger(FROM) || FROM < 1970) { console.error('--from needs a year, e.g. --from 1998'); process.exit(1); }
 
 (async () => {
-  A.start();
-  for (let i = 0; i < 120 && !A.ready(); i++) await sleep(500);
-  if (!A.ready()) throw new Error(`${A.label} did not become ready`);
+  await waitReady(A);
   if (!(await A.symbols()).includes(SYM)) throw new Error(`${A.label} has no symbol ${SYM}`);
 
   const rows = [];
