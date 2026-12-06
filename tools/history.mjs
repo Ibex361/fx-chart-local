@@ -16,6 +16,7 @@ export async function history(p, sym, tf, fromSec, toSec, { batch = 1000, maxCal
     for (let tries = 0; ; tries++) {
       try { bars = await p.bars(sym, tf, to, batch); break; } catch (e) {
         if (tries >= 4) throw e;
+        console.error(`  ${p.label} ${tf}: retry ${tries + 1}/4 after: ${e.message}`);
         await sleep(1500 * (tries + 1));
       }
     }
