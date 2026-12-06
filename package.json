@@ -7,6 +7,7 @@
     "compare": "node --env-file=.env tools/feed-compare.mjs",
     "audit": "node --env-file=.env tools/history-audit.mjs",
     "exness-raw": "node --env-file=.env tools/exness-raw.mjs",
+    "exness-volume": "node --env-file=.env tools/exness-volume.mjs",
     "rebuild-check": "node --env-file=.env tools/rebuild-check.mjs",
     "src-check": "node --env-file=.env tools/src-check.mjs" },
   "engines": { "node": ">=20.6" },
