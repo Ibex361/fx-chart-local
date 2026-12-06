@@ -13,6 +13,7 @@ const LIST_MS = 24 * 3600e3; // how long the saved market list is reused (downlo
 
 export default function capital({ env, emit, status, log }) {
   const { CAPITAL_API_KEY: key, CAPITAL_EMAIL: email, CAPITAL_PASSWORD: password, CAPITAL_ENV } = env;
+  const PAR = Math.max(1, Math.min(MAX_PAR, +env.CAPITAL_PAR || MAX_PAR)); // CAPITAL_PAR=1 turns windowed fetching off
   const WS_URL = env.CAPITAL_WS_URL || 'wss://api-streaming-capital.backend-capital.com/connect';
   const BASE = env.CAPITAL_API_URL || (CAPITAL_ENV === 'live' ? 'https://api-capital.backend-capital.com' : 'https://demo-api-capital.backend-capital.com');
   let tok = null, loginP = null, ws, ready = false, wsRetry = 0, corr = 1;
@@ -37,7 +38,9 @@ export default function capital({ env, emit, status, log }) {
   async function api(path, again = true) {
     tok ||= await login();
     try {
-      return (await fetchJSON(`${BASE}/api/v1${path}`, { headers: { CST: tok.cst, 'X-SECURITY-TOKEN': tok.sec } })).j;
+      const r = await fetchJSON(`${BASE}/api/v1${path}`, { headers: { CST: tok.cst, 'X-SECURITY-TOKEN': tok.sec } });
+      if (env.CAPITAL_DEBUG) log(`GET ${path.split('?')[0]} ${(r.ms / 1000).toFixed(1)}s ${(r.bytes / 1024).toFixed(0)} KB`);
+      return r.j;
     } catch (e) {
       if (e.status !== 401 || !again) throw e;
       tok = null; ws?.close(); // session expired: log in again and restart the stream with fresh tokens
@@ -121,20 +124,28 @@ export default function capital({ env, emit, status, log }) {
     start: init,
     ready: () => ready,
     async symbols() { need(); return [...map.keys()].sort(); },
-    batch: WIN * MAX_PAR, // bars the tools and the borrowing code ask for per call
+    batch: WIN * PAR, // bars the tools and the borrowing code ask for per call
     async bars(sym, tf, to, count) {
       need();
       const epic = map.get(sym);
       if (!RES[tf]) throw fail(`Capital.com has no ${tf} timeframe`, 400);
       if (!epic) throw fail(`No Capital.com market named ${sym}`, 400);
       const past = to && to < Date.now() - 5000;
-      if (count <= WIN) return prices(epic, tf, { max: count, ...(past && { to: stamp(to) }) });
+      const one = () => prices(epic, tf, { max: Math.min(count, 1000), ...(past && { to: stamp(to) }) });
+      if (count <= WIN || PAR < 2) return one();
       /* A long download over one connection can be slow (a lossy international path caps each connection), so a big
          request is split into time windows fetched at the same time. A window of WIN bar-lengths of calendar time can
          never hold more than WIN bars, so none is cut off by the 1000-bar limit. */
-      const n = Math.min(count, WIN * MAX_PAR), hi = past ? to : Date.now(), span = WIN * SEC[tf] * 1000;
-      const parts = await Promise.all(Array.from({ length: Math.ceil(n / WIN) }, (_, i) =>
-        prices(epic, tf, { max: 1000, from: stamp(hi - (i + 1) * span), to: stamp(hi - i * span) })));
+      const n = Math.min(count, WIN * PAR), hi = past ? to : Date.now(), span = WIN * SEC[tf] * 1000;
+      let parts;
+      try {
+        parts = await Promise.all(Array.from({ length: Math.ceil(n / WIN) }, (_, i) =>
+          prices(epic, tf, { max: 1000, from: stamp(hi - (i + 1) * span), to: stamp(hi - i * span) })));
+      } catch (e) {
+        if (e.status && e.status !== 504) throw e;
+        log(`windowed fetch failed (${e.message}); using one request`); // fewer bars than asked is fine: callers page back
+        return one();
+      }
       const all = new Map();
       for (const part of parts) for (const b of part) all.set(b.time, b);
       return [...all.values()].sort((x, y) => x.time - y.time).slice(-n);

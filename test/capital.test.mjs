@@ -14,10 +14,10 @@ globalThis.fetch = async (url) => {
   if (u.endsWith('/session')) return new Response('{}', { status: 200, headers: { cst: 'c', 'x-security-token': 's' } });
   if (u.endsWith('/markets')) return Response.json({ markets: [{ epic: 'GOLD', instrumentType: 'COMMODITIES' }, { epic: 'AAPL', instrumentType: 'SHARES' }] });
   const q = new URL(u).searchParams;
-  if (q.has('from')) return windowed(q); // time-window requests get synthetic hourly bars
+  if (q.has('from')) { if (failWindows) throw Object.assign(new Error('stalled'), { name: 'TimeoutError' }); return windowed(q); } // time-window requests get synthetic hourly bars
   return Response.json({ errorCode: 'error.prices.not-found' }, { status: 404 });
 };
-let inflight = 0, peak = 0, windows = 0;
+let inflight = 0, peak = 0, windows = 0, failWindows = false;
 async function windowed(q) {
   windows++; peak = Math.max(peak, ++inflight);
   await new Promise((r) => setTimeout(r, 30)); // long enough for the other windows to be in flight too
@@ -59,4 +59,16 @@ test('a big request is split into time windows fetched at once, merged without d
   assert.ok(out.every((b, i) => i === 0 || b.time > out[i - 1].time), 'ascending, no duplicates');
   assert.ok(out.at(-1).time * 1000 <= to && to - out.at(-1).time * 1000 < 3.6e6, 'ends at the requested time');
   assert.equal(p.batch, 3600);
+});
+
+test('if the windowed fetch stalls, one plain request is used instead; CAPITAL_PAR=1 never windows', async () => {
+  const p = make(); await until(p);
+  const w0 = windows; failWindows = true;
+  const out = await p.bars('GOLD', 'H1', Date.UTC(2026, 5, 1), 2500);
+  failWindows = false;
+  assert.ok(out.length === 0 && windows === w0, 'fell back to the plain request (the mock has none, so it is empty)');
+  const q = capital({ env: { ...env, CAPITAL_PAR: '1' }, emit() {}, status() {}, log() {} }); await until(q);
+  assert.equal(q.batch, 900);
+  await q.bars('GOLD', 'H1', Date.UTC(2026, 5, 1), 2500);
+  assert.equal(windows, w0, 'no windows with CAPITAL_PAR=1');
 });
