@@ -67,7 +67,7 @@ const NOW = Math.floor(Date.now() / 1000);
     lag: { H1: { bars: lagH1.best, clear: lagH1.clear, scores: lagH1.scores }, M5: { bars: lagM5.best, clear: lagM5.clear, scores: lagM5.scores } },
     pairs: { H1: pairs.length, M5: pm5.length },
     closeDiff: F.summarize(pairs.map((p) => p.a.close - p.b.close)),
-    extremes: ex, drift: dr, byYear: F.byYear(pairs), byHour: F.byHour(pairs),
+    extremes: ex, drift: dr, byYear: F.byYear(pairs), byMonth: F.byMonth(pairs), byHour: F.byHour(pairs),
     m5: pm5.length ? { diff: F.summarize(pm5.map((p) => p.a.close - p.b.close)), ...F.extremes(pm5) } : null,
     holdout, verdict: v,
   };
@@ -83,8 +83,16 @@ const NOW = Math.floor(Date.now() / 1000);
   console.log(`High/Low mismatch vs range: ${r4(ex.highRatio)} / ${r4(ex.lowRatio)}   Drift: ${r4(dr.slopePerYear)} per year, scale ${r4(dr.scaleSlope)}`);
   console.log('Year   median   MAD     noise/range');
   for (const y of report.byYear) console.log(`${y.year}  ${String(r4(y.median)).padEnd(8)} ${String(r4(y.mad)).padEnd(7)} ${r4(y.noiseRatio)}`);
+  console.log('Offset change per calendar month (average |month-to-month change| of the median gap):');
+  for (const l of F.monthStepLines(report.byMonth.stepByCalendarMonth)) console.log(l);
   console.log('Backward holdout (error / bar range): year identity offset linear');
   for (const h of holdout) console.log(`  ${h.year}  ${r4(h.identity)}  ${r4(h.offset)}  ${r4(h.linear)}`);
+  if (v.notes.some((n) => n.startsWith('DRIFT'))) { // only when the offset moves: do the moves cluster at contract rolls (3-4, 6-7, 9-10, 12-1) or spread evenly?
+    const ms = F.monthStepSummary(report.byMonth.stepByCalendarMonth, r4);
+    console.log('Monthly offset moves (average |change| of the monthly median, by calendar month):');
+    console.log(' ', ms.line);
+    console.log(`  Largest in: ${ms.top.join(', ')}  (rolls fall in Mar/Jun/Sep/Dec, so steps land in that month or the next)`);
+  }
   console.log(`\nVERDICT: ${v.model}`);
   for (const n of v.notes) console.log(' -', n);
   console.log(`\nFull report: reports/${file.pathname.split('/').pop()}`);

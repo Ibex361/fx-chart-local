@@ -71,6 +71,44 @@ export function byYear(pairs) {
   });
 }
 
+/* Close difference per calendar month, to tell a slide from steps at contract rolls. `step` is the change of the
+   monthly median from the previous month; `stepByCalendarMonth` averages |step| for each calendar month (1-12).
+   Rolls fall mid-month in March, June, September and December, so steps show as peaks in those months or the next one (3-4, 6-7, 9-10, 12-1); a smooth slide is roughly even. */
+export function byMonth(pairs) {
+  const g = groupBy(pairs, monthKey, (p) => p.a.close - p.b.close);
+  let prev = null;
+  const months = [...g.keys()].sort().map((k) => {
+    const s = summarize(g.get(k)), step = prev === null ? null : s.median - prev;
+    prev = s.median;
+    return { month: k, n: s.n, median: s.median, mad: s.mad, step };
+  });
+  const sums = Array.from({ length: 12 }, () => []);
+  for (const m of months) if (m.step !== null) sums[+m.month.slice(5) - 1].push(Math.abs(m.step));
+  const stepByCalendarMonth = Object.fromEntries(sums.map((a, i) => [i + 1, a.length ? a.reduce((x, y) => x + y, 0) / a.length : null]));
+  return { months, stepByCalendarMonth };
+}
+
+/* One console line for stepByCalendarMonth: every calendar month with its average |change|, and the four largest. */
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export function monthStepSummary(stepByCalendarMonth, fmt = (x) => x.toFixed(2)) {
+  const rows = MONTH_NAMES.map((name, i) => ({ name, v: stepByCalendarMonth[i + 1] })).filter((r) => r.v !== null && r.v !== undefined);
+  const top = [...rows].sort((a, b) => b.v - a.v).slice(0, 4).map((r) => r.name);
+  return { line: rows.map((r) => `${r.name} ${fmt(r.v)}`).join('  '), top };
+}
+
+/* Console lines for stepByCalendarMonth: the twelve averages in two rows, then the four calendar months where the offset moves most. */
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export function monthStepLines(s) {
+  const f = (v) => (v === null || v === undefined ? '-' : String(Number(v.toPrecision(3))));
+  const cell = (i) => `${MON[i]} ${f(s[i + 1])}`.padEnd(11);
+  const top = MON.map((m, i) => ({ m, v: s[i + 1] })).filter((x) => x.v != null).sort((a, b) => b.v - a.v).slice(0, 4).map((x) => x.m);
+  return [
+    '  ' + [0, 1, 2, 3, 4, 5].map(cell).join('').trimEnd(),
+    '  ' + [6, 7, 8, 9, 10, 11].map(cell).join('').trimEnd(),
+    top.length ? `  moves most in: ${top.join(', ')}` : '  not enough months',
+  ];
+}
+
 /* Median absolute close difference per UTC hour (spread / rollover effects show up here). */
 export function byHour(pairs) {
   const g = groupBy(pairs, hourOf, (p) => Math.abs(p.a.close - p.b.close));
