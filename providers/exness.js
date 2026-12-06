@@ -149,6 +149,7 @@ export default function exness({ env, emit, status, log }) {
   }, 15000);
   hb.unref?.();
 
+  let rawShown = 0;
   async function fetchBars(sym, tf, to, count, latest) {
     const name = map.get(sym), sec = TF[tf];
     if (!name || !sec) throw fail('Unknown symbol or timeframe', 400);
@@ -165,6 +166,7 @@ export default function exness({ env, emit, status, log }) {
       const q = qs({ instrument: name, timeframe: tf, price_type: 'bid', from: new Date(lo).toISOString(), to: new Date(hi).toISOString() });
       const { candles = [] } = await getPaced(host, `/v1/market-data/accounts/${account}/candles?${q}`);
       empty = candles.length ? 0 : empty + 1;
+      if (env.EXNESS_RAW && candles.length && rawShown++ < 4) log(`raw ${tf} candle as sent: ${JSON.stringify(candles.at(-1))}`); // for tools/exness-raw.mjs
       for (const c of candles) {
         const t = Math.floor(Date.parse(c.time) / 1000), o = c.bid || c;
         if (Number.isFinite(t) && +o.open > 0) out.set(t, { time: t, open: +o.open, high: +o.high, low: +o.low, close: +o.close, volume: 0 });
