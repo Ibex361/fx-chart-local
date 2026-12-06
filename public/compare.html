@@ -74,12 +74,17 @@ const pc = (x) => (Number.isFinite(x) ? (100 * x).toFixed(1) + '%' : '–');
 
 function show({ exness, derived, offset }) {
   $('lab2').textContent = `Derived from ${src().borrow} (offset-shifted, on Exness's grid)`;
-  const dm = new Map(derived.map((b) => [b.time, b]));
+  const dm = new Map(derived.map((b) => [b.time, b])), xm = new Set(exness.map((b) => b.time));
+  const when = (bs) => (bs.length ? ' (' + bs.slice(0, 4).map((b) => new Date(b.time * 1000).toISOString().slice(5, 16).replace('T', ' ')).join(', ') + (bs.length > 4 ? ', …' : '') + ' UTC)' : '');
   const pairs = exness.filter((b) => dm.has(b.time)).map((b) => [b, dm.get(b.time)]);
   sA.setData(exness.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
-  sB.setData(pairs.map(([, d]) => ({ time: d.time, open: d.open, high: d.high, low: d.low, close: d.close })));
+  // The time axis counts bars, not minutes: a bar present in one pane and missing in the other shifts everything beside it.
+  // So every pane gets a slot (an empty whitespace point where it has no bar) for every Exness bar, and the panes stay aligned.
+  const pm = new Map(pairs.map(([e, d]) => [e.time, d]));
+  sB.setData(exness.map((e) => { const d = pm.get(e.time); return d ? { time: d.time, open: d.open, high: d.high, low: d.low, close: d.close } : { time: e.time }; }));
   const diff = pairs.map(([e, d]) => ({ time: e.time, value: d.close - e.close, color: d.close >= e.close ? '#42a5f5' : '#ff9800' }));
-  sD.setData(diff);
+  const dmap = new Map(diff.map((x) => [x.time, x]));
+  sD.setData(exness.map((e) => dmap.get(e.time) || { time: e.time }));
   lookup = [new Map(exness.map((b) => [b.time, b.close])), new Map(pairs.map(([, d]) => [d.time, d.close])), new Map(diff.map((x) => [x.time, x.value]))];
   const rng = pairs.map(([e]) => e.high - e.low), cl = pairs.map(([e, d]) => d.close - e.close);
   const ac = cl.map(Math.abs), ao = pairs.map(([e, d]) => Math.abs(d.open - e.open));
@@ -90,7 +95,7 @@ function show({ exness, derived, offset }) {
     ? `<b>${pairs.length}</b> bars compared (Exness ${exness.length}, derived ${derived.length}; offset ${offset}). ` +
       `Close diff: median <b>${f3(q(cl, 'med'))}</b>, median |diff| <b>${f3(q(ac, 'med'))}</b>, 95th pct <b>${f3(q(ac, 0.95))}</b>, max <b>${f3(Math.max(...ac))}</b>. ` +
       `Median |diff| as % of bar range: open <b>${pc(rel(ao))}</b>, high <b>${pc(rel(ah))}</b>, low <b>${pc(rel(al))}</b>, close <b>${pc(rel(ac))}</b>. ` +
-      `Close within 10% of the bar's range: <b>${pc(within / pairs.length)}</b>. Not on both sides: ${exness.length - pairs.length} Exness-only, ${derived.length - pairs.length} derived-only.`
+      `Close within 10% of the bar's range: <b>${pc(within / pairs.length)}</b>. Not on both sides: ${exness.length - pairs.length} Exness-only${when(exness.filter((b) => !dm.has(b.time)))}, ${derived.length - pairs.length} derived-only${when(derived.filter((b) => !xm.has(b.time)))}.`
     : 'No bars in common for this window. Move the end date into the overlap period.';
   charts.forEach((c) => c.timeScale().fitContent());
 }
