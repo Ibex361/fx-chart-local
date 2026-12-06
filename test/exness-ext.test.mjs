@@ -30,10 +30,22 @@ test('H1: older bars are borrowed from cTrader, shifted by the offset, tagged x=
   assert.ok(asc(out));
   const own = out.slice(-300), borrowed = out.slice(0, 700);
   assert.deepEqual(own, ex.bars ? await ex.bars('XAUUSD', 'H1', (T0 + 400 * H) * 1000, 300) : []); // Exness bars untouched, no x
-  assert.ok(borrowed.every((b) => b.x === 1 && b.volume === 0 && b.time < T0));
+  assert.ok(borrowed.every((b) => b.x === 1 && b.volume === 7 && b.time < T0)); // keeps cTrader's own volume
   assert.equal(borrowed.at(-1).time, T0 - H);
   const src = ct.calls && (await ct.bars('XAUUSD', 'H1', (T0 - H) * 1000, 1))[0];
   assert.ok(Math.abs(borrowed.at(-1).close - (src.close - OFF)) < 1e-9);
+});
+
+test('volume: Exness bars keep Exness\'s own volume; borrowed bars keep the source\'s own volume, summed when H4 is rebuilt', async () => {
+  const ex = fake({ H1: mkBars(T0, 300, H).map((b) => ({ ...b, volume: 99 })), H4: mkBars(T0, 10, 4 * H).map((b) => ({ ...b, volume: 99 })) });
+  const ct = fake({ H1: mkBars(T0 - 2000 * H, 2400, H, (i) => 1000 + i) }); // mkBars volume = 7
+  const p = makeExtended({ ex, getSrc: () => ct, offsets: cfg });
+  const h1 = await p.bars('XAUUSD', 'H1', (T0 + 400 * H) * 1000, 1000);
+  assert.ok(h1.filter((b) => !b.x).every((b) => b.volume === 99), 'real Exness H1 bars keep Exness volume');
+  assert.ok(h1.filter((b) => b.x).every((b) => b.volume === 7), 'borrowed H1 bars keep cTrader\'s own volume, not 0');
+  const h4 = await p.bars('XAUUSD', 'H4', (T0 + 100 * H) * 1000, 1000);
+  assert.ok(h4.filter((b) => !b.x).every((b) => b.volume === 99), 'real Exness H4 bars keep Exness volume');
+  assert.ok(h4.filter((b) => b.x).every((b) => b.volume === 28), 'rebuilt H4 buckets sum 4 cTrader H1 bars of volume 7 each');
 });
 
 test('no borrowing when Exness already has enough bars, for unlisted symbols, or for tiny live syncs', async () => {

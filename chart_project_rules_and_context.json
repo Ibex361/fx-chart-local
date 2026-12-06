@@ -2,8 +2,8 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 4,
-    "updated": "2026-12-05",
+    "revision": 5,
+    "updated": "2026-12-06",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
   "environment": {
@@ -104,6 +104,13 @@
       "title": "No source is special",
       "decision": "Source ids are exness_<src> (ctrader, oanda, capital, deriv; old exness_ext = exness_ctrader). feed-offsets.json is keyed by Exness symbol, then source. Every tool takes --src (default ctrader) and --as; reports are <tool>-<src>-<SYMBOL>-<date>.json. Never hard-code cTrader.",
       "rationale": "Another broker may match Exness better; measure per source and symbol."
+    },
+    "exness_volume": {
+      "since_revision": 5,
+      "status": "active",
+      "title": "Exness volume is real; borrowed bars keep the other broker's own volume",
+      "decision": "The Exness candle API does return volume; exness.js now reads it instead of forcing 0, so exness and exness_<src> both report volume: true. In exness_<src>, real Exness bars keep Exness's volume; borrowed (x=1/x=2) bars keep the source's own volume unchanged, summed across buckets when H4/D1/W1 are rebuilt. Never mix the two within one bar.",
+      "rationale": "Exness's raw API response carries a volume field the project was discarding; the other brokers' bars already carry their own real volume, so borrowed history should show it too rather than a fake 0."
     }
   }
 }

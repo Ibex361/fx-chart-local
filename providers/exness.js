@@ -169,7 +169,7 @@ export default function exness({ env, emit, status, log }) {
       if (env.EXNESS_RAW && candles.length && rawShown++ < 4) log(`raw ${tf} candle as sent: ${JSON.stringify(candles.at(-1))}`); // for tools/exness-raw.mjs
       for (const c of candles) {
         const t = Math.floor(Date.parse(c.time) / 1000), o = c.bid || c;
-        if (Number.isFinite(t) && +o.open > 0) out.set(t, { time: t, open: +o.open, high: +o.high, low: +o.low, close: +o.close, volume: 0 });
+        if (Number.isFinite(t) && +o.open > 0) out.set(t, { time: t, open: +o.open, high: +o.high, low: +o.low, close: +o.close, volume: +c.volume || 0 });
       }
       hi = lo;
     }
@@ -178,7 +178,7 @@ export default function exness({ env, emit, status, log }) {
 
   const need = () => { if (!ready) throw fail('Connecting to Exness…', 503); };
   return {
-    id: 'exness', label: 'Exness', volume: false, tfs: Object.keys(TF),
+    id: 'exness', label: 'Exness', volume: true, tfs: Object.keys(TF),
     configured,
     start: init,
     ready: () => ready,

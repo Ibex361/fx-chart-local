@@ -10,6 +10,8 @@ import exness from './exness.js';
      x = 1  derived from the source's intraday bars (M1-H1 as they are, H4/D1/W1 rebuilt from H1)
      x = 2  derived from the source's own daily bars (before its hourly history starts): its day boundary is not
             Exness's 00:00 UTC (for example 17:00 New York), so open/close there are approximate
+   Volume: real Exness bars carry Exness's own volume; borrowed (x=1/x=2) bars carry the other source's own
+   volume, summed across buckets when H4/D1/W1 are rebuilt. The two are never mixed within one bar.
    Only symbols listed for that source in feed-offsets.json are borrowed (offset measured with
    tools/feed-compare.mjs --src <source>). Live ticks, symbols and alerts come from Exness alone. */
 
@@ -20,7 +22,9 @@ const CAP = { H4: 400, D1: 300, W1: 60 }; // buckets borrowed per request (each 
 const PER = { D1: 21, W1: 105 };          // typical H1 bars per bucket (23 h days, Sunday stub, weekends)
 const dayKey = (t) => Math.floor((t + 43200) / 86400) * 86400; // UTC day that a source's own day (e.g. 17:00 NY open) mostly covers
 const has = (src, tf) => !src.tfs || src.tfs.includes(tf);       // a source may lack a timeframe (Deriv has no W1)
-const tag = (bars, x) => bars.map((b) => ({ ...b, volume: 0, x }));
+/* Borrowed bars keep the other source's own volume (Exness gives none of its own for them); only
+   real Exness bars carry Exness volume. aggregate() already sums it across rebuilt H4/D1/W1 buckets. */
+const tag = (bars, x) => bars.map((b) => ({ ...b, volume: b.volume || 0, x }));
 
 export const BORROW_FROM = ['ctrader', 'oanda', 'capital', 'deriv'];
 export const extId = (srcId) => `exness_${srcId}`;
@@ -154,7 +158,7 @@ export function exnessPlus(srcId, offsetsUrl = new URL('../feed-offsets.json', i
     let src = null;
     const core = makeExtended({ ex: inner, getSrc: () => src, offsets, log, srcLabel: other.label });
     return {
-      id: extId(srcId), label: `Exness + ${other.label}`, borrow: other.label, volume: false, tfs: inner.tfs,
+      id: extId(srcId), label: `Exness + ${other.label}`, borrow: other.label, volume: true, tfs: inner.tfs,
       get configured() { return inner.configured && !!other.configured; },
       get hidden() { return !Object.keys(offsets).length; }, // no symbol borrowed from this source: identical to plain Exness
       start() {

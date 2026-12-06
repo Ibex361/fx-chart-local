@@ -15,5 +15,5 @@ for (const tf of ['M5', 'H1']) {
   const bars = await p.bars(sym, tf, Date.now(), 3);
   console.log(`${tf}: ${bars.length} bars parsed; our project's code keeps volume = ${bars.at(-1)?.volume}`);
 }
-console.log('Look for a volume field in the "as sent" lines above. If there is none, the API gives no volume.');
+console.log('Look for a volume field in the "as sent" lines above; the project now keeps it.');
 process.exit(0);
