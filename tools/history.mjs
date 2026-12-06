@@ -2,7 +2,7 @@
    the broker's history), retrying politely. Returns ascending, de-duplicated bars inside [fromSec, toSec). */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function waitReady(p, seconds = 60) {
+export async function waitReady(p, seconds = 180) {
   p.start();
   for (let i = 0; i < seconds * 2 && !p.ready(); i++) await sleep(500);
   if (!p.ready()) throw new Error(`${p.label} did not become ready in ${seconds} s`);
