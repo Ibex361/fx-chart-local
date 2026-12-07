@@ -5,7 +5,7 @@ import ctrader from '../providers/ctrader.js';
 
 /* A fake cTrader JSON endpoint: answers the setup requests and then sends the spot events the test gives it.
    Per cTrader's documentation a spot event carries bid and ask only when that value changed. */
-async function run(events) {
+async function run(events, subs = []) {
   const wss = new WebSocketServer({ port: 0 });
   await new Promise((r) => wss.on('listening', r));
   const answer = { 2100: 2101, 2102: 2103, 2114: 2115, 2127: 2128 };
@@ -14,6 +14,7 @@ async function run(events) {
     if (!answer[m.payloadType]) return;
     const payload = m.payloadType === 2114 ? { symbol: [{ symbolId: 7, symbolName: 'BTCUSD', enabled: true }] } : {};
     s.send(JSON.stringify({ clientMsgId: m.clientMsgId, payloadType: answer[m.payloadType], payload }));
+    if (m.payloadType === 2127) subs.push(m.payload);
     if (m.payloadType === 2127) setTimeout(() => events.forEach((p) => s.send(JSON.stringify({ payloadType: 2131, payload: { symbolId: 7, timestamp: 1000, ...p } }))), 20);
   }));
   const got = [];
@@ -47,4 +48,12 @@ test('cTrader: an update with neither side, or an ask before any bid is known, i
   const got = await run([{ sessionClose: 1 }, { ask: 4600100 }, { bid: 4600000, ask: 4600100 }]);
   assert.equal(got.length, 1);
   assert.equal(got[0][1], 46);
+});
+
+test('cTrader: the spot subscription asks for each update\'s timestamp, so ticks land in the candle they belong to', async () => {
+  const subs = [];
+  await run([{ bid: 4600000, ask: 4600100 }], subs);
+  assert.equal(subs.length, 1);
+  assert.equal(subs[0].subscribeToSpotTimestamp, true);
+  assert.deepEqual(subs[0].symbolId, [7]);
 });

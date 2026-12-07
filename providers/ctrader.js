@@ -50,7 +50,11 @@ export default function ctrader({ env, emit, status, log }) {
     if (q.b > 0) emit(n, q.b, q.a, tickMs(p.timestamp), (hasB ? 1 : 0) + (hasA ? 1 : 0), hasB && hasA ? 'ba' : hasB ? 'b' : 'a');
   }
 
-  const subscribe = (ids) => send(2127, { ctidTraderAccountId: accountId, symbolId: ids }).catch((e) => log(e.message));
+  /* subscribeToSpotTimestamp: cTrader sends the time of each price update only when asked ("If TRUE you will also
+     receive the timestamp in ProtoOASpotEvent"). Without it every tick was placed in a candle by the moment it
+     reached this phone, so the last prices of a minute that arrived a moment late opened the next candle and the
+     closed one looked like it ended short of them, until the broker sync repaired it. */
+  const subscribe = (ids) => send(2127, { ctidTraderAccountId: accountId, symbolId: ids, subscribeToSpotTimestamp: true }).catch((e) => log(e.message));
 
   function connect() {
     ready = false;
