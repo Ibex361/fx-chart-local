@@ -97,6 +97,11 @@ try {
   const v = compareVolumes(rows);
   console.log(`\nVERDICT for ${p.label} ${SYM}: ${v.verdict}${v.ratio ? ` (typical volume/ticks = ${v.ratio}, biggest swing between minutes = ${v.spread.toFixed(2)}x)` : ''}`);
   console.log(v.text);
+  const counts = v.verdict === 'same';
+  if (typeof p.tickVolume === 'boolean' && ['same', 'smaller', 'larger'].includes(v.verdict)) {
+    const ok = counts === p.tickVolume;
+    console.log(`The chart currently ${p.tickVolume ? 'counts the live updates' : "shows the broker's own volume"} for ${p.label}: ${ok ? 'this matches the result, nothing to change.' : `this does NOT match the result, set tickVolume: ${counts} in providers/${p.id}.js.`}`);
+  }
   process.exit(0);
 } catch (e) {
   console.error(`Failed: ${e.message}`);

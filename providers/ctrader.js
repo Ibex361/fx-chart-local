@@ -32,10 +32,11 @@ export default function ctrader({ env, emit, status, log }) {
     else if (m.payloadType === 2148 || m.payloadType === 2164) ct.close();
   }
 
-  /* A spot event carries bid and ask only when that value changed (the first one after subscribing carries both),
-     so an event can hold just one side. cTrader's bar volume is "Bar volume in ticks": it counts those updates, not
-     only the ones that moved the bid. Every update is therefore passed on, with the other side's latest value
-     filled in, and counted once per side that changed (n); the chart adds n to the forming bar. */
+  /* cTrader's bar volume counts a bid update and an ask update separately. Measured on BTCUSD (npm run volume-check):
+     every spot event carried both sides and the stored volume was 2 per event (ratio 1.00 when each side is counted),
+     so the chart must add 2 per event, not 1. The documentation also allows an event to hold just one side ("only
+     if the value changed"), so each event is passed on with the other side's latest value filled in and counted once
+     per side present (n); the chart adds n to the forming bar. */
   const last = new Map(); // symbolId -> latest { b, a }
   function onSpot(p) {
     const id = +p.symbolId, n = names.get(id);

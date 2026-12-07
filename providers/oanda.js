@@ -64,9 +64,10 @@ export default function oanda({ env, emit, status, log }) {
   const need = () => { if (!ready) throw fail('Connecting to OANDA…', 503); };
   return {
     /* tickVolume false: OANDA's candle volume is "the number of prices created" in the bar, but its pricing stream
-       "does not include every single price ... at most 4 prices per second (every 250 milliseconds)" per instrument,
-       so counting streamed prices would undercount an active instrument (from OANDA's documentation; measure it
-       with `npm run volume-check -- SYMBOL --src oanda`). The forming bar shows OANDA's own synced volume instead. */
+       "does not include every single price" (documented cap: 4 prices per second per instrument). Measured on XAUUSD
+       (npm run volume-check): the stream delivered only about 80-100 prices a minute (~1.5 a second, well under the
+       cap) while the stored volume was about 2.5-2.9 times that, so counting streamed prices undercounts. The
+       forming bar shows OANDA's own synced volume instead. */
     id: 'oanda', label: 'OANDA', volume: true, tickVolume: false, tfs: Object.keys(GRAN),
     configured: !!token,
     start: init,
