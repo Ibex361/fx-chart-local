@@ -13,21 +13,23 @@
 
   /* Apply one tick (t in seconds, p = bid) to the newest bar. Returns NONE, UPDATE, NEW or NEXT.
      span = bar length in seconds, fixed = bar boundaries follow from the newest bar (M1-H4),
-     counts = the source has volume, which is the tick count while a bar is forming. */
+     counts = how much this tick adds to the forming bar's volume: true = 1, a number = that many (a source can count
+     a bid update and an ask update separately), false / 0 = nothing. With 0 the volume is left alone and only the
+     broker's sync sets it (a new bar starts at 0). */
   function tick(candles, span, fixed, t, p, counts) {
     const L = candles.length - 1;
     if (L < 0 || !(p > 0) || !Number.isFinite(t)) return NONE;
-    const c = candles[L];
+    const c = candles[L], w = counts === true ? 1 : counts > 0 ? counts : 0;
     if (t < c.time) return NONE;
     if (t >= c.time + span) {
       if (!fixed) return NEXT;
-      candles.push({ time: c.time + Math.floor((t - c.time) / span) * span, open: p, high: p, low: p, close: p, volume: counts ? 1 : 0 });
+      candles.push({ time: c.time + Math.floor((t - c.time) / span) * span, open: p, high: p, low: p, close: p, volume: w });
       return NEW;
     }
     if (p > c.high) c.high = p;
     if (p < c.low) c.low = p;
     c.close = p;
-    if (counts) c.volume++;
+    c.volume += w;
     return UPDATE;
   }
 
@@ -39,13 +41,21 @@
      - Older local bars stay. Local bars newer than the broker's newest stay too (broker hasn't published them yet).
      - If the broker's newest bar is still forming, it keeps the highs/lows our live ticks saw (the history
        call can lag the stream) and, when the stream is current (live = true), our latest close.
+     - recent = a time (s): bars from then on (a bar that closed seconds ago, or is forming) keep the larger of the
+       local and the broker's volume. Right after a close the history call can still be a few ticks behind the
+       stream, and taking its number would make the volume dip; the next sync, once the bar is older than that,
+       takes the broker's final number.
      Returns { candles, changed, tailOnly }: tailOnly = only the newest bar differs, so the page can update
      it in place instead of repainting everything. */
-  function merge(local, fresh, live) {
+  function merge(local, fresh, live, recent = Infinity) {
     if (!fresh || !fresh.length) return { candles: local, changed: false, tailOnly: false };
     const first = fresh[0].time, last = fresh[fresh.length - 1].time;
     const head = local.filter((c) => c.time < first), tail = local.filter((c) => c.time > last);
     const mid = fresh.map((c) => ({ ...c }));
+    for (let i = mid.length - 1; i >= 0 && mid[i].time >= recent; i--) {
+      const o = local.find((c) => c.time === mid[i].time);
+      if (o && o.volume > mid[i].volume) mid[i].volume = o.volume;
+    }
     if (!tail.length) {
       const f = mid[mid.length - 1], o = local.find((c) => c.time === f.time);
       if (o) {

@@ -7,7 +7,7 @@ const PERIOD = { M1: 1, M5: 5, M15: 7, M30: 8, H1: 9, H4: 10, D1: 12, W1: 13 };
 export default function ctrader({ env, emit, status, log }) {
   const { CT_CLIENT_ID, CT_CLIENT_SECRET, CT_ACCESS_TOKEN, CT_ENV } = env;
   const LIVE = CT_ENV === 'live';
-  const URL_WS = `wss://${LIVE ? 'live' : 'demo'}.ctraderapi.com:5036`; // JSON endpoint
+  const URL_WS = env.CT_WS_URL || `wss://${LIVE ? 'live' : 'demo'}.ctraderapi.com:5036`; // JSON endpoint (CT_WS_URL: for tests)
   let ct, ready = false, accountId = +env.CT_ACCOUNT_ID || 0, nextId = 1, retry = 0;
   const pending = new Map(), symbols = new Map(), names = new Map(), want = new Set();
 
@@ -32,9 +32,21 @@ export default function ctrader({ env, emit, status, log }) {
     else if (m.payloadType === 2148 || m.payloadType === 2164) ct.close();
   }
 
+  /* A spot event carries bid and ask only when that value changed (the first one after subscribing carries both),
+     so an event can hold just one side. cTrader's bar volume is "Bar volume in ticks": it counts those updates, not
+     only the ones that moved the bid. Every update is therefore passed on, with the other side's latest value
+     filled in, and counted once per side that changed (n); the chart adds n to the forming bar. */
+  const last = new Map(); // symbolId -> latest { b, a }
   function onSpot(p) {
-    const n = names.get(+p.symbolId);
-    if (n && p.bid) emit(n, p.bid / SCALE, p.ask ? p.ask / SCALE : undefined, tickMs(p.timestamp));
+    const id = +p.symbolId, n = names.get(id);
+    if (!n) return;
+    const hasB = +p.bid > 0, hasA = +p.ask > 0;
+    if (!hasB && !hasA) return;
+    const q = last.get(id) || {};
+    if (hasB) q.b = p.bid / SCALE;
+    if (hasA) q.a = p.ask / SCALE;
+    last.set(id, q);
+    if (q.b > 0) emit(n, q.b, q.a, tickMs(p.timestamp), (hasB ? 1 : 0) + (hasA ? 1 : 0), hasB && hasA ? 'ba' : hasB ? 'b' : 'a');
   }
 
   const subscribe = (ids) => send(2127, { ctidTraderAccountId: accountId, symbolId: ids }).catch((e) => log(e.message));
@@ -59,7 +71,7 @@ export default function ctrader({ env, emit, status, log }) {
         await send(2102, { ctidTraderAccountId: accountId, accessToken: CT_ACCESS_TOKEN });
         step = 'symbol list';
         const r = await send(2114, { ctidTraderAccountId: accountId });
-        symbols.clear(); names.clear();
+        symbols.clear(); names.clear(); last.clear();
         for (const s of r.symbol || []) {
           if (s.enabled === false || !s.symbolName) continue;
           const n = norm(s.symbolName);
@@ -77,12 +89,12 @@ export default function ctrader({ env, emit, status, log }) {
       clearInterval(hb); ready = false; status(false);
       for (const w of pending.values()) { clearTimeout(w.t); w.rej(fail('Disconnected from cTrader', 503)); }
       pending.clear();
-      setTimeout(connect, backoff(retry++));
+      setTimeout(connect, backoff(retry++)).unref(); // never the only thing keeping a process alive
     });
   }
 
   return {
-    id: 'ctrader', label: 'cTrader', volume: true, tfs: Object.keys(PERIOD),
+    id: 'ctrader', label: 'cTrader', volume: true, tickVolume: true, tfs: Object.keys(PERIOD),
     configured: !!(CT_CLIENT_ID && CT_CLIENT_SECRET && CT_ACCESS_TOKEN),
     start: connect,
     ready: () => ready,
@@ -107,6 +119,7 @@ export default function ctrader({ env, emit, status, log }) {
     unwatch(sym) {
       want.delete(sym);
       const id = symbols.get(sym);
+      last.delete(id);
       if (ready && id) send(2129, { ctidTraderAccountId: accountId, symbolId: [id] }).catch(() => {});
     },
   };

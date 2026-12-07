@@ -159,3 +159,43 @@ test('shift moves all four prices and leaves the input alone', () => {
   assert.deepEqual(out[0], bar(0, 9.5, 11.5, 8.5, 10.5, 3));
   assert.equal(src[0].open, 10);
 });
+
+test('counts=false (Exness): ticks never change the volume and a new bar starts at 0; the broker sync sets it', () => {
+  const cs = [bar(60, 1, 1, 1, 1, 120)];
+  assert.equal(Candles.tick(cs, 60, true, 70, 1.1, false), Candles.UPDATE);
+  assert.equal(cs[0].volume, 120);
+  assert.equal(Candles.tick(cs, 60, true, 125, 1.2, false), Candles.NEW);
+  assert.equal(cs[1].volume, 0);
+  const merged = Candles.merge(cs, [bar(60, 1, 1.1, 1, 1.1, 130), bar(120, 1.2, 1.2, 1.2, 1.2, 55)], true).candles;
+  assert.equal(merged[0].volume, 130); // the closed bar takes the broker's final volume
+  assert.equal(merged[1].volume, 55);  // the forming bar takes the broker's volume, not 0
+});
+
+test('tick weight: a number adds that many to the forming bar (cTrader counts bid and ask updates separately)', () => {
+  const cs = [bar(60, 1, 1, 1, 1, 10)];
+  Candles.tick(cs, 60, true, 70, 1.1, 2);
+  assert.equal(cs[0].volume, 12);
+  Candles.tick(cs, 60, true, 71, 1.1, true);
+  assert.equal(cs[0].volume, 13);
+  Candles.tick(cs, 60, true, 72, 1.1, 0);
+  Candles.tick(cs, 60, true, 73, 1.1, false);
+  Candles.tick(cs, 60, true, 74, 1.1, undefined);
+  assert.equal(cs[0].volume, 13);
+  Candles.tick(cs, 60, true, 125, 1.2, 2);
+  assert.equal(cs[1].volume, 2); // a new bar starts at the weight of its first tick
+});
+
+test('merge recent: a bar that closed seconds ago keeps the larger volume (the history call lags the stream), older bars take the broker', () => {
+  const local = [bar(0, 1, 1, 1, 1, 700), bar(60, 1, 1, 1, 1, 536), bar(120, 1, 1, 1, 1, 3)];
+  const fresh = [bar(0, 1, 1, 1, 1, 650), bar(60, 1, 1, 1, 1, 529), bar(120, 1, 1, 1, 1, 9)];
+  // 2 s after bar 120 opened: bar 60 closed 2 s ago, bar 0 long ago
+  const r = Candles.merge(local, fresh, true, 60);
+  assert.equal(r.candles[0].volume, 650); // settled: the broker's number wins, even though it is lower
+  assert.equal(r.candles[1].volume, 536); // not dipping to 529
+  assert.equal(r.candles[2].volume, 9);   // the forming bar takes the larger (broker's here)
+  // 30 s later the same bar is no longer recent: the broker's final number is adopted
+  const r2 = Candles.merge(r.candles, [bar(60, 1, 1, 1, 1, 534), bar(120, 1, 1, 1, 1, 40)], true, 120);
+  assert.equal(r2.candles[1].volume, 534);
+  // without `recent` nothing changes from before
+  assert.equal(Candles.merge(local, fresh, true).candles[1].volume, 529);
+});

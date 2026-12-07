@@ -40,3 +40,21 @@ export function compareVolumes(rows) {
   if (ratio < 0.8) return { verdict: 'smaller', ratio: r2, spread, text: 'CASE B: broker volume is smaller than our tick count. The forming bar would show too-high numbers until it closes.' };
   return { verdict: 'larger', ratio: r2, spread, text: 'CASE C: broker volume is larger than our tick count. The forming bar would jump at each sync and start tiny on every new bar.' };
 }
+
+/* rows also carry { events, bid, ask }: updates seen in that minute, and how many of them carried a bid / an ask.
+   Returns, for each way of counting those updates, the typical stored-volume / count ratio (1.00 = exact match)
+   and the biggest swing between minutes. This is how to tell, for a source whose volume is not our tick count,
+   what it does count. */
+export function fitRules(rows) {
+  const rules = [
+    ['every update (bid or ask)', (r) => r.events],
+    ['bid and ask counted separately', (r) => r.bid + r.ask],
+    ['bid updates only', (r) => r.bid],
+  ];
+  return rules.map(([name, count]) => {
+    const use = rows.filter((r) => count(r) > 0 && r.volume > 0);
+    if (use.length < 2) return { name, ratio: NaN, spread: NaN };
+    const ratios = use.map((r) => r.volume / count(r));
+    return { name, ratio: median(ratios), spread: Math.max(...ratios) / Math.min(...ratios) };
+  });
+}

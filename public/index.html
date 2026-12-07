@@ -60,7 +60,7 @@ const $ = (id) => document.getElementById(id);
 const TFS = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400, W1: 604800 };
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const st = { src: '', sym: 'EURUSD', tf: 'M5', ...read('fx', {}) };
-const ups = {}; let sources = [], hasVol = true;
+const ups = {}; let sources = [], hasVol = true, countTicks = true; // countTicks: the source's volume is its tick count
 const key = (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
 const cfg = { on: true, fast: 9, slow: 21, fc: '#2962ff', sc: '#ff6d00', up: '#26a69a', dn: '#ef5350', op: 0.18, w: 1, ...read('ema', {}) };
 const UP = '#26a69a', DN = '#ef5350';
@@ -176,11 +176,11 @@ function digits(bars) {
 /* Live ticks only extend the newest bar between broker syncs (see sync below); candles.js has the rules.
    M1-H4 are fixed-length, so their bar boundaries follow from the broker's own bars; D1/W1 are not,
    so for those a tick past the end of the newest bar just asks the broker where the new bar starts. */
-const FIXED = 14400, SYNC_MS = 30000;
+const FIXED = 14400, SYNC_MS = 30000, FAST_MS = 5000, SETTLE_S = 20; // SETTLE_S: how long after a close the broker's volume may still lag
 let lastTickAt = 0;
 function apply(m) { // live tick -> forming bar (cheap); drawing is batched per frame
   if (!candles.length) return;
-  const span = TFS[st.tf], r = Candles.tick(candles, span, span <= FIXED, m.t / 1000, m.b, hasVol);
+  const span = TFS[st.tf], r = Candles.tick(candles, span, span <= FIXED, m.t / 1000, m.b, countTicks ? m.n ?? 1 : 0);
   if (r === Candles.NONE) return;
   lastTickAt = Date.now();
   if (r === Candles.NEXT) return sync(800);
@@ -293,7 +293,7 @@ async function runSync() {
   syncCount = 3;
   try {
     const { bars } = await api(url);
-    if (g === gen) adopt(Candles.merge(candles, bars, Date.now() - lastTickAt < 15000));
+    if (g === gen) adopt(Candles.merge(candles, bars, Date.now() - lastTickAt < 15000, Date.now() / 1000 - TFS[st.tf] - SETTLE_S));
   } catch (e) { if (g === gen && (!e.status || e.status >= 500)) sync(5000, count); } // transient: retry quietly
   finally { syncBusy = false; if (syncAgain) { syncAgain = false; sync(); } }
 }
@@ -310,7 +310,9 @@ function catchUp() { // after a reconnect or a stay in the background: also fetc
   const gap = Math.ceil((Date.now() / 1000 - candles[candles.length - 1].time) / TFS[st.tf]);
   sync(0, Math.min(500, Math.max(3, gap + 2)));
 }
-setInterval(() => sync(), SYNC_MS);
+/* A source whose volume is not our tick count (Exness, OANDA) gets its forming-bar volume only from the broker, so it
+   is re-read every FAST_MS (a small request: 3 bars). Every other source keeps the calmer SYNC_MS. */
+setInterval(() => { if (!(hasVol && !countTicks) && Date.now() - syncAt < SYNC_MS - FAST_MS / 2) return; sync(); }, FAST_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUp(); });
 
 /* ---------- alerts ---------- */
@@ -350,6 +352,7 @@ function buildTfs() {
 }
 function volume() {
   hasVol = cur().volume;
+  countTicks = hasVol && cur().tickVolume; // otherwise the forming bar shows the broker's last synced volume
   vs.applyOptions({ visible: hasVol });
   $('l-vw').style.display = hasVol ? '' : 'none';
 }

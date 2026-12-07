@@ -42,3 +42,21 @@ test('compareVolumes: all-zero broker volume, and too little data', () => {
   assert.equal(compareVolumes(rows([[0, 50], [0, 60], [100, undefined]])).verdict, 'unknown');
   assert.equal(compareVolumes([]).verdict, 'unknown');
 });
+
+import { fitRules } from '../tools/volume-analysis.mjs';
+
+test('fitRules: finds the way of counting updates that the stored volume matches', () => {
+  // every update carries both sides and the broker counts each side: volume = bid + ask = 2 x updates
+  const both = [100, 90, 110].map((e, i) => ({ minute: 60 * i, events: e, bid: e, ask: e, ticks: e, volume: 2 * e }));
+  const [every, separate, bidOnly] = fitRules(both);
+  assert.equal(separate.ratio, 1);
+  assert.equal(every.ratio, 2);
+  assert.equal(bidOnly.ratio, 2);
+  // single-sided updates, half of them bid: volume = updates; bid-only counting sees half of them
+  const mixed = [100, 90, 110].map((e, i) => ({ minute: 60 * i, events: e, bid: e / 2, ask: e / 2, ticks: e, volume: e }));
+  const [ev, sep, bo] = fitRules(mixed);
+  assert.equal(ev.ratio, 1);
+  assert.equal(sep.ratio, 1);
+  assert.equal(bo.ratio, 2);
+  assert.ok(Number.isNaN(fitRules([{ events: 5, bid: 5, ask: 0, volume: 5 }])[0].ratio)); // one minute is not enough
+});

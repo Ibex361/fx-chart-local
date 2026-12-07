@@ -178,7 +178,7 @@ export default function exness({ env, emit, status, log }) {
 
   const need = () => { if (!ready) throw fail('Connecting to Exness…', 503); };
   return {
-    id: 'exness', label: 'Exness', volume: true, tfs: Object.keys(TF),
+    id: 'exness', label: 'Exness', volume: true, tickVolume: false, tfs: Object.keys(TF), // its volume is ~2x the ticks we receive
     configured,
     start: init,
     ready: () => ready,

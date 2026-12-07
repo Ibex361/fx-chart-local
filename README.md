@@ -72,6 +72,12 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
   comes from the selected source; switching to a source that lacks your symbol falls back to EURUSD.
 - Limits: Capital.com streams at most 40 symbols; Deriv has no weekly bars and no volume; Deriv forex follows
   market hours while its synthetic indices (e.g. `R_50`) run 24/7.
+- Volume of the forming candle: every source defines volume its own way. cTrader and Capital.com count price
+  updates, so the chart counts them live (cTrader counts a bid update and an ask update separately). Exness and
+  OANDA do not match the updates the stream delivers, so their forming candle shows the broker's own number,
+  refreshed about every 5 seconds. A candle that just closed keeps the larger number for 20 seconds, then takes
+  the broker's final one. Check any source with `npm run volume-check -- BTCUSD --src oanda` (stop the chart
+  server first; the output ends with a verdict).
 - Alerts: tap the bell, then tap the chart. They belong to the source they were set on and fire only
   while Termux is running. Alerts notify through Termux:API.
 - The server listens on localhost only and rejects requests with a foreign Host or Origin header.

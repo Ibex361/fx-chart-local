@@ -119,7 +119,7 @@ export default function capital({ env, emit, status, log }) {
 
   const need = () => { if (!ready) throw fail('Connecting to Capital.com…', 503); };
   return {
-    id: 'capital', label: 'Capital.com', volume: true, tfs: Object.keys(RES),
+    id: 'capital', label: 'Capital.com', volume: true, tickVolume: true, tfs: Object.keys(RES),
     configured: !!(key && email && password),
     start: init,
     ready: () => ready,

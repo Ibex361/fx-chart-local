@@ -15,7 +15,7 @@ import exness from '../providers/exness.js';
 import { norm } from '../providers/util.js';
 import { SOURCES } from './sources.mjs';
 import { waitReady } from './history.mjs';
-import { describeVolumes, compareVolumes } from './volume-analysis.mjs';
+import { describeVolumes, compareVolumes, fitRules } from './volume-analysis.mjs';
 
 const MAKERS = { ...SOURCES, exness };
 const argv = process.argv.slice(2);
@@ -30,15 +30,20 @@ const hhmm = (sec) => new Date(sec * 1000).toISOString().slice(11, 16) + ' UTC';
 const minuteOf = (ms) => Math.floor(ms / 60000) * 60; // seconds
 
 if (SRC === 'exness') process.env.EXNESS_RAW = '1'; // the Exness provider then prints a few candles exactly as sent
-const ticks = new Map(); // minute start (s) -> ticks counted
+const ticks = new Map(); // minute start (s) -> ticks the chart would count (n per update, default 1)
+const seen = new Map();  // minute start (s) -> { events, bid, ask } updates that carried a bid and / or an ask
 let total = 0;
 const p = MAKERS[SRC]({
   env: process.env, status() {}, log: (...a) => console.log(...a),
   // counted exactly like the server and the chart do: broker tick time if it is plausibly "now", else arrival time
-  emit: (sym, b, a, ts) => {
+  emit: (sym, b, a, ts, n, kind) => {
     if (sym !== SYM) return;
     const now = Date.now(), t = Math.abs(ts - now) < 120000 ? ts : now, m = minuteOf(t);
-    ticks.set(m, (ticks.get(m) || 0) + 1); total++;
+    ticks.set(m, (ticks.get(m) || 0) + (n ?? 1)); total++;
+    const s = seen.get(m) || { events: 0, bid: 0, ask: 0 };
+    s.events++;
+    if (kind) { if (kind.includes('b')) s.bid++; if (kind.includes('a')) s.ask++; } else s.bid++; // no kind: every update is a bid update
+    seen.set(m, s);
   },
 });
 if (!p.configured) { console.error(`${p.label} is not set up in .env`); process.exit(1); }
@@ -79,13 +84,16 @@ try {
   const rows = [];
   for (let k = 0; k < MINS; k++) {
     const minute = firstFull + k * 60;
-    rows.push({ minute, ticks: ticks.get(minute) || 0, volume: bars.get(minute)?.volume });
+    const s = seen.get(minute) || { events: 0, bid: 0, ask: 0 };
+    rows.push({ minute, ticks: ticks.get(minute) || 0, volume: bars.get(minute)?.volume, ...s });
   }
-  console.log('\nminute        our ticks   stored volume   volume/ticks');
+  console.log('\nminute        updates   with bid   with ask   our ticks   stored volume   volume/ticks');
   for (const r of rows) {
     const ratio = r.ticks > 0 && r.volume > 0 ? (r.volume / r.ticks).toFixed(2) : '-';
-    console.log(`${hhmm(r.minute)}   ${String(r.ticks).padStart(9)}   ${String(r.volume ?? 'missing').padStart(13)}   ${String(ratio).padStart(12)}`);
+    console.log(`${hhmm(r.minute)}   ${[r.events, r.bid, r.ask, r.ticks].map((x) => String(x).padStart(8)).join('   ')}   ${String(r.volume ?? 'missing').padStart(13)}   ${String(ratio).padStart(12)}`);
   }
+  console.log('\nHow the stored volume compares with other ways of counting the same updates (1.00 = a match):');
+  for (const f of fitRules(rows)) console.log(`  ${f.name.padEnd(32)} ${Number.isNaN(f.ratio) ? '-' : f.ratio.toFixed(2)}${Number.isNaN(f.spread) ? '' : `  (swing ${f.spread.toFixed(2)}x)`}`);
   const v = compareVolumes(rows);
   console.log(`\nVERDICT for ${p.label} ${SYM}: ${v.verdict}${v.ratio ? ` (typical volume/ticks = ${v.ratio}, biggest swing between minutes = ${v.spread.toFixed(2)}x)` : ''}`);
   console.log(v.text);

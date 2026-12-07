@@ -16,7 +16,7 @@ const here = (p) => new URL(p, import.meta.url);
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 /* ---------- Data sources ----------
-   Every provider implements: id, label, tfs, volume, configured, start(), ready(),
+   Every provider implements: id, label, tfs, volume, tickVolume (false when its volume is not our tick count), configured, start(), ready(),
    symbols(), bars(sym, tf, toMs, count), watch(sym), unwatch(sym).
    Providers are built up front (cheap) but only connect when first used. */
 const providers = new Map();
@@ -30,7 +30,7 @@ for (const make of [ctrader, deriv, oanda, capital, exness, ...BORROW_FROM.map((
   const p = make({
     env,
     log: (...a) => log(`[${id}]`, ...a),
-    emit: (sym, b, a, ts) => onTick(id, sym, b, a, ts),
+    emit: (sym, b, a, ts, n) => onTick(id, sym, b, a, ts, n),
     base: (other) => use(other), // lets a composite source borrow another source (started on demand)
     peek: (other) => providers.get(other), // reads another source without starting it
     status: (v) => { if (up.get(id) === v) return; up.set(id, v); broadcast({ status: v ? 'up' : 'down', src: id }); },
@@ -64,11 +64,13 @@ const release = (src, sym) => {
 
 /* Candles are bucketed by the tick's own time, like the broker does, not by when it reached this phone.
    ts (epoch ms) is the broker's tick time when the source gives one; it is used only if it is plausibly
-   "now" (within 2 minutes), otherwise the arrival time is. */
-function onTick(src, sym, b, a, ts) {
+   "now" (within 2 minutes), otherwise the arrival time is.
+   n = how many broker ticks this update counts for in the bar volume (default 1; cTrader counts a bid update and an
+   ask update separately, so a spot event with both sides is 2). */
+function onTick(src, sym, b, a, ts, n) {
   const k = `${src}:${sym}`, now = Date.now();
   quotes.set(k, { b, a });
-  const msg = JSON.stringify({ src, s: sym, t: Math.abs(ts - now) < 120000 ? ts : now, b, a });
+  const msg = JSON.stringify({ src, s: sym, t: Math.abs(ts - now) < 120000 ? ts : now, b, a, n });
   for (const c of wss.clients) if (c.src === src && c.sym === sym && c.readyState === WebSocket.OPEN) c.send(msg);
   checkAlerts(src, sym, b);
 }
@@ -135,7 +137,7 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'max-age=86400' }); return res.end(lib);
       case '/api/sources':
         return json(res, 200, [...providers.values()].filter((p) => !p.hidden).map((p) => ({
-          id: p.id, label: p.label, tfs: p.tfs, volume: p.volume, configured: p.configured, up: !!up.get(p.id), borrow: p.borrow || null,
+          id: p.id, label: p.label, tfs: p.tfs, volume: p.volume, tickVolume: p.tickVolume !== false, configured: p.configured, up: !!up.get(p.id), borrow: p.borrow || null,
         })));
       case '/api/symbols':
         return json(res, 200, await use(q.get('src')).symbols());

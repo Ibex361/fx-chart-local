@@ -63,7 +63,11 @@ export default function oanda({ env, emit, status, log }) {
 
   const need = () => { if (!ready) throw fail('Connecting to OANDA…', 503); };
   return {
-    id: 'oanda', label: 'OANDA', volume: true, tfs: Object.keys(GRAN),
+    /* tickVolume false: OANDA's candle volume is "the number of prices created" in the bar, but its pricing stream
+       "does not include every single price ... at most 4 prices per second (every 250 milliseconds)" per instrument,
+       so counting streamed prices would undercount an active instrument (from OANDA's documentation; measure it
+       with `npm run volume-check -- SYMBOL --src oanda`). The forming bar shows OANDA's own synced volume instead. */
+    id: 'oanda', label: 'OANDA', volume: true, tickVolume: false, tfs: Object.keys(GRAN),
     configured: !!token,
     start: init,
     ready: () => ready,

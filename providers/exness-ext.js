@@ -158,7 +158,7 @@ export function exnessPlus(srcId, offsetsUrl = new URL('../feed-offsets.json', i
     let src = null;
     const core = makeExtended({ ex: inner, getSrc: () => src, offsets, log, srcLabel: other.label });
     return {
-      id: extId(srcId), label: `Exness + ${other.label}`, borrow: other.label, volume: true, tfs: inner.tfs,
+      id: extId(srcId), label: `Exness + ${other.label}`, borrow: other.label, volume: true, tickVolume: false, tfs: inner.tfs,
       get configured() { return inner.configured && !!other.configured; },
       get hidden() { return !Object.keys(offsets).length; }, // no symbol borrowed from this source: identical to plain Exness
       start() {
