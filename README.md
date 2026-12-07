@@ -78,6 +78,9 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
   refreshed about every 5 seconds. A candle that just closed keeps the larger number for 20 seconds, then takes
   the broker's final one. Check any source with `npm run volume-check -- BTCUSD --src oanda` (stop the chart
   server first; the output ends with a verdict).
+- Candle edges: if a forming candle looks like it gapped from the one before and the gap later disappears, run
+  `npm run edge-check -- XAUUSD --src ctrader` (stop the chart server first). It compares the open, high, low and
+  close of the bars built from live ticks with the broker's own bars, minute by minute, and ends with a verdict.
 - Alerts: tap the bell, then tap the chart. They belong to the source they were set on and fire only
   while Termux is running. Alerts notify through Termux:API.
 - The server listens on localhost only and rejects requests with a foreign Host or Origin header.

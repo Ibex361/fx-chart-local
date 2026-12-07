@@ -8,6 +8,7 @@
     "audit": "node --env-file=.env tools/history-audit.mjs",
     "exness-raw": "node --env-file=.env tools/exness-raw.mjs",
     "volume-check": "node --env-file=.env tools/volume-check.mjs",
+    "edge-check": "node --env-file=.env tools/edge-check.mjs",
     "rebuild-check": "node --env-file=.env tools/rebuild-check.mjs",
     "src-check": "node --env-file=.env tools/src-check.mjs" },
   "engines": { "node": ">=20.6" },
