@@ -2,8 +2,8 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 9,
-    "updated": "2026-12-07",
+    "revision": 10,
+    "updated": "2026-12-08",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
   "environment": {
@@ -118,6 +118,13 @@
       "title": "The forming bar's volume follows the source's own definition of volume",
       "decision": "Every provider declares tickVolume. true: the source's bar volume counts the updates its stream delivers, so the chart counts them into the forming bar (cTrader, Capital.com). A provider may pass emit(sym, bid, ask, ts, n, kind): n = how much the update adds to the bar volume (default 1), kind = 'b' | 'a' | 'ba'. cTrader sends bid and/or ask only when that value changed and counts bid and ask updates separately, so every spot event is passed on with the other side filled in and n = the sides that changed; the old code dropped ask-only events and counted one per event, so it showed half the broker's volume (measured ratio 2.01; 1.00 after the fix). false: the stream is not the source's tick count (measured: Exness about 2.4x; OANDA about 2.6x, its stream carries only ~1.5 prices a second, below its documented cap of 4, while its volume counts every price created), so the forming bar shows the broker's own volume, re-read every FAST_MS (5 s) instead of SYNC_MS (30 s). A bar that closed less than SETTLE_S (20 s) ago keeps the larger of the local and broker volume, because the history call lags the stream right after a close; later syncs take the broker's final number. Closed bars always end up with the broker's volume. Do not use ProtoOASpotEvent.trendbar for the forming volume: Spotware documents it as the last closed bar.",
       "rationale": "Measured with tools/volume-check.mjs on BTCUSD: Capital.com volume/ticks 1.00 (counting is exact); cTrader 2.01 before the fix (bid and ask updates are counted separately by cTrader; the old code counted one per update) and 1.00 after it, Exness about 2.4 and OANDA XAUUSD about 2.6 (both keep tickVolume false). Capital.com showed a small volume drop right after each close because the broker's number lagged our exact count; cTrader showed a small forming volume that jumped after the close. Check any source with `npm run volume-check -- SYMBOL --src NAME`; it prints which way of counting matches. If a source's ratio is not about 1.00, set tickVolume: false for it rather than guessing a multiplier."
+    },
+    "live_trendbar": {
+          "since_revision": 10,
+          "status": "active",
+          "title": "cTrader live bars set the forming bar's open, high and low",
+          "decision": "cTrader subscribes to live trendbars for every timeframe (after the spot subscription) and the provider passes them on with emitBar(sym, tf, bar). The server sends a client only the timeframe it shows (the page sends tf with its sub). Candles.liveBar applies a bar to the forming or just-closed bar with the same start time: open = the broker's; high and low only widen. Close and volume are never touched. Other bars are ignored; if the subscription fails, ticks work alone.",
+          "rationale": "A tick-built bar opens on the first tick the page sees, which after a fast move can be later than the broker's open. Check with `npm run edge-check -- SYMBOL`."
     }
   }
 }

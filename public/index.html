@@ -189,6 +189,14 @@ function apply(m) { // live tick -> forming bar (cheap); drawing is batched per 
   liveEma(L);
   dirty = true; raf ||= requestAnimationFrame(flush);
 }
+/* The broker's own live bar (cTrader): fixes the open / high / low of the forming bar, or of the one just closed
+   (rules in Candles.liveBar). Volume and close are left to the ticks and the sync. */
+function applyBar(b) {
+  if (!candles.length || Candles.liveBar(candles, b) === Candles.NONE) return;
+  const L = candles.length - 1;
+  if (candles[L].time !== b.time) cs.update(candles[L - 1]); // the closed bar before the forming one changed
+  dirty = true; raf ||= requestAnimationFrame(flush);
+}
 function flush() {
   raf = 0;
   if (!dirty) return;
@@ -259,13 +267,14 @@ chart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (r && r.from < 
 
 let sock;
 const dot = () => ($('dot').className = ups[st.src] ? 'up' : '');
-const subscribe = () => sock && sock.readyState === 1 && sock.send(JSON.stringify({ sub: st.sym, src: st.src }));
+const subscribe = () => sock && sock.readyState === 1 && sock.send(JSON.stringify({ sub: st.sym, src: st.src, tf: st.tf }));
 function connect() {
   sock = new WebSocket(`ws://${location.host}/ws`);
   sock.onopen = () => { subscribe(); catchUp(); };
   sock.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.b !== undefined) { if (m.src === st.src && m.s === st.sym) apply(m); }
+    else if (m.bar) { if (m.src === st.src && m.s === st.sym && m.tf === st.tf) applyBar(m.bar); }
     else if (m.alert) { toast('🔔 ' + m.text); loadAlerts(); }
     else if (m.status) { ups[m.src] = m.status === 'up'; dot(); }
   };
@@ -345,7 +354,7 @@ function buildTfs() {
   tfBox.replaceChildren(...tfs.map((k) => {
     const b = document.createElement('button');
     b.textContent = b.dataset.tf = k;
-    b.onclick = () => { st.tf = k; mark(); save(); candles = []; load(); };
+    b.onclick = () => { st.tf = k; mark(); save(); candles = []; load(); subscribe(); };
     return b;
   }));
   mark();

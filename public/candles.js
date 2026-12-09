@@ -33,6 +33,22 @@
     return UPDATE;
   }
 
+  /* Apply one live bar from the broker's own stream (bar = { time (s), open, high, low }) to the forming bar or the
+     one just before it, matched by its start time; anything else is ignored. The open is the broker's (a tick-built
+     bar can start on a later price after a fast move), and high / low only ever widen, because our ticks can be
+     newer than the broker's bar. The close and the volume are never touched: the close follows the ticks (bid) and
+     the volume follows the rules in the page's sync. Returns NONE or UPDATE (UPDATE only if something changed). */
+  function liveBar(candles, bar) {
+    const L = candles.length - 1;
+    if (L < 0 || !bar || !(bar.open > 0) || !(bar.high > 0) || !(bar.low > 0)) return NONE;
+    const c = candles[L].time === bar.time ? candles[L] : L > 0 && candles[L - 1].time === bar.time ? candles[L - 1] : null;
+    if (!c) return NONE;
+    const high = Math.max(c.high, bar.high, bar.open), low = Math.min(c.low, bar.low, bar.open);
+    if (c.open === bar.open && c.high === high && c.low === low) return NONE;
+    c.open = bar.open; c.high = high; c.low = low;
+    return UPDATE;
+  }
+
   const same = (a, b) => a.time === b.time && a.open === b.open && a.high === b.high && a.low === b.low && a.close === b.close && a.volume === b.volume;
 
   /* Merge the broker's latest bars (ascending) into the local ones.
@@ -99,5 +115,5 @@
   /* Move every price of the bars by delta (new objects; the input is untouched). */
   const shift = (bars, delta) => bars.map((b) => ({ ...b, open: b.open + delta, high: b.high + delta, low: b.low + delta, close: b.close + delta }));
 
-  globalThis.Candles = { NONE, UPDATE, NEW, NEXT, tick, merge, aggregate, shift };
+  globalThis.Candles = { NONE, UPDATE, NEW, NEXT, tick, liveBar, merge, aggregate, shift };
 })();

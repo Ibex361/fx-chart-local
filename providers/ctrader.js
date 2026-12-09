@@ -4,7 +4,19 @@ import { norm, fail, backoff, tickMs } from './util.js';
 const SCALE = 1e5;
 const PERIOD = { M1: 1, M5: 5, M15: 7, M30: 8, H1: 9, H4: 10, D1: 12, W1: 13 };
 
-export default function ctrader({ env, emit, status, log }) {
+const PERIOD_NAME = Object.fromEntries(Object.entries(PERIOD).map(([k, v]) => [v, k]));
+const periodName = (p) => PERIOD_NAME[typeof p === 'string' && PERIOD[p] ? PERIOD[p] : +p];
+/* A cTrader trendbar (prices as a low plus deltas, scaled by 1e5) as { time (s), open, high, low, close, volume } */
+const toBar = (b) => {
+  const lo = +b.low;
+  return {
+    time: b.utcTimestampInMinutes * 60,
+    open: (lo + +(b.deltaOpen || 0)) / SCALE, high: (lo + +(b.deltaHigh || 0)) / SCALE,
+    low: lo / SCALE, close: (lo + +(b.deltaClose || 0)) / SCALE, volume: +b.volume,
+  };
+};
+
+export default function ctrader({ env, emit, emitBar, status, log }) {
   const { CT_CLIENT_ID, CT_CLIENT_SECRET, CT_ACCESS_TOKEN, CT_ENV } = env;
   const LIVE = CT_ENV === 'live';
   const URL_WS = env.CT_WS_URL || `wss://${LIVE ? 'live' : 'demo'}.ctraderapi.com:5036`; // JSON endpoint (CT_WS_URL: for tests)
@@ -42,19 +54,31 @@ export default function ctrader({ env, emit, status, log }) {
     const id = +p.symbolId, n = names.get(id);
     if (!n) return;
     const hasB = +p.bid > 0, hasA = +p.ask > 0;
-    if (!hasB && !hasA) return;
-    const q = last.get(id) || {};
-    if (hasB) q.b = p.bid / SCALE;
-    if (hasA) q.a = p.ask / SCALE;
-    last.set(id, q);
-    if (q.b > 0) emit(n, q.b, q.a, tickMs(p.timestamp), (hasB ? 1 : 0) + (hasA ? 1 : 0), hasB && hasA ? 'ba' : hasB ? 'b' : 'a');
+    if (hasB || hasA) {
+      const q = last.get(id) || {};
+      if (hasB) q.b = p.bid / SCALE;
+      if (hasA) q.a = p.ask / SCALE;
+      last.set(id, q);
+      if (q.b > 0) emit(n, q.b, q.a, tickMs(p.timestamp), (hasB ? 1 : 0) + (hasA ? 1 : 0), hasB && hasA ? 'ba' : hasB ? 'b' : 'a');
+    }
+    /* The live bars the broker keeps for the subscribed timeframes ride on the same events (after the tick, so the
+       tick has already reached the page). */
+    if (emitBar) for (const b of p.trendbar || []) { const tf = periodName(b.period); if (tf && b.utcTimestampInMinutes) emitBar(n, tf, toBar(b)); }
   }
 
   /* subscribeToSpotTimestamp: cTrader sends the time of each price update only when asked ("If TRUE you will also
      receive the timestamp in ProtoOASpotEvent"). Without it every tick was placed in a candle by the moment it
      reached this phone, so the last prices of a minute that arrived a moment late opened the next candle and the
      closed one looked like it ended short of them, until the broker sync repaired it. */
-  const subscribe = (ids) => send(2127, { ctidTraderAccountId: accountId, symbolId: ids, subscribeToSpotTimestamp: true }).catch((e) => log(e.message));
+  /* Live trendbars (2135) need the spot subscription first. They give the broker's own forming bar (its true open)
+     for each timeframe the chart offers; if a subscription is refused the ticks still work on their own. */
+  const subscribe = async (ids) => {
+    try { await send(2127, { ctidTraderAccountId: accountId, symbolId: ids, subscribeToSpotTimestamp: true }); } catch (e) { return log(e.message); }
+    if (!emitBar) return;
+    for (const symbolId of ids) for (const period of Object.values(PERIOD)) {
+      send(2135, { ctidTraderAccountId: accountId, symbolId, period }).catch((e) => log(`live bars ${PERIOD_NAME[period]}: ${e.message}`));
+    }
+  };
 
   function connect() {
     ready = false;
@@ -109,23 +133,17 @@ export default function ctrader({ env, emit, status, log }) {
       const symbolId = symbols.get(sym);
       if (!symbolId || !PERIOD[tf]) throw fail('Unknown symbol or timeframe', 400);
       const r = await send(2137, { ctidTraderAccountId: accountId, period: PERIOD[tf], symbolId, toTimestamp: to, count });
-      return (r.trendbar || [])
-        .map((b) => {
-          const lo = +b.low;
-          return {
-            time: b.utcTimestampInMinutes * 60,
-            open: (lo + +(b.deltaOpen || 0)) / SCALE, high: (lo + +(b.deltaHigh || 0)) / SCALE,
-            low: lo / SCALE, close: (lo + +(b.deltaClose || 0)) / SCALE, volume: +b.volume,
-          };
-        })
-        .sort((x, y) => x.time - y.time);
+      return (r.trendbar || []).map(toBar).sort((x, y) => x.time - y.time);
     },
     watch(sym) { want.add(sym); const id = symbols.get(sym); if (ready && id) subscribe([id]); },
     unwatch(sym) {
       want.delete(sym);
       const id = symbols.get(sym);
       last.delete(id);
-      if (ready && id) send(2129, { ctidTraderAccountId: accountId, symbolId: [id] }).catch(() => {});
+      if (ready && id) {
+        if (emitBar) for (const period of Object.values(PERIOD)) send(2136, { ctidTraderAccountId: accountId, symbolId: id, period }).catch(() => {});
+        send(2129, { ctidTraderAccountId: accountId, symbolId: [id] }).catch(() => {});
+      }
     },
   };
 }

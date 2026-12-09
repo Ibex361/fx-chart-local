@@ -81,6 +81,8 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
 - Candle edges: if a forming candle looks like it gapped from the one before and the gap later disappears, run
   `npm run edge-check -- XAUUSD --src ctrader` (stop the chart server first). It compares the open, high, low and
   close of the bars built from live ticks with the broker's own bars, minute by minute, and ends with a verdict.
+  On cTrader the chart also subscribes to the broker's live bars and takes the forming candle's open, high and low
+  from them (close and volume stay on the ticks); the tool shows the result with and without them.
 - Alerts: tap the bell, then tap the chart. They belong to the source they were set on and fire only
   while Termux is running. Alerts notify through Termux:API.
 - The server listens on localhost only and rejects requests with a foreign Host or Origin header.

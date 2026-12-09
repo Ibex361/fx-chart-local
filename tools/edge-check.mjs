@@ -30,10 +30,11 @@ const minuteOf = (ms) => Math.floor(ms / 60000) * 60; // seconds
 const num = (x) => (x === undefined || Number.isNaN(x) ? '-' : String(+x.toFixed(5)));
 const sgn = (x) => (x === undefined ? '-' : Math.abs(x) < 1e-7 ? '0' : (x > 0 ? '+' : '') + +x.toFixed(5));
 
-const ticks = []; // { arr, ts, b } in arrival order
+const events = []; // ticks { arr, ts, b } and live bars { arr, bar }, in the order they arrived
 const p = MAKERS[SRC]({
   env: process.env, status() {}, log: (...a) => console.log(...a),
-  emit: (sym, b, a, ts) => { if (sym === SYM && b > 0) ticks.push({ arr: Date.now(), ts: Number.isFinite(ts) ? ts : undefined, b }); },
+  emit: (sym, b, a, ts) => { if (sym === SYM && b > 0) events.push({ arr: Date.now(), ts: Number.isFinite(ts) ? ts : undefined, b }); },
+  emitBar: (sym, tf, bar) => { if (sym === SYM && tf === 'M1') events.push({ arr: Date.now(), bar }); },
 });
 if (!p.configured) { console.error(`${p.label} is not set up in .env`); process.exit(1); }
 if (!p.tfs.includes('M1')) { console.error(`${p.label} has no M1 timeframe`); process.exit(1); }
@@ -57,24 +58,25 @@ try {
   while (Date.now() < endAt) {
     await sleep(1000);
     const el = Math.round((Date.now() - start) / 1000);
-    if (el === 20 && !ticks.length) {
+    if (el === 20 && !events.length) {
       console.log('No ticks in 20 s: the market is probably closed. Run this again when the market is open.');
       process.exit(0);
     }
-    if (el - shown >= 60) { shown = el; console.log(`  ${el} s, ${ticks.length} ticks so far`); }
+    if (el - shown >= 60) { shown = el; console.log(`  ${el} s, ${events.filter((e) => !e.bar).length} ticks so far`); }
   }
   p.unwatch(SYM);
+  const ticks = events.filter((e) => !e.bar), liveBars = events.length - ticks.length;
 
   const brokerBars = new Map((await p.bars(SYM, 'M1', Date.now(), MINS + 10)).map((b) => [b.time, b]));
   const cmp = {}, built = {};
   for (const mode of MODES) {
-    built[mode] = buildBars(ticks, mode, firstFull);
+    built[mode] = buildBars(events, mode, firstFull);
     const rows = [];
     for (let k = 0; k < MINS; k++) { const m = firstFull + k * 60; rows.push({ minute: m, broker: brokerBars.get(m), local: built[mode].get(m) }); }
     cmp[mode] = compareEdges(rows);
   }
 
-  console.log('\nBars as the chart builds them from live ticks, before any broker sync (difference = chart - broker; 0 = match):');
+  console.log('\nBars built from live ticks only, before any broker sync (difference = chart - broker; 0 = match):');
   console.log('minute        open: broker    chart   diff |  close: broker    chart   diff |  high diff   low diff');
   for (const r of cmp.chart.rows) {
     if (r.missing) { console.log(`${hhmm(r.minute)}   (no bar from ${r.broker ? 'the chart' : 'the broker'})`); continue; }
@@ -82,13 +84,13 @@ try {
     console.log(`${hhmm(r.minute)}   ${[num(b.open), num(l.open), sgn(d.open)].map((x) => x.padStart(11)).join(' ')} | ${[num(b.close), num(l.close), sgn(d.close)].map((x) => x.padStart(11)).join(' ')} | ${sgn(d.high).padStart(9)} ${sgn(d.low).padStart(9)}`);
   }
   console.log('\nMinutes that differ from the broker (out of ' + cmp.chart.n + '), by how ticks are placed in a minute:');
-  const names = { chart: 'as the chart does now', arrival: 'by arrival time only', broker: "by the broker's tick time" };
+  const names = { chart: 'ticks only (placed as now)', arrival: 'by arrival time only', broker: "by the broker's tick time", trendbar: "ticks + broker's live bar" };
   for (const mode of MODES) {
     const c = cmp[mode];
-    console.log(`  ${names[mode].padEnd(28)} ${c.n ? `open ${c.open}   close ${c.close}   high ${c.high}   low ${c.low}` : '(no tick times from this source)'}`);
+    console.log(`  ${names[mode].padEnd(28)} ${c.n ? `open ${c.open}   close ${c.close}   high ${c.high}   low ${c.low}` : '(nothing to compare)'}`);
   }
   console.log('');
-  for (const l of verdict(cmp, timing(ticks), openRule(ticks, brokerBars, firstFull, MINS))) console.log(l);
+  for (const l of verdict(cmp, timing(ticks), openRule(ticks, brokerBars, firstFull, MINS), liveBars)) console.log(l);
   process.exit(0);
 } catch (e) {
   console.error(`Failed: ${e.message}`);

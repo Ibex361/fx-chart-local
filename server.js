@@ -31,6 +31,7 @@ for (const make of [ctrader, deriv, oanda, capital, exness, ...BORROW_FROM.map((
     env,
     log: (...a) => log(`[${id}]`, ...a),
     emit: (sym, b, a, ts, n) => onTick(id, sym, b, a, ts, n),
+    emitBar: (sym, tf, bar) => onBar(id, sym, tf, bar),
     base: (other) => use(other), // lets a composite source borrow another source (started on demand)
     peek: (other) => providers.get(other), // reads another source without starting it
     status: (v) => { if (up.get(id) === v) return; up.set(id, v); broadcast({ status: v ? 'up' : 'down', src: id }); },
@@ -73,6 +74,13 @@ function onTick(src, sym, b, a, ts, n) {
   const msg = JSON.stringify({ src, s: sym, t: Math.abs(ts - now) < 120000 ? ts : now, b, a, n });
   for (const c of wss.clients) if (c.src === src && c.sym === sym && c.readyState === WebSocket.OPEN) c.send(msg);
   checkAlerts(src, sym, b);
+}
+
+/* The broker's own live bar for one timeframe (a source that has them). Only clients showing that symbol and
+   timeframe get it; the page uses it to correct the forming bar's open, high and low (Candles.liveBar). */
+function onBar(src, sym, tf, bar) {
+  const msg = JSON.stringify({ src, s: sym, tf, bar: { time: bar.time, open: bar.open, high: bar.high, low: bar.low } });
+  for (const c of wss.clients) if (c.src === src && c.sym === sym && c.tf === tf && c.readyState === WebSocket.OPEN) c.send(msg);
 }
 
 /* ---------- Price alerts (persisted, notify through Termux:API) ---------- */
@@ -170,16 +178,18 @@ const server = http.createServer(async (req, res) => {
 const wss = new WebSocketServer({ server, path: '/ws', verifyClient: ({ req }) => allowed(req) });
 const broadcast = (o) => { const s = JSON.stringify(o); for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(s); };
 wss.on('connection', (c) => {
-  c.src = c.sym = null;
+  c.src = c.sym = c.tf = null;
   for (const [src, v] of up) c.send(JSON.stringify({ status: v ? 'up' : 'down', src }));
   c.on('message', (d) => {
     let m;
     try { m = JSON.parse(d); } catch { return; }
     const n = norm(m.sub), src = canon(m.src);
-    if (!n || !providers.get(src)?.configured || (n === c.sym && src === c.src)) return;
+    if (!n || !providers.get(src)?.configured) return;
+    const tf = providers.get(src).tfs.includes(m.tf) ? m.tf : null;
+    if (n === c.sym && src === c.src) { c.tf = tf; return; } // only the timeframe changed
     try { use(src); } catch { return; }
     if (c.sym) release(c.src, c.sym);
-    c.src = src; c.sym = n; retain(src, n);
+    c.src = src; c.sym = n; c.tf = tf; retain(src, n);
   });
   c.on('close', () => c.sym && release(c.src, c.sym));
 });

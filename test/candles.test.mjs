@@ -199,3 +199,34 @@ test('merge recent: a bar that closed seconds ago keeps the larger volume (the h
   // without `recent` nothing changes from before
   assert.equal(Candles.merge(local, fresh, true).candles[1].volume, 529);
 });
+
+test('liveBar: the broker\'s open replaces a tick-built open; high and low only widen; close and volume stay', () => {
+  const t0 = T('2026-12-04T10:00:00Z');
+  const cs = [bar(t0 - 60, 5, 6, 3, 4, 20), bar(t0, 3.5, 3.6, 3.4, 3.45, 7)]; // the new bar opened on a later price (3.5) after a fast fall
+  assert.equal(Candles.liveBar(cs, { time: t0, open: 4, high: 4.1, low: 3.4 }), Candles.UPDATE);
+  assert.deepEqual(cs[1], bar(t0, 4, 4.1, 3.4, 3.45, 7));
+  assert.equal(Candles.liveBar(cs, { time: t0, open: 4, high: 4.1, low: 3.4 }), Candles.NONE, 'nothing changed');
+  assert.equal(Candles.liveBar(cs, { time: t0, open: 4, high: 3.9, low: 3.5 }), Candles.NONE, 'a narrower broker range never shrinks ours');
+  assert.deepEqual(cs[1], bar(t0, 4, 4.1, 3.4, 3.45, 7));
+});
+
+test('liveBar: also corrects the bar that just closed; any other bar or a bad bar is ignored', () => {
+  const t0 = T('2026-12-04T10:00:00Z');
+  const cs = [bar(t0 - 120, 1, 1, 1, 1), bar(t0 - 60, 5, 6, 3, 4), bar(t0, 4, 4, 4, 4)];
+  assert.equal(Candles.liveBar(cs, { time: t0 - 60, open: 4.9, high: 6, low: 3 }), Candles.UPDATE);
+  assert.equal(cs[1].open, 4.9);
+  assert.equal(Candles.liveBar(cs, { time: t0 - 120, open: 2, high: 2, low: 2 }), Candles.NONE, 'older bars are the sync\'s job');
+  assert.equal(Candles.liveBar(cs, { time: t0 + 60, open: 2, high: 2, low: 2 }), Candles.NONE, 'a bar we have not started is not invented');
+  assert.equal(Candles.liveBar(cs, { time: t0, open: 0, high: 4, low: 4 }), Candles.NONE);
+  assert.equal(Candles.liveBar([], { time: t0, open: 1, high: 1, low: 1 }), Candles.NONE);
+  assert.equal(Candles.liveBar(cs, null), Candles.NONE);
+});
+
+test('liveBar keeps the open inside the high-low range', () => {
+  const t0 = T('2026-12-04T10:00:00Z');
+  const cs = [bar(t0, 3, 3, 3, 3)];
+  Candles.liveBar(cs, { time: t0, open: 5, high: 4, low: 2 });
+  assert.equal(cs[0].open, 5);
+  assert.equal(cs[0].high, 5);
+  assert.equal(cs[0].low, 2);
+});

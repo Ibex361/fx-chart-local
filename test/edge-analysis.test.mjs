@@ -79,3 +79,23 @@ test('verdict: says plainly when the chart matches and when placement is the cau
   assert.match(text, /cause is tick placement/);
   assert.match(verdict({}, { total: 0 }, {}).join(' '), /No ticks arrived/);
 });
+
+test('trendbar mode: the broker\'s live bar corrects an open that the ticks got wrong; other modes ignore live bars', () => {
+  // the first tick of 10:01 arrives late (a fast fall), so the tick-built open is 6 instead of the broker's 7
+  const ev = [mk(5, 10, 0), mk(59.5, 7, 0), mk(61.9, 6, 0), { arr: M + 61900, bar: { time: S + 60, open: 7, high: 7, low: 6 } }, mk(75, 5, 0)]; // the bar rides on the same event as the tick, after it
+  // as ticks only: 10:01 opens at 6 (the first tick it sees); with the live bar its open is the broker's 7
+  const plain = buildBars(ev, 'chart', S), withBar = buildBars(ev, 'trendbar', S);
+  assert.equal(plain.get(S).close, 7);
+  assert.equal(plain.get(S + 60).open, 6);
+  assert.equal(withBar.get(S + 60).open, 7);
+  assert.equal(withBar.get(S + 60).high, 7);
+  assert.equal(withBar.get(S + 60).close, 5, 'the close still follows the ticks');
+  assert.equal(buildBars(ev, 'broker', S).get(S + 60).open, 6);
+});
+
+test('verdict mentions the live-bar result, or that none arrived', () => {
+  const ok = { n: 2, open: 0, close: 0, high: 0, low: 0, rows: [] };
+  const withBars = verdict({ chart: ok, trendbar: ok }, timing(ticks), { n: 0 }, 40).join('\n');
+  assert.match(withBars, /live bar applied on top.*open 0 and close 0 mismatches out of 2 minutes \(40 live bar updates/);
+  assert.match(verdict({ chart: ok, trendbar: ok }, timing(ticks), { n: 0 }, 0).join('\n'), /No live bars arrived/);
+});
