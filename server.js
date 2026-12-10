@@ -13,6 +13,7 @@ import { BORROW_FROM, exnessPlus, LEGACY_IDS } from './providers/exness-ext.js';
 import { r2FromEnv } from './r2.js';
 import { createBarCache } from './barcache.js';
 import { createGate, createLast } from './startup.js';
+import { createThrottle } from './backpressure.js';
 
 const env = process.env;
 const PORT = +env.PORT || 3000;
@@ -26,6 +27,7 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const providers = new Map();
 const started = new Set();
 const up = new Map(); // id -> boolean
+const throttle = createThrottle({ onStall: () => log('closed a client whose socket stayed backed up for 30 s; the page reconnects') }); // keeps a slow client from queueing ticks in memory (see backpressure.js)
 const gate = createGate(); // holds a request for a source that is still connecting (see startup.js)
 const last = createLast(here('./warm.json')); // source, symbol and timeframe last shown: connected again at the next start
 
@@ -102,16 +104,16 @@ const release = (src, sym) => {
 function onTick(src, sym, b, a, ts, n) {
   const k = `${src}:${sym}`, now = Date.now();
   quotes.set(k, { b, a });
-  const msg = JSON.stringify({ src, s: sym, t: Math.abs(ts - now) < 120000 ? ts : now, b, a, n });
-  for (const c of wss.clients) if (c.src === src && c.sym === sym && c.readyState === WebSocket.OPEN) c.send(msg);
+  const m = { src, s: sym, t: Math.abs(ts - now) < 120000 ? ts : now, b, a, n }, text = JSON.stringify(m);
+  for (const c of wss.clients) if (c.src === src && c.sym === sym) throttle.tick(c, m, text);
   checkAlerts(src, sym, b);
 }
 
 /* The broker's own live bar for one timeframe (a source that has them). Only clients showing that symbol and
    timeframe get it; the page uses it to correct the forming bar's open, high and low (Candles.liveBar). */
 function onBar(src, sym, tf, bar) {
-  const msg = JSON.stringify({ src, s: sym, tf, bar: { time: bar.time, open: bar.open, high: bar.high, low: bar.low } });
-  for (const c of wss.clients) if (c.src === src && c.sym === sym && c.tf === tf && c.readyState === WebSocket.OPEN) c.send(msg);
+  const m = { src, s: sym, tf, bar: { time: bar.time, open: bar.open, high: bar.high, low: bar.low } }, text = JSON.stringify(m);
+  for (const c of wss.clients) if (c.src === src && c.sym === sym && c.tf === tf) throttle.bar(c, m, text);
 }
 
 /* ---------- Price alerts (persisted, notify through Termux:API) ---------- */
@@ -228,13 +230,14 @@ async function onSub(c, d) {
   } catch { return; }
   if (seq !== c.seq || c.readyState !== WebSocket.OPEN) return;
   if (c.sym) release(c.src, c.sym);
+  throttle.drop(c); // anything held belongs to the previous symbol
   c.src = src; c.sym = n; c.tf = tf; retain(src, n); last.set(src, n, tf);
 }
 wss.on('connection', (c) => {
   c.src = c.sym = c.tf = null; c.seq = 0;
   for (const [src, v] of up) c.send(JSON.stringify({ status: v ? 'up' : 'down', src }));
   c.on('message', (d) => onSub(c, d).catch((e) => log('subscribe failed:', e.message)));
-  c.on('close', () => { c.seq++; if (c.sym) release(c.src, c.sym); c.sym = null; });
+  c.on('close', () => { c.seq++; throttle.drop(c); if (c.sym) release(c.src, c.sym); c.sym = null; });
 });
 
 /* Resume watching the symbols that still have alerts */

@@ -261,7 +261,7 @@ const Saved = (() => {
   };
 })();
 let saveDirty = false, born = 0; // born: when the saved bars were first fetched; a copy is dropped TTL after that, so every bar is re-read from the broker at least weekly
-const ckey = () => `${st.src}|${key(st.sym)}|${st.tf}|${cur()?.rev || ''}`;
+const ckey = (tf = st.tf) => `${st.src}|${key(st.sym)}|${tf}|${cur()?.rev || ''}`;
 function persist() {
   saveDirty = false;
   if (!candles.length || !synced) return;
@@ -279,7 +279,7 @@ const api = async (u, o) => {
 };
 let tt;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(tt); tt = setTimeout(() => (t.style.display = 'none'), 3500); }
-const q = () => `src=${st.src}&symbol=${encodeURIComponent(st.sym)}&tf=${st.tf}`;
+const q = (tf = st.tf) => `src=${st.src}&symbol=${encodeURIComponent(st.sym)}&tf=${tf}`;
 
 function show(bars) { // a full set of bars replaces the chart
   candles = bars; exhausted = false; prec = digits(bars);
@@ -289,7 +289,7 @@ function show(bars) { // a full set of bars replaces the chart
 }
 async function load() {
   const g = ++gen;
-  synced = false;
+  synced = false; pfStop();
   loadAlerts(); // does not depend on the bars: runs alongside them
   try {
     const saved = await Saved.get(ckey());
@@ -309,7 +309,7 @@ async function load() {
       if (g !== gen) return;
       show(bars); synced = true;
     }
-    saveDirty = true; persist();
+    saveDirty = true; persist(); prefetchSoon();
     subscribe(); // already sent at the start; sent again so a source that was still connecting then is sure to get it
   } catch (e) {
     if (g !== gen) return;
@@ -318,10 +318,14 @@ async function load() {
     if (!e.status || e.status >= 500) setTimeout(() => g === gen && load(), 3000); // retry only transient errors
   }
 }
+/* Older bars are requested while this many bars are still off-screen to the left, so a scroll back does not reach the
+   edge of the data before the next page has arrived. */
+const MORE_AT = 200;
 async function more() {
   if (loadingMore || exhausted || !candles.length) return;
   loadingMore = true;
   const g = gen;
+  let ok = false;
   try {
     const { bars } = await api(`/api/bars?${q()}&count=1000&to=${candles[0].time * 1000 - 1}`);
     if (g !== gen) return;
@@ -330,9 +334,55 @@ async function more() {
     const r = chart.timeScale().getVisibleLogicalRange();
     candles = older.concat(candles); emaAll(); paint(); saveDirty = true;
     if (r) chart.timeScale().setVisibleLogicalRange({ from: r.from + older.length, to: r.to + older.length });
+    ok = true;
   } catch (e) { toast(e.message); } finally { loadingMore = false; }
+  if (ok) requestAnimationFrame(() => { const r = chart.timeScale().getVisibleLogicalRange(); if (r && r.from < MORE_AT) more(); }); // a fast scroll may already be near the new edge
 }
-chart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (r && r.from < 30) more(); });
+chart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (r && r.from < MORE_AT) more(); });
+
+/* ---------- prefetch ----------
+   Once the chart has settled, the two neighbouring timeframes of the same symbol are read in the background and saved
+   exactly like bars the page has shown (Saved), so the next tap on a timeframe paints from the saved copy and asks the
+   broker only for the bars since its newest. Nothing is held in memory and nothing is drawn. It is deliberately the
+   lowest priority thing the page does: one request at a time, only while the tab is visible, nothing else is in
+   flight and the user is not saving data, never ahead of a broker sync or an older-bars request, cancelled the moment
+   the source, symbol or timeframe changes, a few per session at most, and silent on any error (the normal load
+   reports its own). A saved copy that is still good is left alone. Turn off with localStorage prefetch = off. */
+const PF_WAIT = 2500, PF_MAX = 16, PF_FRESH = TTL - 864e5;
+const pf = { t: 0, ac: null, done: new Set(), n: 0 };
+function pfStop() { clearTimeout(pf.t); pf.t = 0; if (pf.ac) { pf.ac.abort(); pf.ac = null; } }
+function prefetchSoon(wait = PF_WAIT) {
+  clearTimeout(pf.t);
+  if (pf.ac || document.hidden || pf.n >= PF_MAX || localStorage.getItem('prefetch') === 'off') return;
+  pf.t = setTimeout(() => (self.requestIdleCallback ? requestIdleCallback(prefetchNext, { timeout: 3000 }) : prefetchNext()), wait);
+}
+async function prefetchNext() {
+  pf.t = 0;
+  if (pf.ac || document.hidden || !synced || !candles.length || navigator.connection?.saveData) return;
+  if (syncBusy || syncT || loadingMore) return prefetchSoon(1500); // live data and older bars go first
+  const g = gen, ac = pf.ac = new AbortController();
+  let again = false; // something more important is running: try again shortly
+  try {
+    const tfs = cur().tfs.filter((k) => TFS[k]), i = tfs.indexOf(st.tf);
+    for (const tf of [tfs[i + 1], tfs[i - 1]]) { // the next larger first
+      if (!tf || pf.n >= PF_MAX) continue;
+      const k = ckey(tf);
+      if (pf.done.has(k)) continue;
+      const have = await Saved.get(k);
+      if (g !== gen) return;
+      if (have && have.v === 1 && Date.now() - (have.born || have.at) < PF_FRESH) { pf.done.add(k); continue; }
+      if (syncBusy || syncT || loadingMore) { again = true; break; } // something more important started meanwhile
+      pf.n++;
+      try {
+        const { bars } = await api(`/api/bars?${q(tf)}&count=1000`, { signal: ac.signal });
+        if (g !== gen) return;
+        pf.done.add(k);
+        if (bars.length > 1) { const now = Date.now(); Saved.put(k, { v: 1, at: now, born: now, buf: Candles.pack(bars.slice(-SAVE_MAX)) }); }
+      } catch (e) { if (g !== gen || ac.signal.aborted) return; pf.done.add(k); } // not retried this session
+    }
+  } finally { if (pf.ac === ac) pf.ac = null; }
+  if (again && g === gen) prefetchSoon(1500);
+}
 
 let sock;
 const dot = () => ($('dot').className = ups[st.src] ? 'up' : '');
@@ -392,7 +442,7 @@ function catchUp() { // after a reconnect or a stay in the background: also fetc
 /* A source whose volume is not our tick count (Exness, OANDA) gets its forming-bar volume only from the broker, so it
    is re-read every FAST_MS (a small request: 3 bars). Every other source keeps the calmer SYNC_MS. */
 setInterval(() => { if (!(hasVol && !countTicks) && Date.now() - syncAt < SYNC_MS - FAST_MS / 2) return; sync(); }, FAST_MS);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUp(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { catchUp(); prefetchSoon(); } else pfStop(); });
 
 /* ---------- alerts ---------- */
 async function loadAlerts() {

@@ -78,6 +78,21 @@ The first open after starting the server waits only for the broker's own connect
   the next start that source connects at once and its symbol is watched for a minute, so by the time the page opens
   the connection and the price stream are already up. Add `WARM_START=off` to `.env` to turn this off.
 
+## Prefetch and slow connections
+- **Neighbouring timeframes:** a couple of seconds after the chart has settled, the page quietly reads the next larger
+  and next smaller timeframe of the same symbol and saves them like any other bars (see Bar cache). Tapping one then
+  paints at once and fetches only the newest bars. It runs only while the tab is visible, one request at a time, after
+  live syncs and older-bars requests, stops the moment you change source, symbol or timeframe, does at most 16 reads
+  per visit, and says nothing if one fails. Not used with the browser's data-saver setting. To turn it off, run
+  `localStorage.setItem('prefetch','off')` in the browser console.
+- **Older bars sooner:** scrolling back now requests the next page of history while 200 bars are still off-screen
+  (it was 30), so the edge of the data is rarely reached.
+- **Slow phone connection:** if the browser cannot take prices as fast as they arrive (weak signal, phone asleep),
+  the server no longer queues them in memory. It sends the newest price once the connection catches up, with the
+  volume counts of the skipped ticks added in. A connection that stays stuck for 30 s is closed and the page
+  reconnects and re-reads the bars it missed. A high or low that came and went in the skipped ticks is restored by
+  the next broker sync, as after any dropped tick.
+
 ## Exness + <source> (borrowed history)
 Exness's own history is short (about 2019 for Gold). Each of these sources shows Exness bars as they are and,
 when you scroll back past where they start, fills in older bars from the other source: **Exness + cTrader**,
@@ -121,6 +136,7 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
 ```
 server.js              HTTP + browser WebSocket, alerts, subscriptions
 startup.js             fast start: holds requests until a source is ready; remembers the last source and symbol
+backpressure.js        keeps a slow browser connection from queueing prices in memory (latest price, counts added up)
 r2.js                  minimal Cloudflare R2 client (S3 API, Signature V4, no SDK)
 barcache.js            closed-bar cache on top of r2.js, wraps each source's bars()
 providers/*.js         one file per source: ctrader, deriv, oanda, capital, exness, exness-ext (+ util.js)

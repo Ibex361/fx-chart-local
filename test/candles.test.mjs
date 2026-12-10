@@ -269,3 +269,15 @@ test('saved bars + the broker\'s newest bars: the broker wins inside its window,
   assert.deepEqual(r.candles, [saved[0], fresh[0], fresh[1], fresh[2]]);
   assert.equal(r.changed, true);
 });
+
+test('a tick held back for a slow client and sent as one (latest price, counts added up) leaves the bar\'s close and volume exactly as if every tick had arrived; the broker sync repairs a skipped extreme', () => {
+  const t0 = T('2026-12-04T10:00:00Z'), ticks = [[1.10, 2], [1.14, 1], [1.09, 2], [1.12, 1]]; // [bid, volume count]: 1.14 and 1.09 are extremes
+  const all = [bar(t0, 1.1, 1.1, 1.1, 1.1, 1)], held = [bar(t0, 1.1, 1.1, 1.1, 1.1, 1)];
+  ticks.forEach(([p, n], i) => Candles.tick(all, 60, true, t0 + 5 + i, p, n));
+  Candles.tick(held, 60, true, t0 + 8, 1.12, ticks.reduce((s, [, n]) => s + n, 0));
+  assert.equal(held[0].close, all[0].close);
+  assert.equal(held[0].volume, all[0].volume);
+  assert.equal(all[0].high, 1.14); assert.equal(held[0].high, 1.12, 'the skipped high is missing until the broker sync');
+  const synced = Candles.merge(held, [bar(t0, 1.1, 1.14, 1.09, 1.12, 7)], true, Infinity);
+  assert.deepEqual(synced.candles[0], bar(t0, 1.1, 1.14, 1.09, 1.12, 7));
+});

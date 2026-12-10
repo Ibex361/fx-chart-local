@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 12,
+    "revision": 13,
     "updated": "2026-12-10",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -139,6 +139,20 @@
       "title": "A start never waits on polling; the last source connects at boot",
       "decision": "A request for a source that is still connecting is held on the server (up to 10 s, then the usual 503) and answered when the source is ready; the page does not poll. The page loads the symbol list and the bars at the same time and subscribes to live prices as soon as its socket opens or the source is chosen; a symbol the source lacks is replaced when the list arrives. The server subscribes only to symbols the source lists, and the newest subscribe wins. The source, symbol and timeframe last shown are kept in git-ignored warm.json; at the next start that source connects at once and the symbol is watched for 60 s until the page takes over. WARM_START=off in .env disables it.",
       "rationale": "The first open should cost the broker's handshake and nothing more. A held request replaces 2 s polling, and parallel requests replace a chain of waits. Tests: test/startup.test.mjs."
+    },
+    "send_backpressure": {
+      "since_revision": 13,
+      "status": "active",
+      "title": "A slow browser connection never queues prices in memory",
+      "decision": "While a client's socket holds more than 16 KB unsent, its ticks are folded into one held tick (latest price and time, volume counts added up) and broker live bars keep only the newest per timeframe; the held data is sent when the socket drains. A client stuck for 30 s is closed and the page reconnects. Status and alert messages are never held. A skipped high or low is restored by the page's broker sync.",
+      "rationale": "A half-dead phone socket otherwise grows server memory without limit. Folding keeps close and volume exact. Tests: test/backpressure.test.mjs, test/candles.test.mjs."
+    },
+    "prefetch": {
+      "since_revision": 13,
+      "status": "active",
+      "title": "Prefetch is lowest priority and only writes to the saved bars",
+      "decision": "After the chart settles, the page reads the next larger and smaller timeframe into the saved bars (IndexedDB), one request at a time, only while visible, never while a broker sync or older-bars request is running, cancelled on any source, symbol or timeframe change, at most 16 per visit, silent on error, off with the browser data saver or localStorage prefetch=off. It never draws and never changes the chart's bars. Older bars are requested when fewer than 200 are off-screen to the left.",
+      "rationale": "A tap on a timeframe paints from saved bars and fetches only the newest, without ever competing with live data for the broker."
     }
   }
 }
