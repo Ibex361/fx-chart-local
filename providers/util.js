@@ -1,3 +1,12 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+/* How urgent the request being served is: 'high' (default) or 'low' (prefetch, older bars). Set once where a request
+   comes in (server.js) and read where a broker queues its calls (exness.js), so it reaches through the caches and
+   composite sources without every bars() signature carrying it. Tools that call a provider directly are 'high'. */
+const prio = new AsyncLocalStorage();
+export const withPriority = (p, fn) => prio.run(p === 'low' ? 'low' : 'high', fn);
+export const priority = () => prio.getStore() || 'high';
+
 export const norm = (s) => String(s || '').replace(/[^a-z0-9]/gi, '').toUpperCase();
 export const fail = (msg, status = 500) => Object.assign(new Error(msg), { status });
 export const backoff = (n) => Math.min(30000, 1000 * 2 ** n);

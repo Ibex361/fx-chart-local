@@ -83,7 +83,8 @@ The first open after starting the server waits only for the broker's own connect
   and next smaller timeframe of the same symbol and saves them like any other bars (see Bar cache). Tapping one then
   paints at once and fetches only the newest bars. It runs only while the tab is visible, one request at a time, after
   live syncs and older-bars requests, stops the moment you change source, symbol or timeframe, does at most 16 reads
-  per visit, and says nothing if one fails. Not used with the browser's data-saver setting. To turn it off, run
+  per visit, and says nothing if one fails. Its requests are marked low priority (see Exness below). Not used with the
+  browser's data-saver setting. To turn it off, run
   `localStorage.setItem('prefetch','off')` in the browser console.
 - **Older bars sooner:** scrolling back now requests the next page of history while 200 bars are still off-screen
   (it was 30), so the edge of the data is rarely reached.
@@ -92,6 +93,11 @@ The first open after starting the server waits only for the broker's own connect
   volume counts of the skipped ticks added in. A connection that stays stuck for 30 s is closed and the page
   reconnects and re-reads the bars it missed. A high or low that came and went in the skipped ticks is restored by
   the next broker sync, as after any dropped tick.
+- **Exness requests:** Exness limits how fast candles can be asked for, so every Exness call (and every
+  "Exness + ..." source, which shares the account) waits in one queue, `EXNESS_MIN_GAP_MS` apart (400 ms by default).
+  The first paint of a chart and the live sync now go first; prefetch and older-bars pages go behind them. They are
+  never starved: one that has waited 5 s, or been passed by three others in a row, goes next. A request that is
+  already running is never interrupted, and the 429 back-off is unchanged.
 
 ## Exness + <source> (borrowed history)
 Exness's own history is short (about 2019 for Gold). Each of these sources shows Exness bars as they are and,
@@ -137,6 +143,7 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
 server.js              HTTP + browser WebSocket, alerts, subscriptions
 startup.js             fast start: holds requests until a source is ready; remembers the last source and symbol
 backpressure.js        keeps a slow browser connection from queueing prices in memory (latest price, counts added up)
+providers/lane.js      paced request lane with two priorities (used by Exness)
 r2.js                  minimal Cloudflare R2 client (S3 API, Signature V4, no SDK)
 barcache.js            closed-bar cache on top of r2.js, wraps each source's bars()
 providers/*.js         one file per source: ctrader, deriv, oanda, capital, exness, exness-ext (+ util.js)

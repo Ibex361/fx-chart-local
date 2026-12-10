@@ -327,7 +327,7 @@ async function more() {
   const g = gen;
   let ok = false;
   try {
-    const { bars } = await api(`/api/bars?${q()}&count=1000&to=${candles[0].time * 1000 - 1}`);
+    const { bars } = await api(`/api/bars?${q()}&count=1000&to=${candles[0].time * 1000 - 1}&pri=low`);
     if (g !== gen) return;
     const older = bars.filter((b) => b.time < candles[0].time);
     if (!older.length) { exhausted = true; return; }
@@ -374,7 +374,7 @@ async function prefetchNext() {
       if (syncBusy || syncT || loadingMore) { again = true; break; } // something more important started meanwhile
       pf.n++;
       try {
-        const { bars } = await api(`/api/bars?${q(tf)}&count=1000`, { signal: ac.signal });
+        const { bars } = await api(`/api/bars?${q(tf)}&count=1000&pri=low`, { signal: ac.signal });
         if (g !== gen) return;
         pf.done.add(k);
         if (bars.length > 1) { const now = Date.now(); Saved.put(k, { v: 1, at: now, born: now, buf: Candles.pack(bars.slice(-SAVE_MAX)) }); }

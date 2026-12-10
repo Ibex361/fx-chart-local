@@ -1,6 +1,7 @@
 import { createPrivateKey, createHash, sign as edSign } from 'node:crypto';
 import { WebSocket } from 'ws';
-import { norm, fail, backoff, tickMs } from './util.js';
+import { norm, fail, backoff, tickMs, priority } from './util.js';
+import { createLane } from './lane.js';
 
 /* Exness Trading API (read-only use): signed REST for instruments + candles, signed WebSocket for ticks.
    Signing: EXN-DATA = base64url(JSON{api_key, idempotency_key, timestamp, sign_version, method, path, body_hash}),
@@ -33,8 +34,8 @@ const qs = (o) => Object.entries(o).filter(([, v]) => v != null).map(([k, v]) =>
    "Exness + history"): the rate limit belongs to the account, not to the source, so two separate queues could
    together exceed it. */
 const lanes = new Map();
-const laneOf = (account) => {
-  if (!lanes.has(account)) lanes.set(account, { chain: Promise.resolve(), nextAt: 0, recent: new Map() });
+const laneOf = (account, gap) => {
+  if (!lanes.has(account)) lanes.set(account, { lane: createLane({ gap }), recent: new Map() });
   return lanes.get(account);
 };
 
@@ -58,26 +59,21 @@ export default function exness({ env, emit, status, log }) {
     };
   }
 
-  /* Exness rate-limits requests (HTTP 429), so candle calls go through one queue with a small gap,
-     retry politely when told to wait, and identical recent requests are shared. */
-  const GAP = +env.EXNESS_MIN_GAP_MS || 400, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const lane = laneOf(account);
-  const paced = (task) => {
-    const run = lane.chain.then(async () => { await sleep(Math.max(0, lane.nextAt - Date.now())); lane.nextAt = Date.now() + GAP; return task(); });
-    lane.chain = run.catch(() => {});
-    return run;
-  };
-  async function getPaced(base, path) {
+  /* Exness rate-limits requests (HTTP 429), so candle calls go through one queue per account with a small gap (see
+     lane.js: live syncs and first paints go before prefetch and older-bars pages), retry politely when told to
+     wait, and identical recent requests are shared. */
+  const GAP = +env.EXNESS_MIN_GAP_MS || 400;
+  const { lane, recent } = laneOf(account, GAP); // recent: key -> { t, p, ticket } : shares identical bars() calls made within a few seconds
+  async function getPaced(base, path, ticket) {
     for (let i = 0; ; i++) {
-      try { return await paced(() => get(base, path)); } catch (e) {
+      try { return await lane.run(() => get(base, path), ticket); } catch (e) {
         if (e.status !== 429 || i >= 4) throw e.status === 429 ? Object.assign(e, { status: 503 }) : e; // 503 makes the page retry on its own
         const wait = Math.max(e.retryAfter || 0, 1000 * 2 ** i);
         log(`rate limited, waiting ${wait} ms`);
-        lane.nextAt = Math.max(lane.nextAt, Date.now() + wait);
+        lane.hold(wait);
       }
     }
   }
-  const recent = lane.recent; // key -> { t, p } : shares identical bars() calls made within a few seconds
 
   async function get(base, path) {
     const r = await fetch(base + path, { headers: headers('GET', path), signal: AbortSignal.timeout(20000) });
@@ -140,6 +136,7 @@ export default function exness({ env, emit, status, log }) {
       if (c !== ws) return;
       status(false);
       wsTimer = setTimeout(connect, Math.max(2000, backoff(retry++)));
+      wsTimer.unref?.(); // like hb: never the reason a process (a test, a tool) cannot exit
     });
   }
   hb = setInterval(() => {
@@ -150,7 +147,7 @@ export default function exness({ env, emit, status, log }) {
   hb.unref?.();
 
   let rawShown = 0;
-  async function fetchBars(sym, tf, to, count, latest) {
+  async function fetchBars(sym, tf, to, count, latest, ticket) {
     const name = map.get(sym), sec = TF[tf];
     if (!name || !sec) throw fail('Unknown symbol or timeframe', 400);
     // "to" is exclusive; for the latest bars nudge it past now so the forming candle is included
@@ -164,7 +161,7 @@ export default function exness({ env, emit, status, log }) {
       const n = Math.max(50, Math.min(PAGE, count - out.size + 20)), lo = hi - n * sec * 1000;
       if (empty >= Math.ceil((4 * 86400) / (n * sec))) break;
       const q = qs({ instrument: name, timeframe: tf, price_type: 'bid', from: new Date(lo).toISOString(), to: new Date(hi).toISOString() });
-      const { candles = [] } = await getPaced(host, `/v1/market-data/accounts/${account}/candles?${q}`);
+      const { candles = [] } = await getPaced(host, `/v1/market-data/accounts/${account}/candles?${q}`, ticket);
       empty = candles.length ? 0 : empty + 1;
       if (env.EXNESS_RAW && candles.length && rawShown++ < 4) log(`raw ${tf} candle as sent: ${JSON.stringify(candles.at(-1))}`); // for tools/exness-raw.mjs
       for (const c of candles) {
@@ -186,9 +183,13 @@ export default function exness({ env, emit, status, log }) {
     bars(sym, tf, to, count) {
       need();
       const latest = to >= Date.now() - 5000, k = `${sym}|${tf}|${count}|${latest ? 'latest' : to}`, hit = recent.get(k);
-      if (hit && Date.now() - hit.t < (latest ? 3000 : 60000)) return hit.p;
-      const p = fetchBars(sym, tf, to, count, latest);
-      recent.set(k, { t: Date.now(), p });
+      const prio = priority(); // 'low' for prefetch and older-bars pages, see util.js
+      if (hit && Date.now() - hit.t < (latest ? 3000 : 60000)) {
+        if (prio === 'high') hit.ticket.prio = 'high'; // someone is now waiting on a job that was started as background work
+        return hit.p;
+      }
+      const ticket = { prio }, p = fetchBars(sym, tf, to, count, latest, ticket);
+      recent.set(k, { t: Date.now(), p, ticket });
       p.catch(() => recent.delete(k));
       for (const [kk, v] of recent) if (Date.now() - v.t > 60000) recent.delete(kk);
       return p;
