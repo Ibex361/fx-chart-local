@@ -12,6 +12,7 @@ import exness from './providers/exness.js';
 import { BORROW_FROM, exnessPlus, LEGACY_IDS } from './providers/exness-ext.js';
 import { r2FromEnv } from './r2.js';
 import { createBarCache } from './barcache.js';
+import { createGate, createLast } from './startup.js';
 
 const env = process.env;
 const PORT = +env.PORT || 3000;
@@ -25,6 +26,8 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const providers = new Map();
 const started = new Set();
 const up = new Map(); // id -> boolean
+const gate = createGate(); // holds a request for a source that is still connecting (see startup.js)
+const last = createLast(here('./warm.json')); // source, symbol and timeframe last shown: connected again at the next start
 
 /* Closed bars of every plain source are cached in Cloudflare R2 (optional: R2_* in .env), see barcache.js.
    The scope names the account the bars come from; the composite "Exness + <source>" providers are not wrapped,
@@ -53,7 +56,7 @@ for (const make of [ctrader, deriv, oanda, capital, exness, ...BORROW_FROM.map((
     emitBar: (sym, tf, bar) => onBar(id, sym, tf, bar),
     base: (other) => use(other), // lets a composite source borrow another source (started on demand)
     peek: (other) => providers.get(other), // reads another source without starting it
-    status: (v) => { if (up.get(id) === v) return; up.set(id, v); broadcast({ status: v ? 'up' : 'down', src: id }); },
+    status: (v) => { if (up.get(id) === v) return; up.set(id, v); if (v) gate.poke(id); broadcast({ status: v ? 'up' : 'down', src: id }); },
   });
   id = p.id;
   p = cacheOf(id, p);
@@ -61,10 +64,18 @@ for (const make of [ctrader, deriv, oanda, capital, exness, ...BORROW_FROM.map((
 }
 
 function use(id) {
-  const p = providers.get(canon(id));
+  id = canon(id);
+  const p = providers.get(id);
   if (!p) throw fail('Unknown data source', 400);
   if (!p.configured) throw fail(`${p.label} is not set up. Add its keys to .env and restart.`, 400);
   if (!started.has(id)) { started.add(id); p.start(); }
+  return p;
+}
+/* Same, but waits (up to the gate's hold) until the source is connected, so the first requests after a start are
+   answered the moment the source is up instead of failing and being retried by the page. */
+async function useReady(id) {
+  const p = use(id);
+  await gate.wait(p.id, () => p.ready(), p.label);
   return p;
 }
 
@@ -154,7 +165,7 @@ const server = http.createServer(async (req, res) => {
       case '/compare':
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(comparePage);
       case '/api/compare': {
-        const p = use(q.get('src') || 'exness_ctrader'), sym = norm(q.get('symbol')), tf = q.get('tf');
+        const p = await useReady(q.get('src') || 'exness_ctrader'), sym = norm(q.get('symbol')), tf = q.get('tf');
         if (!p.compare) throw fail('That source has no borrowed history to compare', 400);
         const count = Math.min(+q.get('count') || 500, 1000), to = +q.get('to') || Date.now();
         return json(res, 200, await p.compare(sym, tf, to, count));
@@ -170,16 +181,16 @@ const server = http.createServer(async (req, res) => {
       case '/api/cache':
         return json(res, 200, barCache ? { on: true, ...barCache.stats() } : { on: false });
       case '/api/symbols':
-        return json(res, 200, await use(q.get('src')).symbols());
+        return json(res, 200, await (await useReady(q.get('src'))).symbols());
       case '/api/bars': {
-        const p = use(q.get('src')), sym = norm(q.get('symbol')), tf = q.get('tf');
+        const p = await useReady(q.get('src')), sym = norm(q.get('symbol')), tf = q.get('tf');
         if (!p.tfs.includes(tf)) throw fail(`${p.label} has no ${tf} timeframe`, 400);
         const count = Math.min(+q.get('count') || 1000, 5000), to = +q.get('to') || Date.now();
         return json(res, 200, { bars: await p.bars(sym, tf, to, count) });
       }
       case '/api/alerts': {
         if (req.method === 'POST') {
-          const { src, symbol, price } = await readBody(req), p = use(src), n = norm(symbol), bid = quotes.get(`${src}:${n}`)?.b;
+          const { src, symbol, price } = await readBody(req), p = await useReady(src), n = norm(symbol), bid = quotes.get(`${src}:${n}`)?.b;
           if (!(price > 0) || !(await p.symbols()).includes(n)) throw fail('Bad alert', 400);
           if (!bid) throw fail('No live price yet for ' + n, 409);
           alerts.push({ id: Date.now().toString(36), src, symbol: n, price: +price, dir: price > bid ? 1 : -1 });
@@ -199,21 +210,31 @@ const server = http.createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ server, path: '/ws', verifyClient: ({ req }) => allowed(req) });
 const broadcast = (o) => { const s = JSON.stringify(o); for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(s); };
+/* One subscribe message from the page: { sub: symbol, src, tf }. Only the newest message of a client counts (c.seq):
+   one that had to wait for its source is dropped if another arrived meanwhile. */
+async function onSub(c, d) {
+  let m;
+  try { m = JSON.parse(d); } catch { return; }
+  if (!m || typeof m !== 'object') return;
+  const n = norm(m.sub), src = canon(m.src), seq = ++c.seq;
+  if (!n || !providers.get(src)?.configured) return;
+  const tf = providers.get(src).tfs.includes(m.tf) ? m.tf : null;
+  if (n === c.sym && src === c.src) { c.tf = tf; last.set(src, n, tf); return; } // only the timeframe changed
+  try {
+    const p = use(src); // the page subscribes as soon as its socket opens, so this may be what first connects the source
+    await gate.wait(p.id, () => p.ready(), p.label);
+    if (seq !== c.seq || c.readyState !== WebSocket.OPEN) return;
+    if (!(await p.symbols()).includes(n)) return; // not a symbol of this source: nothing to watch
+  } catch { return; }
+  if (seq !== c.seq || c.readyState !== WebSocket.OPEN) return;
+  if (c.sym) release(c.src, c.sym);
+  c.src = src; c.sym = n; c.tf = tf; retain(src, n); last.set(src, n, tf);
+}
 wss.on('connection', (c) => {
-  c.src = c.sym = c.tf = null;
+  c.src = c.sym = c.tf = null; c.seq = 0;
   for (const [src, v] of up) c.send(JSON.stringify({ status: v ? 'up' : 'down', src }));
-  c.on('message', (d) => {
-    let m;
-    try { m = JSON.parse(d); } catch { return; }
-    const n = norm(m.sub), src = canon(m.src);
-    if (!n || !providers.get(src)?.configured) return;
-    const tf = providers.get(src).tfs.includes(m.tf) ? m.tf : null;
-    if (n === c.sym && src === c.src) { c.tf = tf; return; } // only the timeframe changed
-    try { use(src); } catch { return; }
-    if (c.sym) release(c.src, c.sym);
-    c.src = src; c.sym = n; c.tf = tf; retain(src, n);
-  });
-  c.on('close', () => c.sym && release(c.src, c.sym));
+  c.on('message', (d) => onSub(c, d).catch((e) => log('subscribe failed:', e.message)));
+  c.on('close', () => { c.seq++; if (c.sym) release(c.src, c.sym); c.sym = null; });
 });
 
 /* Resume watching the symbols that still have alerts */
@@ -221,10 +242,31 @@ alerts = alerts.filter((a) => {
   try { use(a.src); retain(a.src, a.symbol); return true; } catch (e) { log(`dropping alert: ${e.message}`); return false; }
 });
 
+/* Warm start: connect the source shown last time right away, and once it is up watch that symbol, so the first page
+   load finds the connection made and the price stream already running. The symbol is held only for a short while
+   (until the page has taken its own hold); a different source or symbol is simply started on demand as before.
+   WARM_START=off in .env turns it off. */
+const WARM_HOLD_MS = 60000;
+async function warmStart() {
+  if (env.WARM_START === 'off') return;
+  const w = last.read();
+  if (!w) return;
+  try {
+    const p = use(w.src);
+    log(`warm start: connecting ${p.label}`);
+    await gate.wait(p.id, () => p.ready(), p.label);
+    if (!(await p.symbols()).includes(w.sym)) return;
+    retain(p.id, w.sym);
+    setTimeout(() => release(p.id, w.sym), WARM_HOLD_MS).unref();
+    log(`warm start: ${p.label} ready, watching ${w.sym}`);
+  } catch (e) { log(`warm start skipped: ${e.message}`); }
+}
+
 server.listen(PORT, '127.0.0.1', () => {
   const on = [...providers.values()].filter((p) => p.configured && !p.hidden).map((p) => p.label);
   log(`Chart: http://localhost:${PORT}  (sources: ${on.join(', ')}; R2 bar cache ${barCache ? 'on' : 'off'})`);
+  warmStart();
 });
-const bye = () => Promise.race([barCache ? barCache.flush() : null, new Promise((r) => setTimeout(r, 1500))]).then(() => process.exit(0));
+const bye = () => { last.flushSync(); return Promise.race([barCache ? barCache.flush() : null, new Promise((r) => setTimeout(r, 1500))]).then(() => process.exit(0)); };
 process.on('SIGINT', bye);
 process.on('SIGTERM', bye);

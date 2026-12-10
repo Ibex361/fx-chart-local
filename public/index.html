@@ -290,6 +290,7 @@ function show(bars) { // a full set of bars replaces the chart
 async function load() {
   const g = ++gen;
   synced = false;
+  loadAlerts(); // does not depend on the bars: runs alongside them
   try {
     const saved = await Saved.get(ckey());
     if (g !== gen) return;
@@ -309,9 +310,10 @@ async function load() {
       show(bars); synced = true;
     }
     saveDirty = true; persist();
-    subscribe(); loadAlerts();
+    subscribe(); // already sent at the start; sent again so a source that was still connecting then is sure to get it
   } catch (e) {
     if (g !== gen) return;
+    if (e.status < 500) { await symsDone; if (g !== gen) return; } // a symbol the source lacks is replaced (and reloaded) by the symbol check
     toast(e.message);
     if (!e.status || e.status >= 500) setTimeout(() => g === gen && load(), 3000); // retry only transient errors
   }
@@ -334,7 +336,7 @@ chart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (r && r.from < 
 
 let sock;
 const dot = () => ($('dot').className = ups[st.src] ? 'up' : '');
-const subscribe = () => sock && sock.readyState === 1 && sock.send(JSON.stringify({ sub: st.sym, src: st.src, tf: st.tf }));
+const subscribe = () => st.src && sock && sock.readyState === 1 && sock.send(JSON.stringify({ sub: st.sym, src: st.src, tf: st.tf }));
 function connect() {
   sock = new WebSocket(`ws://${location.host}/ws`);
   sock.onopen = () => { subscribe(); catchUp(); };
@@ -434,29 +436,37 @@ function volume() {
   $('l-vw').style.display = hasVol ? '' : 'none';
 }
 
-/* Switch data source: rebuild timeframes, load that source's symbols, then the chart */
-async function setSource(id) {
-  st.src = id; srcBox.value = id; candles = []; const g = ++gen;
+/* Switch data source: rebuild timeframes, then load the chart and the symbol list at the same time (the bars do not
+   need the list) and subscribe to live prices at once. The server holds a request for a source that is still
+   connecting until it is ready, so there is no polling here; a symbol the source does not have is replaced when
+   the list arrives. */
+let sg = 0, symsDone = Promise.resolve(); // symsDone: settles when the symbol list for the current source has been checked
+function setSource(id) {
+  st.src = id; srcBox.value = id; candles = []; const s = ++sg;
   buildTfs(); volume(); dot(); save();
+  symsDone = loadSymbols(id, s);
+  load(); subscribe();
+}
+async function loadSymbols(id, s) {
   let list;
-  for (let first = true; ; first = false) { // the provider connects lazily, so wait for it
+  for (let first = true; ; first = false) {
     try { list = await api(`/api/symbols?src=${id}`); break; }
     catch (e) {
-      if (g !== gen) return;
+      if (s !== sg) return;
       if (first || e.status < 500) toast(e.message);
       if (e.status < 500) return;
-      await new Promise((r) => setTimeout(r, 2000));
-      if (g !== gen) return;
+      await new Promise((r) => setTimeout(r, 1000)); // the server already waited for the source: only a failed connection gets here
+      if (s !== sg) return;
     }
   }
-  if (g !== gen) return;
+  if (s !== sg) return;
   const have = new Set(list);
   $('syms').replaceChildren(...list.map((v) => Object.assign(document.createElement('option'), { value: v })));
   if (!have.has(key(st.sym))) {
     st.sym = have.has('EURUSD') ? 'EURUSD' : list[0]; $('sym').value = st.sym; save();
     toast(`Symbol not on ${cur().label}; showing ${st.sym}`);
+    candles = []; load(); subscribe();
   }
-  load();
 }
 srcBox.onchange = () => setSource(srcBox.value);
 
@@ -464,7 +474,7 @@ $('sym').value = st.sym;
 $('sym').onchange = (e) => {
   const v = key(e.target.value);
   if (!v) return;
-  st.sym = v; e.target.value = v; save(); candles = []; load();
+  st.sym = v; e.target.value = v; save(); candles = []; load(); subscribe();
 };
 
 for (const k of ['fast', 'slow', 'fc', 'sc', 'up', 'dn', 'op', 'w']) {

@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 11,
+    "revision": 12,
     "updated": "2026-12-10",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -132,6 +132,13 @@
       "title": "Closed bars are cached; the forming bar never is",
       "decision": "Page: last 3000 bars per source, symbol, timeframe and offsets revision in IndexedDB, painted first; then only the bars since the newest are fetched and merged with Candles.merge. A copy that does not overlap the broker's window, or is over 7 days old, is dropped. Server: closed bars of every plain source (the Exness + <source> composites use their parts' entries) only in Cloudflare R2 (r2.js, barcache.js, optional R2_* in .env): 500-bar chunks keyed by account scope, symbol and timeframe, stored only when the broker's own answer proves the chunk complete and final. Requests under 50 bars and the newest bars always go to the broker. No bars are kept in Termux memory or on disk. Broker bars still overwrite cached ones inside their window.",
       "rationale": "Opening a chart or scrolling back should not repeat broker calls already paid for, on this or another device. R2 is shared and survives a Termux reinstall. Proving each chunk complete keeps a cached answer identical to the broker's (test/barcache.test.mjs)."
+    },
+    "fast_start": {
+      "since_revision": 12,
+      "status": "active",
+      "title": "A start never waits on polling; the last source connects at boot",
+      "decision": "A request for a source that is still connecting is held on the server (up to 10 s, then the usual 503) and answered when the source is ready; the page does not poll. The page loads the symbol list and the bars at the same time and subscribes to live prices as soon as its socket opens or the source is chosen; a symbol the source lacks is replaced when the list arrives. The server subscribes only to symbols the source lists, and the newest subscribe wins. The source, symbol and timeframe last shown are kept in git-ignored warm.json; at the next start that source connects at once and the symbol is watched for 60 s until the page takes over. WARM_START=off in .env disables it.",
+      "rationale": "The first open should cost the broker's handshake and nothing more. A held request replaces 2 s polling, and parallel requests replace a chain of waits. Tests: test/startup.test.mjs."
     }
   }
 }

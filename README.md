@@ -15,7 +15,7 @@ Pick the source from the dropdown at the top-left of the chart. Your choice is r
 | **Exness + cTrader / OANDA / Capital.com / Deriv** | Exness and that source both set up, and a symbol listed for it in `feed-offsets.json` | M1 to W1 (Deriv: no W1) | Yes (borrowed bars: that source's own, none for Deriv) |
 
 Sources you haven't configured show as "(not set up)". A source connects only when you first select
-it, so unused ones cost nothing. Prices differ slightly between brokers because each feeds its own quotes.
+it (the one you used last also connects when the server starts, see Fast start), so unused ones cost nothing. Prices differ slightly between brokers because each feeds its own quotes.
 
 ## Setup (Termux from F-Droid or GitHub, not the Play Store)
 ```
@@ -67,6 +67,17 @@ Two layers, both optional in the sense that the chart works without them:
   stored per account (demo and live, or two Exness accounts, never share entries). Check Cloudflare's current
   R2 limits and pricing before relying on it.
 
+## Fast start
+The first open after starting the server waits only for the broker's own connection, nothing else:
+- **No polling:** a request for a source that is still connecting is held on the server and answered the moment the
+  source is ready (up to 10 s, then the usual "still connecting" error and the page tries again).
+- **In parallel:** the page loads the bars and the symbol list at the same time and subscribes to live prices as soon
+  as it connects, instead of one step after another. A symbol the source does not have is replaced by EURUSD when the
+  list arrives, as before.
+- **Warm start:** the source, symbol and timeframe you last looked at are remembered in `warm.json` (git-ignored). At
+  the next start that source connects at once and its symbol is watched for a minute, so by the time the page opens
+  the connection and the price stream are already up. Add `WARM_START=off` to `.env` to turn this off.
+
 ## Exness + <source> (borrowed history)
 Exness's own history is short (about 2019 for Gold). Each of these sources shows Exness bars as they are and,
 when you scroll back past where they start, fills in older bars from the other source: **Exness + cTrader**,
@@ -109,6 +120,7 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
 ## Layout
 ```
 server.js              HTTP + browser WebSocket, alerts, subscriptions
+startup.js             fast start: holds requests until a source is ready; remembers the last source and symbol
 r2.js                  minimal Cloudflare R2 client (S3 API, Signature V4, no SDK)
 barcache.js            closed-bar cache on top of r2.js, wraps each source's bars()
 providers/*.js         one file per source: ctrader, deriv, oanda, capital, exness, exness-ext (+ util.js)
