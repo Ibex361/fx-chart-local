@@ -98,6 +98,11 @@ The first open after starting the server waits only for the broker's own connect
   The first paint of a chart and the live sync now go first; prefetch and older-bars pages go behind them. They are
   never starved: one that has waited 5 s, or been passed by three others in a row, goes next. A request that is
   already running is never interrupted, and the 429 back-off is unchanged.
+- **OANDA symbol switches:** OANDA's price stream takes a fixed list of symbols, so a switch needs a new stream. The
+  new one is opened first and the old one is closed only when the new one's first price arrives, so a symbol that stays
+  watched (one with an alert) has no gap, and a failed attempt leaves the working stream alone. A switch is one new
+  stream, started at once, carrying exactly the watched symbols. OANDA allows about 2 new streams a second, so they
+  start at least `OANDA_MIN_GAP_MS` apart (500 ms by default).
 
 ## Exness + <source> (borrowed history)
 Exness's own history is short (about 2019 for Gold). Each of these sources shows Exness bars as they are and,
@@ -133,7 +138,8 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
   On cTrader the chart also subscribes to the broker's live bars and takes the forming candle's open, high and low
   from them (close and volume stay on the ticks); the tool shows the result with and without them.
 - Alerts: tap the bell, then tap the chart. They belong to the source they were set on and fire only
-  while Termux is running. Alerts notify through Termux:API.
+  while Termux is running. Alerts notify through Termux:API. The server keeps them indexed by source and symbol, so
+  a price update only looks at the alerts of its own symbol.
 - The server listens on localhost only and rejects requests with a foreign Host or Origin header.
   Keep `.env` private.
 - If something fails, the error shows on screen and in the terminal log (`[oanda] ...`).
@@ -141,6 +147,7 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
 ## Layout
 ```
 server.js              HTTP + browser WebSocket, alerts, subscriptions
+alerts.js              the price alerts, indexed by source and symbol
 startup.js             fast start: holds requests until a source is ready; remembers the last source and symbol
 backpressure.js        keeps a slow browser connection from queueing prices in memory (latest price, counts added up)
 providers/lane.js      paced request lane with two priorities (used by Exness)

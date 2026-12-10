@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 14,
+    "revision": 15,
     "updated": "2026-12-10",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -160,6 +160,13 @@
       "title": "Exness candle calls share one prioritised lane per account",
       "decision": "providers/lane.js orders the account's candle calls: high (first paint, live sync) before low (pri=low: prefetch, older bars). A running call is never interrupted. A low call that waited 5 s, or was passed by 3 high ones, goes next. A low job is promoted when a high request asks for the same bars. Gap and 429 back-off stay shared by every Exness-based source. Priority travels with the request (AsyncLocalStorage, util.js), not through bars() arguments.",
       "rationale": "One rate limit per account: live data must not queue behind background reads, which still finish. Tests: test/lane.test.mjs, test/exness-lane.test.mjs."
+    },
+    "oanda_stream": {
+      "since_revision": 15,
+      "status": "active",
+      "title": "OANDA's stream is replaced make-before-break, at most 2 a second",
+      "decision": "The pricing stream lists the watched symbols and only those. A change opens a new stream in the next event-loop turn; the old one stays active until the new one's first line arrives, then closes. Only the active stream's prices are used, and only for watched symbols. A failed new stream leaves the old one alone and is retried. New streams start at least OANDA_MIN_GAP_MS (500) apart.",
+      "rationale": "OANDA allows about 2 new streams a second. Alert symbols must not lose prices while the chart switches. Tests: test/oanda-stream.test.mjs."
     }
   }
 }

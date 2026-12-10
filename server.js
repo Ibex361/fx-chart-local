@@ -14,6 +14,7 @@ import { r2FromEnv } from './r2.js';
 import { createBarCache } from './barcache.js';
 import { createGate, createLast } from './startup.js';
 import { createThrottle } from './backpressure.js';
+import { createAlertBook } from './alerts.js';
 
 const env = process.env;
 const PORT = +env.PORT || 3000;
@@ -118,16 +119,16 @@ function onBar(src, sym, tf, bar) {
 
 /* ---------- Price alerts (persisted, notify through Termux:API) ---------- */
 const AFILE = here('./alerts.json');
-let alerts = [];
+let saved = [];
 try {
-  if (existsSync(AFILE)) alerts = JSON.parse(readFileSync(AFILE, 'utf8')).map((a) => ({ ...a, src: canon(a.src || 'ctrader') }));
+  if (existsSync(AFILE)) saved = JSON.parse(readFileSync(AFILE, 'utf8')).map((a) => ({ ...a, src: canon(a.src || 'ctrader') }));
 } catch { log('alerts.json unreadable, starting empty'); }
-const saveAlerts = () => writeFileSync(AFILE, JSON.stringify(alerts));
+const book = createAlertBook(saved); // indexed by src:symbol, see alerts.js
+const saveAlerts = () => writeFileSync(AFILE, JSON.stringify(book.list()));
 
 function checkAlerts(src, sym, bid) {
-  const hit = alerts.filter((a) => a.src === src && a.symbol === sym && (a.dir > 0 ? bid >= a.price : bid <= a.price));
+  const hit = book.take(src, sym, bid);
   if (!hit.length) return;
-  alerts = alerts.filter((a) => !hit.includes(a));
   saveAlerts();
   for (const a of hit) {
     release(src, sym);
@@ -196,14 +197,14 @@ const server = http.createServer(async (req, res) => {
           const { src, symbol, price } = await readBody(req), p = await useReady(src), n = norm(symbol), bid = quotes.get(`${src}:${n}`)?.b;
           if (!(price > 0) || !(await p.symbols()).includes(n)) throw fail('Bad alert', 400);
           if (!bid) throw fail('No live price yet for ' + n, 409);
-          alerts.push({ id: Date.now().toString(36), src, symbol: n, price: +price, dir: price > bid ? 1 : -1 });
+          book.add({ id: Date.now().toString(36), src, symbol: n, price: +price, dir: price > bid ? 1 : -1 });
           retain(src, n); saveAlerts();
         } else if (req.method === 'DELETE') {
           const src = q.get('src'), n = norm(q.get('symbol'));
-          for (const a of alerts) if (a.src === src && a.symbol === n) release(src, n);
-          alerts = alerts.filter((a) => !(a.src === src && a.symbol === n)); saveAlerts();
+          for (const _ of book.removeAll(src, n)) release(src, n);
+          saveAlerts();
         }
-        return json(res, 200, alerts);
+        return json(res, 200, book.list());
       }
       default:
         return json(res, 404, { error: 'Not found' });
@@ -242,9 +243,9 @@ wss.on('connection', (c) => {
 });
 
 /* Resume watching the symbols that still have alerts */
-alerts = alerts.filter((a) => {
-  try { use(a.src); retain(a.src, a.symbol); return true; } catch (e) { log(`dropping alert: ${e.message}`); return false; }
-});
+for (const a of book.list()) {
+  try { use(a.src); retain(a.src, a.symbol); } catch (e) { log(`dropping alert: ${e.message}`); book.remove(a); }
+}
 
 /* Warm start: connect the source shown last time right away, and once it is up watch that symbol, so the first page
    load finds the connection made and the price stream already running. The symbol is held only for a short while
