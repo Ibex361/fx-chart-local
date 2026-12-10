@@ -2,8 +2,8 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 10,
-    "updated": "2026-12-08",
+    "revision": 11,
+    "updated": "2026-12-10",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
   "environment": {
@@ -125,6 +125,13 @@
           "title": "cTrader live bars set the forming bar's open, high and low",
           "decision": "cTrader subscribes to live trendbars for every timeframe (after the spot subscription) and the provider passes them on with emitBar(sym, tf, bar). The server sends a client only the timeframe it shows (the page sends tf with its sub). Candles.liveBar applies a bar to the forming or just-closed bar with the same start time: open = the broker's; high and low only widen. Close and volume are never touched. Other bars are ignored; if the subscription fails, ticks work alone.",
           "rationale": "A tick-built bar opens on the first tick the page sees, which after a fast move can be later than the broker's open. Check with `npm run edge-check -- SYMBOL`."
+    },
+    "bar_cache": {
+      "since_revision": 11,
+      "status": "active",
+      "title": "Closed bars are cached; the forming bar never is",
+      "decision": "Page: last 3000 bars per source, symbol, timeframe and offsets revision in IndexedDB, painted first; then only the bars since the newest are fetched and merged with Candles.merge. A copy that does not overlap the broker's window, or is over 7 days old, is dropped. Server: closed bars of every plain source (the Exness + <source> composites use their parts' entries) only in Cloudflare R2 (r2.js, barcache.js, optional R2_* in .env): 500-bar chunks keyed by account scope, symbol and timeframe, stored only when the broker's own answer proves the chunk complete and final. Requests under 50 bars and the newest bars always go to the broker. No bars are kept in Termux memory or on disk. Broker bars still overwrite cached ones inside their window.",
+      "rationale": "Opening a chart or scrolling back should not repeat broker calls already paid for, on this or another device. R2 is shared and survives a Termux reinstall. Proving each chunk complete keeps a cached answer identical to the broker's (test/barcache.test.mjs)."
     }
   }
 }

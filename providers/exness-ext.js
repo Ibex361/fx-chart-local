@@ -151,8 +151,8 @@ export function makeExtended({ ex, getSrc, offsets, log = () => {}, now = Date.n
 /* Factory for one "Exness + <source>" provider. ctx.peek(id) reads another provider without starting it (label,
    configured); ctx.base(id) starts it on first use. */
 export function exnessPlus(srcId, offsetsUrl = new URL('../feed-offsets.json', import.meta.url)) {
-  return function extended({ env, emit, status, log, base, peek }) {
-    const inner = exness({ env, emit, status, log });
+  return function extended({ env, emit, status, log, base, peek, cacheOf = (_, p) => p }) {
+    const inner = cacheOf('exness', exness({ env, emit, status, log })); // same bar-cache entries as plain Exness
     const offsets = loadOffsets(offsetsUrl, log)[srcId] || {};
     const other = peek(srcId);
     let src = null;

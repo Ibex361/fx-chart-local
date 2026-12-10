@@ -48,6 +48,7 @@ dialog input[type=color]{padding:0;height:30px}
   <label>Cloud down<input id="c-dn" type="color"></label>
   <label>Cloud opacity<input id="c-op" type="range" min="0" max="0.6" step="0.01"></label>
   <label>Line width<input id="c-w" type="number" min="1" max="4"></label>
+  <label>Saved bars<button id="c-clear" type="button">Clear</button></label>
   <form method="dialog"><button>Close</button></form>
 </dialog>
 <div id="toast"></div>
@@ -66,6 +67,7 @@ const cfg = { on: true, fast: 9, slow: 21, fc: '#2962ff', sc: '#ff6d00', up: '#2
 const UP = '#26a69a', DN = '#ef5350';
 
 let candles = [], F = [], S = [], kF = 0, kS = 0, prec = 5;
+let synced = false; // false while saved bars are on screen and the broker's newest bars have not been merged yet
 let gen = 0, loadingMore = false, exhausted = false, dirty = false, raf = 0, armed = false, alertLines = [];
 
 /* ---------- chart ---------- */
@@ -179,10 +181,10 @@ function digits(bars) {
 const FIXED = 14400, SYNC_MS = 30000, FAST_MS = 5000, SETTLE_S = 20; // SETTLE_S: how long after a close the broker's volume may still lag
 let lastTickAt = 0;
 function apply(m) { // live tick -> forming bar (cheap); drawing is batched per frame
-  if (!candles.length) return;
+  if (!candles.length || !synced) return;
   const span = TFS[st.tf], r = Candles.tick(candles, span, span <= FIXED, m.t / 1000, m.b, countTicks ? m.n ?? 1 : 0);
   if (r === Candles.NONE) return;
-  lastTickAt = Date.now();
+  lastTickAt = Date.now(); saveDirty = true;
   if (r === Candles.NEXT) return sync(800);
   const L = candles.length - 1;
   if (r === Candles.NEW) { F.push(0); S.push(0); sync(2000); } // the bar that just closed gets its exact broker OHLC
@@ -192,7 +194,7 @@ function apply(m) { // live tick -> forming bar (cheap); drawing is batched per 
 /* The broker's own live bar (cTrader): fixes the open / high / low of the forming bar, or of the one just closed
    (rules in Candles.liveBar). Volume and close are left to the ticks and the sync. */
 function applyBar(b) {
-  if (!candles.length || Candles.liveBar(candles, b) === Candles.NONE) return;
+  if (!candles.length || !synced || Candles.liveBar(candles, b) === Candles.NONE) return; // saved bars stay untouched until the broker's newest are merged
   const L = candles.length - 1;
   if (candles[L].time !== b.time) cs.update(candles[L - 1]); // the closed bar before the forming one changed
   dirty = true; raf ||= requestAnimationFrame(flush);
@@ -223,6 +225,52 @@ function legend(i = candles.length - 1) {
 }
 chart.subscribeCrosshairMove((p) => legend(p.time !== undefined && p.logical !== undefined ? Math.min(candles.length - 1, Math.max(0, Math.round(p.logical))) : undefined));
 
+/* ---------- saved bars ----------
+   The last SAVE_MAX bars of every source/symbol/timeframe (KEEP of them, newest used first) live in IndexedDB. Opening a
+   chart paints them at once, then asks the broker only for the bars since the newest one and merges them (candles.js),
+   so the broker's bars still win. Saved bars that do not overlap the broker's answer are dropped. The key carries the
+   offsets revision for borrowed history, so changing feed-offsets.json never shows bars shifted by an old offset. */
+const SAVE_MAX = 3000, KEEP = 40, TTL = 7 * 864e5, SAVE_MS = 15000;
+const Saved = (() => {
+  let db;
+  const open = () => (db ||= new Promise((ok, no) => {
+    const r = indexedDB.open('fxbars', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('b');
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  }));
+  const run = async (mode, fn) => {
+    const d = await open();
+    return new Promise((ok, no) => {
+      const t = d.transaction('b', mode), q = fn(t.objectStore('b'));
+      t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error);
+    });
+  };
+  return {
+    get: (k) => run('readonly', (s) => s.get(k)).catch(() => null),
+    clear: () => run('readwrite', (s) => s.clear()).catch(() => {}),
+    put: (k, v) => run('readwrite', (s) => { // an index record keeps the use times, so trimming never reads the bars
+      const g = s.get('~idx');
+      g.onsuccess = () => {
+        const idx = g.result || {};
+        idx[k] = v.at;
+        const keys = Object.keys(idx);
+        if (keys.length > KEEP) keys.sort((a, b) => idx[a] - idx[b]).slice(0, keys.length - KEEP).forEach((o) => { delete idx[o]; s.delete(o); });
+        s.put(idx, '~idx'); s.put(v, k);
+      };
+    }).catch(() => {}),
+  };
+})();
+let saveDirty = false, born = 0; // born: when the saved bars were first fetched; a copy is dropped TTL after that, so every bar is re-read from the broker at least weekly
+const ckey = () => `${st.src}|${key(st.sym)}|${st.tf}|${cur()?.rev || ''}`;
+function persist() {
+  saveDirty = false;
+  if (!candles.length || !synced) return;
+  Saved.put(ckey(), { v: 1, at: Date.now(), born, buf: Candles.pack(candles.slice(-SAVE_MAX)) });
+}
+setInterval(() => saveDirty && persist(), SAVE_MS);
+document.addEventListener('visibilitychange', () => document.hidden && persist());
+addEventListener('pagehide', persist);
+
 /* ---------- network ---------- */
 const api = async (u, o) => {
   const r = await fetch(u, o), j = await r.json();
@@ -233,15 +281,34 @@ let tt;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(tt); tt = setTimeout(() => (t.style.display = 'none'), 3500); }
 const q = () => `src=${st.src}&symbol=${encodeURIComponent(st.sym)}&tf=${st.tf}`;
 
+function show(bars) { // a full set of bars replaces the chart
+  candles = bars; exhausted = false; prec = digits(bars);
+  cs.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 1 / 10 ** prec } });
+  emaAll(); paint();
+  chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 150), to: candles.length + 8 });
+}
 async function load() {
   const g = ++gen;
+  synced = false;
   try {
-    const { bars } = await api(`/api/bars?${q()}&count=1000`);
+    const saved = await Saved.get(ckey());
     if (g !== gen) return;
-    candles = bars; exhausted = false; prec = digits(bars);
-    cs.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 1 / 10 ** prec } });
-    emaAll(); paint();
-    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 150), to: candles.length + 8 });
+    const t0 = saved && saved.v === 1 ? saved.born || saved.at : 0;
+    const old = t0 && Date.now() - t0 < TTL ? Candles.unpack(saved.buf) : null;
+    born = old ? t0 : Date.now();
+    if (old) show(old); // instant: the broker's newest bars follow below
+    const count = old ? Candles.deltaCount(old[old.length - 1].time, Date.now() / 1000, TFS[st.tf]) : 1000;
+    let { bars } = await api(`/api/bars?${q()}&count=${count}`);
+    if (g !== gen) return;
+    if (old && Candles.joins(old, bars)) {
+      synced = true; // before adopt(), which may flush a tick-free repaint
+      adopt(Candles.merge(candles, bars, false));
+    } else {
+      if (old && count < 1000) ({ bars } = await api(`/api/bars?${q()}&count=1000`)); // saved bars do not reach the broker's window
+      if (g !== gen) return;
+      show(bars); synced = true;
+    }
+    saveDirty = true; persist();
     subscribe(); loadAlerts();
   } catch (e) {
     if (g !== gen) return;
@@ -259,7 +326,7 @@ async function more() {
     const older = bars.filter((b) => b.time < candles[0].time);
     if (!older.length) { exhausted = true; return; }
     const r = chart.timeScale().getVisibleLogicalRange();
-    candles = older.concat(candles); emaAll(); paint();
+    candles = older.concat(candles); emaAll(); paint(); saveDirty = true;
     if (r) chart.timeScale().setVisibleLogicalRange({ from: r.from + older.length, to: r.to + older.length });
   } catch (e) { toast(e.message); } finally { loadingMore = false; }
 }
@@ -295,7 +362,7 @@ function sync(delay = 0, count = 3) {
 }
 async function runSync() {
   syncT = 0;
-  if (!candles.length || document.hidden) return;
+  if (!candles.length || !synced || document.hidden) return;
   if (syncBusy) { syncAgain = true; return; }
   syncBusy = true; syncAt = Date.now();
   const g = gen, count = syncCount, url = `/api/bars?${q()}&count=${count}`;
@@ -308,6 +375,7 @@ async function runSync() {
 }
 function adopt(res) {
   if (!res.changed) return;
+  saveDirty = true;
   const n0 = candles.length, ts = chart.timeScale(), r = ts.getVisibleLogicalRange();
   candles = res.candles;
   if (res.tailOnly && candles.length === n0) { liveEma(n0 - 1); dirty = true; return flush(); }
@@ -315,7 +383,7 @@ function adopt(res) {
   if (r) { const k = r.to >= n0 - 1 ? candles.length - n0 : 0; ts.setVisibleLogicalRange({ from: r.from + k, to: r.to + k }); } // stay put, or follow the newest bar
 }
 function catchUp() { // after a reconnect or a stay in the background: also fetch the bars that were missed
-  if (!candles.length) return;
+  if (!candles.length || !synced) return;
   const gap = Math.ceil((Date.now() / 1000 - candles[candles.length - 1].time) / TFS[st.tf]);
   sync(0, Math.min(500, Math.max(3, gap + 2)));
 }
@@ -409,6 +477,7 @@ for (const k of ['fast', 'slow', 'fc', 'sc', 'up', 'dn', 'op', 'w']) {
     localStorage.setItem('ema', JSON.stringify(cfg));
   };
 }
+$('c-clear').onclick = () => Saved.clear().then(() => toast('Saved bars cleared'));
 $('gear').onclick = () => $('dlg').showModal();
 $('eye').onclick = () => { cfg.on = !cfg.on; styleLines(); cloud.update(); localStorage.setItem('ema', JSON.stringify(cfg)); };
 

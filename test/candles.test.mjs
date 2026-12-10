@@ -230,3 +230,42 @@ test('liveBar keeps the open inside the high-low range', () => {
   assert.equal(cs[0].high, 5);
   assert.equal(cs[0].low, 2);
 });
+
+test('saved bars: pack/unpack round-trips, keeps the borrowed-history flag, and rejects anything doubtful', () => {
+  const bars = [bar(60, 1, 2, 0.5, 1.5, 7), { ...bar(120, 1.5, 2, 1, 1.2, 0), x: 2 }, bar(180, 1.2, 1.3, 1.1, 1.25, 3)];
+  const back = Candles.unpack(Candles.pack(bars));
+  assert.deepEqual(back, bars);
+  assert.equal(back[0].x, undefined); // real bars carry no x at all
+  assert.equal(Candles.unpack(new Float64Array(0)), null);
+  assert.equal(Candles.unpack(new Float64Array(10)), null);              // not a whole number of bars
+  assert.equal(Candles.unpack(Candles.pack([bars[1], bars[0]])), null);  // not ascending
+  const nan = Candles.pack(bars); nan[9] = NaN;
+  assert.equal(Candles.unpack(nan), null);
+  assert.equal(Candles.unpack(undefined), null);
+});
+
+test('saved bars: how many bars to ask for after painting them', () => {
+  const t = 1_000_000;
+  assert.equal(Candles.deltaCount(t, t + 10, 60), 20);              // never fewer than 20
+  assert.equal(Candles.deltaCount(t, t + 60 * 100, 60), 105);       // the gap plus 5 bars of overlap
+  assert.equal(Candles.deltaCount(t, t + 60 * 5000, 60), 1000);     // never more than 1000
+  assert.equal(Candles.deltaCount(t, t + 86400 * 2, 86400), 20);
+});
+
+test('saved bars may be merged only when they overlap the broker\'s window', () => {
+  const local = [bar(60, 1, 1, 1, 1), bar(120, 1, 1, 1, 1)];
+  assert.equal(Candles.joins(local, [bar(120, 1, 1, 1, 2), bar(180, 1, 1, 1, 1)]), true);
+  assert.equal(Candles.joins(local, [bar(60, 1, 1, 1, 1)]), true);
+  assert.equal(Candles.joins(local, [bar(180, 1, 1, 1, 1)]), false);  // bars 120-180 could be missing
+  assert.equal(Candles.joins(local, []), false);
+  assert.equal(Candles.joins([], [bar(60, 1, 1, 1, 1)]), false);
+});
+
+test('saved bars + the broker\'s newest bars: the broker wins inside its window, saved bars stay before it', () => {
+  const saved = [bar(60, 1, 1, 1, 1, 1), bar(120, 1, 2, 1, 1.5, 5), bar(180, 1.5, 1.6, 1.4, 1.5, 4)]; // 180 was still forming when saved
+  const fresh = [bar(120, 1, 2, 1, 1.6, 9), bar(180, 1.5, 1.7, 1.4, 1.65, 8), bar(240, 1.65, 1.7, 1.6, 1.62, 1)];
+  assert.equal(Candles.joins(saved, fresh), true);
+  const r = Candles.merge(saved, fresh, false);
+  assert.deepEqual(r.candles, [saved[0], fresh[0], fresh[1], fresh[2]]);
+  assert.equal(r.changed, true);
+});

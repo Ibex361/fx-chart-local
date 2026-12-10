@@ -50,6 +50,23 @@ Open http://localhost:3000 in Chrome or Samsung Internet.
   Candles and the live chart use bid prices. Signatures are only valid for about 10 seconds, so keep the
   phone clock automatic.
 
+## Bar cache (faster opens, fewer broker calls)
+Two layers, both optional in the sense that the chart works without them:
+- **On the page:** the last 3000 bars of each source, symbol and timeframe are saved in the browser (IndexedDB).
+  Opening a chart paints them at once, then asks the broker only for the bars since the newest one and merges them,
+  so the broker's bars still win. Saved bars are dropped after 7 days, or when they do not overlap what the broker
+  returns. Settings (gear) -> *Clear saved bars* empties them.
+- **In Cloudflare R2:** closed bars of every source are stored in a private R2 bucket in 500-bar chunks, so history
+  (scrolling back, a new device, a fresh browser) costs no broker call that was already paid for. Nothing is kept in
+  Termux memory or on disk. The newest bars and every request under 50 bars always go to the broker.
+  Set up: Cloudflare dashboard -> R2 -> create a private bucket -> Manage API tokens -> create a token with
+  *Object Read & Write* for that bucket, then fill the `R2_*` lines in `.env` and restart. The log line
+  `R2 bar cache on` confirms it, and http://localhost:3000/api/cache shows hits, refills and errors. If R2 is
+  unreachable the chart keeps working from the brokers and the cache pauses for a minute. To limit growth, add an R2
+  lifecycle rule that expires objects after about 30 days (bucket -> Settings -> Object lifecycle rules). Bars are
+  stored per account (demo and live, or two Exness accounts, never share entries). Check Cloudflare's current
+  R2 limits and pricing before relying on it.
+
 ## Exness + <source> (borrowed history)
 Exness's own history is short (about 2019 for Gold). Each of these sources shows Exness bars as they are and,
 when you scroll back past where they start, fills in older bars from the other source: **Exness + cTrader**,
@@ -92,6 +109,8 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
 ## Layout
 ```
 server.js              HTTP + browser WebSocket, alerts, subscriptions
+r2.js                  minimal Cloudflare R2 client (S3 API, Signature V4, no SDK)
+barcache.js            closed-bar cache on top of r2.js, wraps each source's bars()
 providers/*.js         one file per source: ctrader, deriv, oanda, capital, exness, exness-ext (+ util.js)
 public/index.html      chart UI
 public/candles.js      candle engine: pure functions shared by the page and the tests

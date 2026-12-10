@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { norm, fail } from './providers/util.js';
 import ctrader from './providers/ctrader.js';
@@ -9,6 +10,8 @@ import oanda from './providers/oanda.js';
 import capital from './providers/capital.js';
 import exness from './providers/exness.js';
 import { BORROW_FROM, exnessPlus, LEGACY_IDS } from './providers/exness-ext.js';
+import { r2FromEnv } from './r2.js';
+import { createBarCache } from './barcache.js';
 
 const env = process.env;
 const PORT = +env.PORT || 3000;
@@ -23,12 +26,28 @@ const providers = new Map();
 const started = new Set();
 const up = new Map(); // id -> boolean
 
+/* Closed bars of every plain source are cached in Cloudflare R2 (optional: R2_* in .env), see barcache.js.
+   The scope names the account the bars come from; the composite "Exness + <source>" providers are not wrapped,
+   their parts are: the Exness bars inside them share the plain Exness entries, the borrowed part reads the source's. */
+const barCache = (() => { const r2 = r2FromEnv(env); return r2 && createBarCache({ store: r2, log: (...a) => log('[cache]', ...a) }); })();
+const SCOPE = {
+  ctrader: () => `ctrader-${env.CT_ENV === 'live' ? 'live' : 'demo'}`,
+  oanda: () => `oanda-${env.OANDA_ENV === 'live' ? 'live' : 'practice'}`,
+  capital: () => `capital-${env.CAPITAL_ENV === 'live' ? 'live' : 'demo'}`,
+  exness: () => `exness-${env.EXNESS_ACCOUNT_ID || 'account'}`,
+  deriv: () => 'deriv',
+};
+const cacheOf = (id, p) => (barCache && SCOPE[id] ? barCache.wrap(SCOPE[id](), p) : p);
+// Tells the page when saved borrowed bars no longer match feed-offsets.json
+const offsetsRev = (() => { try { return createHash('sha1').update(readFileSync(here('./feed-offsets.json'))).digest('hex').slice(0, 8); } catch { return ''; } })();
+
 /* The "Exness + <source>" providers are built last: they look at the plain sources made before them. */
 const canon = (id) => LEGACY_IDS[id] || id; // ids saved by older versions (exness_ext is now exness_ctrader)
 for (const make of [ctrader, deriv, oanda, capital, exness, ...BORROW_FROM.map((id) => exnessPlus(id))]) {
   let id;
-  const p = make({
+  let p = make({
     env,
+    cacheOf,
     log: (...a) => log(`[${id}]`, ...a),
     emit: (sym, b, a, ts, n) => onTick(id, sym, b, a, ts, n),
     emitBar: (sym, tf, bar) => onBar(id, sym, tf, bar),
@@ -37,6 +56,7 @@ for (const make of [ctrader, deriv, oanda, capital, exness, ...BORROW_FROM.map((
     status: (v) => { if (up.get(id) === v) return; up.set(id, v); broadcast({ status: v ? 'up' : 'down', src: id }); },
   });
   id = p.id;
+  p = cacheOf(id, p);
   providers.set(id, p);
 }
 
@@ -145,8 +165,10 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'max-age=86400' }); return res.end(lib);
       case '/api/sources':
         return json(res, 200, [...providers.values()].filter((p) => !p.hidden).map((p) => ({
-          id: p.id, label: p.label, tfs: p.tfs, volume: p.volume, tickVolume: p.tickVolume !== false, configured: p.configured, up: !!up.get(p.id), borrow: p.borrow || null,
+          id: p.id, label: p.label, tfs: p.tfs, volume: p.volume, tickVolume: p.tickVolume !== false, configured: p.configured, up: !!up.get(p.id), borrow: p.borrow || null, rev: p.borrow ? offsetsRev : '',
         })));
+      case '/api/cache':
+        return json(res, 200, barCache ? { on: true, ...barCache.stats() } : { on: false });
       case '/api/symbols':
         return json(res, 200, await use(q.get('src')).symbols());
       case '/api/bars': {
@@ -201,7 +223,8 @@ alerts = alerts.filter((a) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   const on = [...providers.values()].filter((p) => p.configured && !p.hidden).map((p) => p.label);
-  log(`Chart: http://localhost:${PORT}  (sources: ${on.join(', ')})`);
+  log(`Chart: http://localhost:${PORT}  (sources: ${on.join(', ')}; R2 bar cache ${barCache ? 'on' : 'off'})`);
 });
-process.on('SIGINT', () => process.exit(0));
-process.on('SIGTERM', () => process.exit(0));
+const bye = () => Promise.race([barCache ? barCache.flush() : null, new Promise((r) => setTimeout(r, 1500))]).then(() => process.exit(0));
+process.on('SIGINT', bye);
+process.on('SIGTERM', bye);

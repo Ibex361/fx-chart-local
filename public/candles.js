@@ -115,5 +115,36 @@
   /* Move every price of the bars by delta (new objects; the input is untouched). */
   const shift = (bars, delta) => bars.map((b) => ({ ...b, open: b.open + delta, high: b.high + delta, low: b.low + delta, close: b.close + delta }));
 
-  globalThis.Candles = { NONE, UPDATE, NEW, NEXT, tick, liveBar, merge, aggregate, shift };
+  /* Saved bars (the page keeps them in IndexedDB so a chart opens instantly): 7 numbers per bar in one Float64Array,
+     time open high low close volume x. unpack returns null for anything that is not a sane ascending series, and the
+     page then ignores the saved copy. */
+  const PW = 7;
+  function pack(bars) {
+    const a = new Float64Array(bars.length * PW);
+    for (let i = 0; i < bars.length; i++) {
+      const b = bars[i], o = i * PW;
+      a[o] = b.time; a[o + 1] = b.open; a[o + 2] = b.high; a[o + 3] = b.low; a[o + 4] = b.close; a[o + 5] = b.volume || 0; a[o + 6] = b.x || 0;
+    }
+    return a;
+  }
+  function unpack(a) {
+    if (!a || !(a.length > 0) || a.length % PW) return null;
+    const out = [];
+    for (let o = 0; o < a.length; o += PW) {
+      for (let j = 0; j < PW; j++) if (!Number.isFinite(a[o + j])) return null;
+      if (out.length && a[o] <= out[out.length - 1].time) return null;
+      const c = { time: a[o], open: a[o + 1], high: a[o + 2], low: a[o + 3], close: a[o + 4], volume: a[o + 5] };
+      if (a[o + 6]) c.x = a[o + 6];
+      out.push(c);
+    }
+    return out;
+  }
+  /* How many of the newest bars to ask the broker for after painting saved bars whose newest bar is at lastTime (s):
+     everything since, plus a few bars of overlap. */
+  const deltaCount = (lastTime, nowSec, span, min = 20, max = 1000) => Math.min(max, Math.max(min, Math.ceil((nowSec - lastTime) / span) + 5));
+  /* Saved bars may be merged with the broker's fresh ones only if the two windows overlap; otherwise bars may be
+     missing between them and the saved copy is dropped. */
+  const joins = (local, fresh) => local.length > 0 && fresh.length > 0 && fresh[0].time <= local[local.length - 1].time;
+
+  globalThis.Candles = { NONE, UPDATE, NEW, NEXT, tick, liveBar, merge, aggregate, shift, pack, unpack, deltaCount, joins };
 })();
