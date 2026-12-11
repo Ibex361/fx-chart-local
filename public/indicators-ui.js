@@ -356,8 +356,8 @@ window.Ind = (() => {
   /* ---------- dialogs ---------- */
   const dcss = `
 dialog.ind{width:min(520px,calc(100vw - 24px));height:min(620px,84dvh)}
-dialog.is{width:min(480px,calc(100vw - 24px));max-height:min(88dvh,760px)}
-@media (max-width:640px){dialog.ind{height:min(88dvh,780px)}}
+dialog.is{width:min(480px,calc(100vw - 24px));max-height:min(80dvh,720px)}
+@media (max-width:640px){dialog.ind{height:min(78dvh,640px)}}
 .il{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .ih{padding:14px 16px 6px;font-size:11px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--mut)}
 .ii{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:8px 16px;border:0;border-bottom:1px solid #1a1e26;border-radius:0;background:none;color:var(--fg);text-align:left;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
@@ -396,7 +396,7 @@ dialog.is{width:min(480px,calc(100vw - 24px));max-height:min(88dvh,760px)}
 .sw{position:relative;flex:none;width:36px;height:36px;border:1px solid #ffffff2e;border-radius:9px;overflow:hidden}
 .sw input[type=color]{position:absolute;inset:-8px;width:160%;height:160%;padding:0;border:0;opacity:0;cursor:pointer}
 .sr input[type=range]{width:100px;padding:0;border:0;background:none;accent-color:#2962ff}
-.isf{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--ln)}
+.isf{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--ln)}
 .isf .grow{flex:1}.isf .dg{color:#ef5350}
 .isf .on{min-width:78px}
 .nb2{padding:18px 16px;color:var(--mut);text-align:center}`;

@@ -46,7 +46,7 @@
   const saveFav = () => { try { localStorage.setItem('favs', JSON.stringify([...fav])); } catch {} };
   const labelOf = (id) => A.sources().find((x) => x.id === id)?.label || id;
 
-  /* A dialog that opens as a bottom sheet on a phone and a centred card on a wide screen (CSS decides). */
+  /* A dialog that opens as a floating card centred on the screen, on a phone and on a wide screen alike (CSS decides). */
   function sheet(id, cls, html) {
     const d = document.createElement('dialog');
     d.id = id; d.className = 'sheet ' + cls; d.innerHTML = html;
