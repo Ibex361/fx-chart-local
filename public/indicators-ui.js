@@ -388,14 +388,13 @@ dialog.is{width:min(480px,calc(100vw - 24px));max-height:min(80dvh,720px)}
 .num input{width:70px;height:38px;padding:0;border:0;border-radius:0;background:none;color:var(--fg);text-align:center;font-size:15px;outline:none;-moz-appearance:textfield}
 .num input::-webkit-outer-spin-button,.num input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .sr select{width:auto;max-width:190px;height:38px;padding:0 10px;border:1px solid var(--ln);border-radius:9px;background:#1b1f27;color:var(--fg);font:inherit;font-size:14px}
-.sr select:focus-visible,.sw:focus-within,.ck:focus-visible,.sr input[type=range]:focus-visible{outline:2px solid #2962ff;outline-offset:1px}
+.sr select:focus-visible,.sw:focus-visible,.ck:focus-visible,.sr input[type=range]:focus-visible{outline:2px solid #2962ff;outline-offset:1px}
 .ck{flex:none;width:42px;height:26px;padding:0;border:0;border-radius:13px;background:#363a45;position:relative;transition:background .12s}
 .ck::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .12s}
 .ck[aria-checked=true]{background:#2962ff}.ck[aria-checked=true]::after{transform:translateX(16px)}
 @media (prefers-reduced-motion:reduce){.ck,.ck::after,.ir .ia,.ig svg{transition:none}}
-.sw{position:relative;flex:none;width:36px;height:36px;border:1px solid #ffffff2e;border-radius:9px;overflow:hidden}
-.sw input[type=color]{position:absolute;inset:-8px;width:160%;height:160%;padding:0;border:0;opacity:0;cursor:pointer}
-.sr input[type=range]{width:100px;padding:0;border:0;background:none;accent-color:#2962ff}
+.sw{position:relative;flex:none;width:36px;height:36px;padding:0;border:1px solid #ffffff2e;border-radius:9px;overflow:hidden;background:repeating-conic-gradient(#8a8d97 0 25%,#c9ccd3 0 50%) 0 0/10px 10px;-webkit-tap-highlight-color:transparent}
+.sw span{position:absolute;inset:0}
 .isf{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--ln)}
 .isf .grow{flex:1}.isf .dg{color:#ef5350}
 .isf .on{min-width:78px}
@@ -523,11 +522,16 @@ dialog.is{width:min(480px,calc(100vw - 24px));max-height:min(80dvh,720px)}
     b.onclick = () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', v); set(v); };
     return b;
   }
-  function swatch(color, set, label) {
-    const w = el('label', 'sw'), c = el('input'); c.type = 'color'; c.value = color; c.setAttribute('aria-label', label);
-    w.style.background = color;
-    c.oninput = () => { w.style.background = c.value; set(c.value); };
-    w.append(c); return w;
+  /* A colour swatch: tapping it opens the shared colour card (colorpicker.js). `fill` = { get, set } adds opacity to the card. */
+  function swatch(color, set, label, fill) {
+    const b = el('button', 'sw'); b.type = 'button'; b.setAttribute('aria-label', label); b.setAttribute('aria-haspopup', 'dialog');
+    const chip = el('span'); b.append(chip);
+    const paint = () => { chip.style.background = fill ? ColorPicker.util.rgba(color, fill.get()) : color; };
+    b.onclick = () => ColorPicker.open({
+      title: label, color, opacity: fill ? fill.get() : undefined,
+      onChange: (c, o) => { if (c !== color) { color = c; set(c); } if (fill && o !== fill.get()) fill.set(o); paint(); },
+    });
+    paint(); return b;
   }
   function numBox(inst, i) {
     const box = el('div', 'num'), input = el('input'), minus = el('button', '', '−'), plus = el('button', '', '+');
@@ -559,11 +563,9 @@ dialog.is{width:min(480px,calc(100vw - 24px));max-height:min(80dvh,720px)}
   function styleFill(inst, f, r) {
     const s = inst.s[f.k], lb = el('label', 'lb', f.label), ct = el('div', 'ct');
     const on = sw(s.on, (v) => { s.on = v; styleChanged(inst); }); on.setAttribute('aria-label', `Show ${f.label}`); lb.onclick = () => on.click();
-    if (f.two) ct.append(swatch(s.up, (c) => { s.up = c; styleChanged(inst); }, `${f.label} up colour`), swatch(s.dn, (c) => { s.dn = c; styleChanged(inst); }, `${f.label} down colour`));
-    else ct.append(swatch(s.color, (c) => { s.color = c; styleChanged(inst); }, `${f.label} colour`));
-    const op = el('input'); op.type = 'range'; op.min = 0; op.max = 1; op.step = 0.01; op.value = s.op; op.setAttribute('aria-label', `${f.label} opacity`);
-    op.oninput = () => { s.op = +op.value; styleChanged(inst); };
-    ct.append(op);
+    const fill = { get: () => s.op, set: (v) => { s.op = v; styleChanged(inst); } };
+    if (f.two) ct.append(swatch(s.up, (c) => { s.up = c; styleChanged(inst); }, `${f.label} up colour`, fill), swatch(s.dn, (c) => { s.dn = c; styleChanged(inst); }, `${f.label} down colour`, fill));
+    else ct.append(swatch(s.color, (c) => { s.color = c; styleChanged(inst); }, `${f.label} colour`, fill));
     r.append(on, lb, ct);
   }
 

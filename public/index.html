@@ -82,7 +82,6 @@ dialog.sheet:focus{outline:none}
 @media (prefers-reduced-motion:reduce){.nb.busy::after{animation-duration:2.4s}}
 dialog{background:#161a22;color:var(--fg);border:1px solid var(--ln);border-radius:10px;width:min(340px,92vw)}
 dialog label{display:flex;justify-content:space-between;align-items:center;margin:8px 0}dialog input{width:120px}
-dialog input[type=color]{padding:0;height:30px}
 </style>
 </head>
 <body>
@@ -118,6 +117,7 @@ dialog input[type=color]{padding:0;height:30px}
 <script src="/lw.js"></script>
 <script src="/candles.js"></script>
 <script src="/indicators.js"></script>
+<script src="/colorpicker.js"></script>
 <script>
 'use strict';
 const { createChart, CandlestickSeries, HistogramSeries, CrosshairMode, createSeriesMarkers } = LightweightCharts;

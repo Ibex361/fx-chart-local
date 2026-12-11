@@ -141,7 +141,7 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
 
 ## Indicators
 Tap the indicators button in the toolbar (or press `i`) to add RSI, VWAP, EMA, SMA or the EMA cloud. Tap an
-indicator's name in the chart legend for its settings (inputs and style tabs, defaults, remove); the eye hides it and
+indicator's name in the chart legend for its settings (inputs and style tabs, defaults, remove; a tap on a colour swatch opens the colour card: palette, recent colours, any colour by area, hue or hex, and opacity for fills); the eye hides it and
 the cross removes it. RSI gets its own pane under the price; several can be added (at most 12). Choices are kept in
 this browser (localStorage `ind`); the old EMA-cloud settings are carried over. A new indicator is one `register()`
 call in `public/indicators.js`: the dialogs, legend, panes and saving read its description.

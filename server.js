@@ -149,6 +149,7 @@ const alertsUi = readFileSync(here('./public/alerts-ui.js'));
 const pickersJs = readFileSync(here('./public/pickers.js'));
 const indicatorsJs = readFileSync(here('./public/indicators.js'));
 const indicatorsUi = readFileSync(here('./public/indicators-ui.js'));
+const colorPickerJs = readFileSync(here('./public/colorpicker.js'));
 const lib = readFileSync(here('./node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js'));
 const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
 const readBody = (req) => new Promise((ok, no) => {
@@ -188,6 +189,8 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(pickersJs);
       case '/indicators.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(indicatorsJs);
+      case '/colorpicker.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(colorPickerJs);
       case '/indicators-ui.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(indicatorsUi);
       case '/lw.js':
