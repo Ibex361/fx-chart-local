@@ -281,3 +281,22 @@ test('a tick held back for a slow client and sent as one (latest price, counts a
   const synced = Candles.merge(held, [bar(t0, 1.1, 1.14, 1.09, 1.12, 7)], true, Infinity);
   assert.deepEqual(synced.candles[0], bar(t0, 1.1, 1.14, 1.09, 1.12, 7));
 });
+
+test('bar clock: seconds to the close follow the broker\'s own bar start, and read as a clock', () => {
+  const cs = [bar(T('2026-12-04T18:00:00Z'), 1, 1, 1, 1)]; // OANDA H4 grid, not the epoch grid
+  assert.equal(Candles.closesIn(cs, 14400, T('2026-12-04T21:59:00Z')), 60);
+  assert.equal(Candles.closesIn(cs, 14400, T('2026-12-04T22:00:05Z')), -5, 'negative once the bar is past its end');
+  assert.equal(Candles.closesIn([], 60, 0), null);
+  assert.equal(Candles.clock(59), '00:59'); assert.equal(Candles.clock(0.2), '00:01'); assert.equal(Candles.clock(0), '00:00');
+  assert.equal(Candles.clock(3725), '1:02:05'); assert.equal(Candles.clock(-4), '00:00');
+  assert.equal(Candles.clock(3 * 86400 + 4 * 3600 + 12 * 60 + 9), '3d 04:12'); assert.equal(Candles.clock(NaN), '');
+});
+
+test('daily change: against the previous daily close from the broker\'s D1 bars', () => {
+  const ref = Candles.dayRef([bar(T('2026-12-02T00:00:00Z'), 1, 1, 1, 1.0), bar(T('2026-12-03T00:00:00Z'), 1, 1, 1, 1.1), bar(T('2026-12-04T00:00:00Z'), 1.1, 1.2, 1.1, 1.15)]);
+  assert.deepEqual(ref, { start: T('2026-12-04T00:00:00Z'), close: 1.1 });
+  const ch = Candles.dayChange(ref.close, 1.21);
+  assert.ok(Math.abs(ch.abs - 0.11) < 1e-9 && Math.abs(ch.pct - 10) < 1e-9);
+  assert.ok(Candles.dayChange(1.1, 1.0).pct < 0);
+  assert.equal(Candles.dayRef([bar(1, 1, 1, 1, 1)]), null); assert.equal(Candles.dayChange(0, 1), null); assert.equal(Candles.dayChange(1, NaN), null);
+});

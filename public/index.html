@@ -26,6 +26,9 @@ button.on{background:#2962ff;border-color:#2962ff}
 .tb-two b{font-size:15px;font-weight:650;letter-spacing:.2px}
 .tb-two small{font-size:11px;color:var(--mut);max-width:44vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tb-tf b{font-size:14px;font-weight:650;min-width:2.2ch;text-align:left}
+.quote{display:flex;flex-direction:column;align-items:flex-end;gap:2px;min-width:0;margin:0 6px 0 8px;line-height:1.1;white-space:nowrap;font-variant-numeric:tabular-nums;cursor:default}
+.quote b{font-size:15px;font-weight:650;letter-spacing:.2px}.quote small{font-size:11px;font-weight:600}.quote .qa{margin-right:5px;opacity:.9}
+@media (max-width:420px){.quote .qa{display:none}.tb-two small{max-width:30vw}}
 .sep{width:1px;height:22px;margin:0 4px;background:var(--ln);flex:none}.grow{flex:1}
 #dot{width:8px;height:8px;border-radius:50%;background:#ef5350;flex:none}#dot.up{background:#26a69a;box-shadow:0 0 0 3px #26a69a26}
 #al{position:relative;width:40px;padding:0;justify-content:center}
@@ -98,6 +101,7 @@ dialog input[type=color]{padding:0;height:30px}
     <svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
   </button>
   <span class="grow"></span>
+  <div id="quote" class="quote" hidden title="Last price and change since the previous daily close"><b id="q-p"></b><small><span id="q-a" class="qa"></span><span id="q-c"></span></small></div>
   <button id="al" class="tb" title="Alerts" aria-label="Alerts">
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17h12l-1.5-2V10a4.5 4.5 0 0 0-9 0v5z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
     <b id="al-n" hidden></b>
@@ -204,6 +208,36 @@ class Cloud {
 const cloud = new Cloud();
 ls.attachPrimitive(cloud);
 
+/* Bar-close countdown: a second tag on the price axis, stacked under the last-price tag and in its colour (up / down),
+   as in the pro charting apps. Drawn by the chart itself, so it follows every pan, zoom and price-scale change.
+   Hidden while the bars are not synced, when the last price is off screen, and when the newest bar is past its end
+   with no tick to open the next one (market closed). The clock is the page's own; the bar start is the broker's. */
+const CD = { on: false, text: '', y: 0, col: UP };
+const CD_GRACE = 5; // s past the end that still read 00:00, while the next tick opens the new bar
+function cdCalc() {
+  const L = candles.length - 1;
+  CD.on = false;
+  if (L < 0 || !synced || document.hidden) return;
+  const left = Candles.closesIn(candles, TFS[st.tf], Date.now() / 1000);
+  if (left === null || left < -CD_GRACE) return;
+  const fs = chart.options().layout.fontSize || 12, off = Math.round((fs * 17) / 12); // a tag is fontSize + 2 x 2.5/12 fontSize high
+  const y = cs.priceToCoordinate(candles[L].close);
+  if (y === null || y < 0 || y + off > chart.paneSize().height) return;
+  CD.on = true; CD.text = Candles.clock(left); CD.y = y + off; CD.col = candles[L].close >= candles[L].open ? UP : DN;
+}
+const cdViews = [{ coordinate: () => -1e5, fixedCoordinate: () => CD.y, text: () => CD.text, textColor: () => '#fff', backColor: () => CD.col, visible: () => CD.on, tickVisible: () => false }];
+const cdPrim = { attached(p) { this.req = p.requestUpdate; }, detached() { this.req = null; }, updateAllViews: cdCalc, priceAxisViews: () => cdViews };
+cs.attachPrimitive(cdPrim);
+let cdKey = '';
+function cdTick() { // once a second, on the second: redraw the axis only when the text or visibility changed
+  cdCalc();
+  const k = CD.on ? CD.text : '';
+  if (k !== cdKey) { cdKey = k; cdPrim.req?.(); }
+  dayEnsure();
+}
+function cdLoop() { cdTick(); setTimeout(cdLoop, 1000 - (Date.now() % 1000) + 5); }
+setTimeout(cdLoop, 0); // after the whole script has run, so every binding it uses exists
+
 /* ---------- data model ---------- */
 const volPt = (c) => ({ time: c.time, value: c.volume, color: c.close >= c.open ? UP + '66' : DN + '66' });
 const ema = (k) => { let p; return candles.map((c) => (p = p === undefined ? c.close : c.close * k + p * (1 - k))); };
@@ -235,7 +269,7 @@ function paint() {
   vs.setData(candles.map(volPt));
   lf.setData(candles.map((c, i) => ({ time: c.time, value: F[i] })));
   ls.setData(candles.map((c, i) => ({ time: c.time, value: S[i] })));
-  cloud.update(); legend();
+  cloud.update(); legend(); quote();
 }
 function styleLines() {
   lf.applyOptions({ color: cfg.fc, lineWidth: cfg.w, visible: cfg.on });
@@ -279,7 +313,47 @@ function flush() {
   const L = candles.length - 1, c = candles[L];
   cs.update(c); vs.update(volPt(c));
   lf.update({ time: c.time, value: F[L] }); ls.update({ time: c.time, value: S[L] });
-  cloud.update(); legend();
+  cloud.update(); legend(); quote();
+}
+
+/* ---------- daily change ----------
+   Change since the previous daily close, always the broker's own D1 bars (candle_accuracy: D1 comes only from the
+   broker, whose day boundary differs per source). On a D1 chart the bars already on screen are the reference; on any
+   other timeframe the two newest D1 bars are read once per source and symbol (pri=low, 3 bars) and again only after
+   the forming day has passed its nominal end, at most once a minute (ten while the broker has no newer day: weekends).
+   The last price is the forming bar's close, so the figure moves with every tick. */
+let dref = null, dkey = '', dwait = 0, dbusy = false, dgen = 0, qKey = '';
+const dayKey = () => `${st.src}|${key(st.sym)}`;
+const dayRef = () => (st.tf === 'D1' ? Candles.dayRef(candles.slice(-2)) : dref);
+const sgn = (v, d) => (v > 0 ? '+' : v < 0 ? '\u2212' : '') + Math.abs(v).toFixed(d);
+function quote() {
+  const L = candles.length - 1, el = $('quote');
+  if (L < 0 || !synced) { if (!el.hidden) { el.hidden = true; document.title = 'FX Chart'; } qKey = ''; return; }
+  const last = candles[L].close, r = dayRef(), ch = r && Candles.dayChange(r.close, last);
+  const col = !ch || !ch.abs ? 'var(--mut)' : ch.abs > 0 ? UP : DN;
+  const k = `${st.sym}|${f(last)}|${ch ? ch.pct.toFixed(2) + f(ch.abs) : ''}`;
+  if (k === qKey) return;
+  qKey = k;
+  $('q-p').textContent = f(last); $('q-p').style.color = col;
+  $('q-a').textContent = ch ? sgn(ch.abs, prec) : ''; $('q-c').textContent = ch ? sgn(ch.pct, 2) + '%' : '';
+  $('quote').style.color = col; el.hidden = false;
+  document.title = `${f(last)} ${ch ? (ch.abs > 0 ? '\u25b2' : ch.abs < 0 ? '\u25bc' : '') + sgn(ch.pct, 2) + '% ' : ''}${st.sym}`;
+}
+async function dayEnsure() {
+  const k = dayKey();
+  if (k !== dkey) { dkey = k; dref = null; dwait = 0; dgen++; qKey = ''; quote(); }
+  if (st.tf === 'D1' || !synced || document.hidden || dbusy || !cur()?.tfs.includes('D1')) return;
+  const now = Date.now();
+  if (dref && now / 1000 < dref.start + 86400) return; // today's reference is still the right one
+  if (now < dwait) return;
+  dbusy = true; const g = dgen;
+  try {
+    const { bars } = await api(`/api/bars?src=${st.src}&symbol=${encodeURIComponent(st.sym)}&tf=D1&count=3&pri=low`);
+    if (g !== dgen) return;
+    const r = Candles.dayRef(bars);
+    dwait = Date.now() + (r && r.start === dref?.start ? 600000 : 60000); // same newest day again: the broker has nothing newer (weekend)
+    if (r) dref = r;
+  } catch { if (g === dgen) dwait = Date.now() + 60000; } finally { dbusy = false; if (g === dgen) quote(); }
 }
 
 /* ---------- legend ---------- */
@@ -365,7 +439,7 @@ function show(bars) { // a full set of bars replaces the chart
 }
 async function load() {
   const g = ++gen;
-  synced = false;
+  synced = false; quote();
   window.Alerts?.refresh(); // does not depend on the bars: runs alongside them
   try {
     const saved = await Saved.get(ckey());
@@ -385,7 +459,7 @@ async function load() {
       if (g !== gen) return;
       show(bars); synced = true;
     }
-    saveDirty = true; persist();
+    saveDirty = true; persist(); quote(); dayEnsure();
     subscribe(); // already sent at the start; sent again so a source that was still connecting then is sure to get it
   } catch (e) {
     if (g !== gen) return;

@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 20,
+    "revision": 21,
     "updated": "2026-12-11",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -120,11 +120,11 @@
       "rationale": "Measured with tools/volume-check.mjs on BTCUSD: Capital.com volume/ticks 1.00 (counting is exact); cTrader 2.01 before the fix (bid and ask updates are counted separately by cTrader; the old code counted one per update) and 1.00 after it, Exness about 2.4 and OANDA XAUUSD about 2.6 (both keep tickVolume false). Capital.com showed a small volume drop right after each close because the broker's number lagged our exact count; cTrader showed a small forming volume that jumped after the close. Check any source with `npm run volume-check -- SYMBOL --src NAME`; it prints which way of counting matches. If a source's ratio is not about 1.00, set tickVolume: false for it rather than guessing a multiplier."
     },
     "live_trendbar": {
-          "since_revision": 10,
-          "status": "active",
-          "title": "cTrader live bars set the forming bar's open, high and low",
-          "decision": "cTrader subscribes to live trendbars for every timeframe (after the spot subscription) and the provider passes them on with emitBar(sym, tf, bar). The server sends a client only the timeframe it shows (the page sends tf with its sub). Candles.liveBar applies a bar to the forming or just-closed bar with the same start time: open = the broker's; high and low only widen. Close and volume are never touched. Other bars are ignored; if the subscription fails, ticks work alone.",
-          "rationale": "A tick-built bar opens on the first tick the page sees, which after a fast move can be later than the broker's open. Check with `npm run edge-check -- SYMBOL`."
+      "since_revision": 10,
+      "status": "active",
+      "title": "cTrader live bars set the forming bar's open, high and low",
+      "decision": "cTrader subscribes to live trendbars for every timeframe (after the spot subscription) and the provider passes them on with emitBar(sym, tf, bar). The server sends a client only the timeframe it shows (the page sends tf with its sub). Candles.liveBar applies a bar to the forming or just-closed bar with the same start time: open = the broker's; high and low only widen. Close and volume are never touched. Other bars are ignored; if the subscription fails, ticks work alone.",
+      "rationale": "A tick-built bar opens on the first tick the page sees, which after a fast move can be later than the broker's open. Check with `npm run edge-check -- SYMBOL`."
     },
     "bar_cache": {
       "since_revision": 11,
@@ -183,6 +183,13 @@
       "title": "Toolbar pickers add no work at start or on the chart's path",
       "decision": "Symbol, source and interval are chosen in dialogs built on first tap (public/pickers.js); the toolbar is three buttons. The symbol list is requested once per source and page visit (App.symList) and shared by the chart's symbol check and the sheet, so opening the chart's own source costs no request; another source's tab fetches its list only when tapped. The sheet draws only the visible rows. A pick starts the chart load before the dialog closes. Favourites are source|symbol pairs in localStorage favs. No blur, shadow or animation beyond a 160 ms fade.",
       "rationale": "Opening a chart must stay as fast as before. Measured at 4x CPU slowdown with 3000 symbols: sheet opens in about 85 ms, 24 row nodes, steady frames while scrolling. Tests: test/pickers.test.mjs."
+    },
+    "bar_clock_day_change": {
+      "since_revision": 21,
+      "status": "active",
+      "title": "Bar countdown and daily change follow the broker",
+      "decision": "The countdown is a price-axis tag under the last price: newest broker bar start + timeframe length, minus the page clock; hidden when unsynced, off screen, or past its end with no new bar. Daily change is last price against the previous close of the broker's D1 bars: read from the chart on D1, else 3 D1 bars once per source and symbol (pri=low), re-read only after the day's nominal end, at most once a minute (ten when nothing newer). Never derived from intraday bars. Shown in the toolbar and the tab title.",
+      "rationale": "Day boundaries differ per source (candle_accuracy). One small low-priority request keeps the live path free. Helpers and tests: Candles.closesIn, clock, dayChange, dayRef."
     }
   }
 }

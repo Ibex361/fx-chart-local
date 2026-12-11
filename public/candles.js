@@ -146,5 +146,25 @@
      missing between them and the saved copy is dropped. */
   const joins = (local, fresh) => local.length > 0 && fresh.length > 0 && fresh[0].time <= local[local.length - 1].time;
 
-  globalThis.Candles = { NONE, UPDATE, NEW, NEXT, tick, liveBar, merge, aggregate, shift, pack, unpack, deltaCount, joins };
+  /* Seconds until the newest bar closes (its start + span; the broker's own bar start, never epoch maths), or null
+     when there is no bar. Negative once the bar is past its nominal end and no tick has opened the next one (market
+     closed, or a D1/W1 bar waiting for the broker). D1/W1 ends are nominal: a daylight-saving day is an hour off. */
+  const closesIn = (candles, span, nowSec) => (candles.length ? candles[candles.length - 1].time + span - nowSec : null);
+
+  /* A countdown as a clock: 59 -> "00:59", 3725 -> "1:02:05", 3 days 4 h 12 min -> "3d 04:12". Rounds up, so the
+     clock reads 00:01 until the very last second and 00:00 only at the close. */
+  function clock(sec) {
+    if (!Number.isFinite(sec)) return '';
+    const s = Math.max(0, Math.ceil(sec)), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), z = (n) => String(n).padStart(2, '0');
+    return d ? `${d}d ${z(h)}:${z(m)}` : h ? `${h}:${z(m)}:${z(s % 60)}` : `${z(m)}:${z(s % 60)}`;
+  }
+
+  /* Change since the previous daily close: { abs, pct } (pct in percent), or null without a usable reference. */
+  const dayChange = (prevClose, last) => (prevClose > 0 && last > 0 ? { abs: last - prevClose, pct: ((last - prevClose) / prevClose) * 100 } : null);
+
+  /* The previous daily close from the broker's newest D1 bars (ascending): { start, close } where start is the newest
+     bar's time (the forming day), or null when fewer than two bars came back. */
+  const dayRef = (d1) => (d1 && d1.length > 1 ? { start: d1[d1.length - 1].time, close: d1[d1.length - 2].close } : null);
+
+  globalThis.Candles = { NONE, UPDATE, NEW, NEXT, tick, liveBar, merge, aggregate, shift, pack, unpack, deltaCount, joins, closesIn, clock, dayChange, dayRef };
 })();
