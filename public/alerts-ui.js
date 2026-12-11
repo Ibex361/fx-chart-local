@@ -18,10 +18,12 @@ window.Alerts = (() => {
 .row.off>div{opacity:.5}.row button{min-width:36px;height:36px;background:none;border:0}
 .empty{padding:20px;text-align:center;color:var(--mut)}
 #al-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:4}
-.tag,#al-plus{position:absolute;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
-.tag{display:flex;align-items:center;height:26px;margin-top:-13px;border:1px solid #f5a623;border-radius:5px;background:#161a22;color:#f5a623;cursor:ns-resize;font-size:12px;white-space:nowrap}
-.tag span{padding:0 6px}.tag button{border:0;border-left:1px solid #f5a62355;background:none;color:inherit;padding:0 8px;height:100%}
-.tag.drag{background:#f5a623;color:#111}
+.dot,#al-plus{position:absolute;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+.dot{width:36px;height:36px;margin-top:-18px;display:grid;place-items:center;cursor:ns-resize}
+.dot::after{content:'';width:10px;height:10px;border-radius:50%;background:#f5a623;box-shadow:0 0 0 2px var(--bg);transition:transform .1s}
+.dot:hover::after,.dot.sel::after{transform:scale(1.3)}.dot.drag::after{transform:scale(1.6)}
+#al-menu{position:absolute;display:none;pointer-events:auto;align-items:center;gap:2px;padding:3px 3px 3px 10px;background:#1b1f27;border:1px solid var(--ln);border-radius:8px;box-shadow:0 4px 14px #0008;white-space:nowrap}
+#al-menu span{max-width:150px;overflow:hidden;text-overflow:ellipsis;margin-right:6px}#al-menu button{width:36px;height:34px;border:0;background:none}
 #al-plus{display:none;width:28px;height:28px;margin-top:-14px;padding:0;border-radius:50%;background:#2962ff;border:0;font-size:18px}
 #al b.n{margin-left:4px;font-size:11px}
 #al-dlg label>*:last-child{width:170px}#al-dlg select{background:#1b1f27;color:var(--fg);border:1px solid var(--ln);border-radius:6px;padding:6px}
@@ -39,10 +41,16 @@ window.Alerts = (() => {
 <label>Note<input name="note" maxlength="140" placeholder="Optional"></label>
 <div class="ah"><button data-a="no">Cancel</button><button data-a="ok" class="on">Save</button></div>`;
   document.body.append(dlg);
+  const menu = el('div'), about = el('span'); menu.id = 'al-menu'; layer.append(menu);
+  let picked = null; // the dot whose toolbar is open
+  const pick = (t) => { picked?.tag.classList.remove('sel'); picked = t; t?.tag.classList.add('sel'); place(); };
+  const tool = (icon, title, fn) => { const b = el('button', '', icon, () => { const a = picked.a; pick(null); fn(a); }); b.title = title; b.setAttribute('aria-label', title); return b; };
+  menu.append(about, tool('✎', 'Edit alert', (a) => edit(a)), tool('⏸', 'Pause alert', (a) => send('PATCH', a.id, { status: 'paused' })), tool('🗑', 'Delete alert', (a) => remove(a)));
+  addEventListener('pointerdown', (e) => { if (picked && !menu.contains(e.target) && e.target !== picked.tag) pick(null); }, true);
   const field = (n) => dlg.querySelector(`[name=${n}]`);
 
   let list = [], all = false, drag = null, seq = 0;
-  const tags = new Map(); // id -> { a, line, tag, text }
+  const tags = new Map(); // id -> { a, line, tag }
   const here = (a) => a.src === st.src && a.symbol === key(st.sym);
   const fmt = (a, p = a.price) => (here(a) && candles.length ? p.toFixed(prec) : String(p));
 
@@ -126,14 +134,12 @@ window.Alerts = (() => {
   /* ---------- chart lines and handles (active alerts of the chart's symbol) ---------- */
   function render() {
     const want = new Map(list.filter((a) => here(a) && a.status === 'active').map((a) => [a.id, a]));
-    for (const [id, t] of tags) if (!want.has(id)) { cs.removePriceLine(t.line); t.tag.remove(); tags.delete(id); if (drag?.t === t) drag = null; }
+    for (const [id, t] of tags) if (!want.has(id)) { cs.removePriceLine(t.line); t.tag.remove(); tags.delete(id); if (drag?.t === t) drag = null; if (picked === t) picked = null; }
     for (const [id, a] of want) {
       let t = tags.get(id);
       if (!t) {
-        t = { tag: el('div', 'tag'), text: el('span'), line: cs.createPriceLine({ price: a.price, color: '#f5a623', lineStyle: 2, lineWidth: 1, axisLabelVisible: true, title: '' }) };
-        const x = el('button', '', '✕', () => remove(t.a));
-        x.onpointerdown = (e) => e.stopPropagation();
-        t.tag.append(t.text, x); layer.append(t.tag); tags.set(id, t); dragging(t);
+        t = { tag: el('div', 'dot'), line: cs.createPriceLine({ price: a.price, color: '#f5a623', lineStyle: 2, lineWidth: 1, axisLabelVisible: true, title: '' }) };
+        layer.append(t.tag); tags.set(id, t); dragging(t);
       }
       t.a = a;
       if (drag?.t !== t) t.line.applyOptions({ price: a.price });
@@ -150,14 +156,23 @@ window.Alerts = (() => {
       const seen = candles.length && y !== null && y >= 0 && y <= height;
       t.tag.style.display = seen ? '' : 'none';
       if (!seen) continue;
-      const near = used.filter((u) => Math.abs(u - y) < 26).length; // overlapping handles step to the left
-      used.push(y);
-      t.text.textContent = `⠿ ${ICON[t.a.cond]} ${price.toFixed(prec)}`;
-      t.tag.style.top = `${y}px`; t.tag.style.right = `${right + 34 + near * 130}px`;
+      let col = 0; // dots close in price step further left, so each stays grabbable
+      while (used.some((u) => u.col === col && Math.abs(u.y - y) < 36)) col++;
+      used.push({ y, col });
+      t.tag.style.top = `${y}px`; t.tag.style.right = `${right + 34 + col * 36}px`; // clear of the + button
+      t.tag.title = `${COND[t.a.cond]} ${price.toFixed(prec)}`;
+    }
+    const open = picked && picked.tag.style.display !== 'none';
+    menu.style.display = open ? 'flex' : 'none';
+    if (open) {
+      const y = parseFloat(picked.tag.style.top);
+      about.textContent = [COND[picked.a.cond], picked.a.note].filter(Boolean).join(' · ');
+      menu.style.right = `${parseFloat(picked.tag.style.right)}px`;
+      menu.style.top = `${y > 70 ? y - 62 : y + 20}px`;
     }
     plus.style.right = `${right + 2}px`;
   }
-  /* A drag moves the handle and its line; release saves. A tap without movement opens the editor. */
+  /* A drag moves the handle and its line; release saves. A tap without movement opens the toolbar. */
   function dragging(t) {
     const g = t.tag;
     g.oncontextmenu = (e) => e.preventDefault();
@@ -170,7 +185,7 @@ window.Alerts = (() => {
       if (drag?.t !== t) return;
       const dy = e.clientY - drag.y;
       if (!drag.moved && Math.abs(dy) < 5) return;
-      drag.moved = true; g.classList.add('drag'); plus.style.display = 'none';
+      drag.moved = true; pick(null); g.classList.add('drag'); plus.style.display = 'none';
       const p = cs.coordinateToPrice(Math.max(0, Math.min(chart.paneSize().height, drag.from + dy)));
       if (p > 0) { drag.price = +p.toFixed(prec); t.line.applyOptions({ price: drag.price }); place(); }
     };
@@ -179,7 +194,7 @@ window.Alerts = (() => {
       const d = drag;
       drag = null; g.classList.remove('drag');
       if (cancel) { t.line.applyOptions({ price: t.a.price }); place(); }
-      else if (!d.moved) edit(t.a);
+      else if (!d.moved) pick(picked === t ? null : t);
       else if (d.price !== t.a.price) move(t.a, d.price);
     };
     g.onpointerup = end(false); g.onpointercancel = end(true);

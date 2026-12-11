@@ -130,8 +130,8 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
   close of the bars built from live ticks with the broker's own bars, minute by minute, and ends with a verdict.
   On cTrader the chart also subscribes to the broker's live bars and takes the forming candle's open, high and low
   from them (close and volume stay on the ticks); the tool shows the result with and without them.
-- Alerts: tap the chart, then the blue + (or 🔔 → + New, Alt+A). Drag a line's handle to move it, tap it to
-  edit, ✕ to delete. The 🔔 panel lists them with pause, edit and delete. Conditions: crossing, up or down; once or
+- Alerts: tap the chart, then the blue + (or 🔔 → + New, Alt+A). Drag a line's dot to move it; tap the dot to
+  edit, pause or delete. The 🔔 panel lists them with pause, edit and delete. Conditions: crossing, up or down; once or
   every time (at most once a minute). They belong to their source and fire only while Termux is running, through
   Termux:API. A price update only looks at the alerts of its own symbol.
 - The server listens on localhost only and rejects requests with a foreign Host or Origin header.
