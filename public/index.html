@@ -15,7 +15,7 @@ button.on{background:#2962ff;border-color:#2962ff}#sym{width:96px;text-transform
 #wrap{position:relative;flex:1;min-height:0}#chart{position:absolute;inset:0}
 #legend{position:absolute;left:8px;top:6px;z-index:3;pointer-events:none;line-height:1.55;text-shadow:0 0 4px var(--bg)}
 #legend button{pointer-events:auto;padding:0 5px;border:0;background:none;font-size:14px}#legend .m{color:var(--mut)}
-#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2a2e39;padding:10px 14px;border-radius:8px;display:none;z-index:9}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2a2e39;padding:10px 14px;border-radius:8px;display:none;z-index:9;width:max-content;max-width:92vw}#toast button{margin-left:12px}
 dialog{background:#161a22;color:var(--fg);border:1px solid var(--ln);border-radius:10px;width:min(340px,92vw)}
 dialog label{display:flex;justify-content:space-between;align-items:center;margin:8px 0}dialog input{width:120px}
 dialog input[type=color]{padding:0;height:30px}
@@ -26,8 +26,7 @@ dialog input[type=color]{padding:0;height:30px}
   <select id="src" title="Data source"></select>
   <input id="sym" list="syms" autocomplete="off" spellcheck="false"><datalist id="syms"></datalist>
   <span id="tfs"></span>
-  <button id="al" title="Tap, then tap the chart to set a price alert">🔔</button>
-  <button id="ac" title="Clear alerts for this symbol">🔕</button>
+  <button id="al" title="Alerts">🔔</button>
   <span id="dot" title="Connection"></span>
 </div>
 <div id="wrap">
@@ -68,7 +67,7 @@ const UP = '#26a69a', DN = '#ef5350';
 
 let candles = [], F = [], S = [], kF = 0, kS = 0, prec = 5;
 let synced = false; // false while saved bars are on screen and the broker's newest bars have not been merged yet
-let gen = 0, loadingMore = false, exhausted = false, dirty = false, raf = 0, armed = false, alertLines = [];
+let gen = 0, loadingMore = false, exhausted = false, dirty = false, raf = 0;
 
 /* ---------- chart ---------- */
 const hm = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -278,7 +277,10 @@ const api = async (u, o) => {
   return j;
 };
 let tt;
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(tt); tt = setTimeout(() => (t.style.display = 'none'), 3500); }
+function toast(msg, label, act) {
+  const t = $('toast'); t.textContent = msg;
+  if (label) t.append(Object.assign(document.createElement('button'), { textContent: label, onclick: () => { t.style.display = 'none'; act(); } })); t.style.display = 'block'; clearTimeout(tt); tt = setTimeout(() => (t.style.display = 'none'), 3500);
+}
 const q = () => `src=${st.src}&symbol=${encodeURIComponent(st.sym)}&tf=${st.tf}`;
 
 function show(bars) { // a full set of bars replaces the chart
@@ -290,7 +292,7 @@ function show(bars) { // a full set of bars replaces the chart
 async function load() {
   const g = ++gen;
   synced = false;
-  loadAlerts(); // does not depend on the bars: runs alongside them
+  window.Alerts?.refresh(); // does not depend on the bars: runs alongside them
   try {
     const saved = await Saved.get(ckey());
     if (g !== gen) return;
@@ -350,7 +352,8 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.b !== undefined) { if (m.src === st.src && m.s === st.sym) apply(m); }
     else if (m.bar) { if (m.src === st.src && m.s === st.sym && m.tf === st.tf) applyBar(m.bar); }
-    else if (m.alert) { toast('🔔 ' + m.text); loadAlerts(); }
+    else if (m.alert) { toast('🔔 ' + m.text); window.Alerts?.refresh(); }
+    else if (m.alerts) window.Alerts?.refresh();
     else if (m.status) { ups[m.src] = m.status === 'up'; dot(); }
   };
   sock.onclose = () => { for (const k in ups) ups[k] = false; dot(); setTimeout(connect, 1500); };
@@ -399,25 +402,6 @@ function catchUp() { // after a reconnect or a stay in the background: also fetc
    is re-read every FAST_MS (a small request: 3 bars). Every other source keeps the calmer SYNC_MS. */
 setInterval(() => { if (!(hasVol && !countTicks) && Date.now() - syncAt < SYNC_MS - FAST_MS / 2) return; sync(); }, FAST_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUp(); });
-
-/* ---------- alerts ---------- */
-async function loadAlerts() {
-  try {
-    const list = await api('/api/alerts');
-    alertLines.forEach((l) => cs.removePriceLine(l));
-    alertLines = list.filter((a) => a.src === st.src && a.symbol === key(st.sym))
-      .map((a) => cs.createPriceLine({ price: a.price, color: '#f5a623', lineStyle: 2, lineWidth: 1, axisLabelVisible: true, title: '🔔' }));
-  } catch {}
-}
-chart.subscribeClick(async (p) => {
-  if (!armed || !p.point) return;
-  armed = false; $('al').classList.remove('on');
-  const price = cs.coordinateToPrice(p.point.y);
-  try { await api('/api/alerts', { method: 'POST', body: JSON.stringify({ src: st.src, symbol: st.sym, price: +price.toFixed(prec) }) }); toast('Alert set at ' + price.toFixed(prec)); loadAlerts(); }
-  catch (e) { toast(e.message); }
-});
-$('al').onclick = () => { armed = !armed; $('al').classList.toggle('on', armed); if (armed) toast('Tap the chart where you want the alert'); };
-$('ac').onclick = async () => { await api(`/api/alerts?src=${st.src}&symbol=${encodeURIComponent(st.sym)}`, { method: 'DELETE' }).catch(() => {}); loadAlerts(); };
 
 /* ---------- controls ---------- */
 const save = () => localStorage.setItem('fx', JSON.stringify({ src: st.src, sym: st.sym, tf: st.tf }));
@@ -509,5 +493,6 @@ styleLines(); connect();
   setSource(ok(st.src) ? st.src : sources.find((x) => x.configured).id);
 })();
 </script>
+<script src="/alerts-ui.js"></script>
 </body>
 </html>

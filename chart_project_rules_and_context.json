@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 16,
+    "revision": 17,
     "updated": "2026-12-11",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -81,7 +81,7 @@
       "since_revision": 1,
       "status": "active",
       "title": "Alerts persisted server-side",
-      "decision": "Alerts live in git-ignored alerts.json, belong to the source they were set on, and notify via termux-notification.",
+      "decision": "Alerts live in git-ignored alerts.json, belong to the source they were set on, and notify via termux-notification. Fired one-shot alerts are kept as triggered until deleted.",
       "rationale": "Must work with the tab closed while Termux runs."
     },
     "candle_accuracy": {

@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { norm, fail, withPriority } from './providers/util.js';
 import ctrader from './providers/ctrader.js';
@@ -14,7 +14,7 @@ import { r2FromEnv } from './r2.js';
 import { createBarCache } from './barcache.js';
 import { createGate, createLast } from './startup.js';
 import { createThrottle } from './backpressure.js';
-import { createAlertBook } from './alerts.js';
+import { createAlertBook, arm, fields } from './alerts.js';
 
 const env = process.env;
 const PORT = +env.PORT || 3000;
@@ -127,12 +127,12 @@ const book = createAlertBook(saved); // indexed by src:symbol, see alerts.js
 const saveAlerts = () => writeFileSync(AFILE, JSON.stringify(book.list()));
 
 function checkAlerts(src, sym, bid) {
-  const hit = book.take(src, sym, bid);
-  if (!hit.length) return;
+  const hits = book.take(src, sym, bid);
+  if (!hits.length) return;
   saveAlerts();
-  for (const a of hit) {
-    release(src, sym);
-    const text = `${sym} ${a.dir > 0 ? 'rose to' : 'fell to'} ${a.price} (${providers.get(src).label})`;
+  for (const { alert: a, dir } of hits) {
+    if (a.status !== 'active') release(src, sym);
+    const text = `${sym} ${dir > 0 ? 'rose to' : 'fell to'} ${a.price} (${providers.get(src).label})${a.note ? ` · ${a.note}` : ''}`;
     spawn('termux-notification', ['--title', 'Price alert', '--content', text, '--vibrate', '300,200,300'], { stdio: 'ignore' }).on('error', () => {});
     broadcast({ alert: a, text });
   }
@@ -142,6 +142,7 @@ function checkAlerts(src, sym, bid) {
 const page = readFileSync(here('./public/index.html'));
 const comparePage = readFileSync(here('./public/compare.html'));
 const candlesJs = readFileSync(here('./public/candles.js'));
+const alertsUi = readFileSync(here('./public/alerts-ui.js'));
 const lib = readFileSync(here('./node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js'));
 const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
 const readBody = (req) => new Promise((ok, no) => {
@@ -175,6 +176,8 @@ const server = http.createServer(async (req, res) => {
       }
       case '/candles.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(candlesJs);
+      case '/alerts-ui.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(alertsUi);
       case '/lw.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'max-age=86400' }); return res.end(lib);
       case '/api/sources':
@@ -193,18 +196,31 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { bars: await withPriority(q.get('pri'), () => p.bars(sym, tf, to, count)) });
       }
       case '/api/alerts': {
+        const quote = (a) => quotes.get(`${a.src}:${a.symbol}`)?.b;
+        const found = () => { const a = book.get(q.get('id')); if (!a) throw fail('Alert no longer exists', 404); return a; };
+        let changed;
         if (req.method === 'POST') {
-          const { src, symbol, price } = await readBody(req), p = await useReady(src), n = norm(symbol), bid = quotes.get(`${src}:${n}`)?.b;
-          if (!(price > 0) || !(await p.symbols()).includes(n)) throw fail('Bad alert', 400);
-          if (!bid) throw fail('No live price yet for ' + n, 409);
-          book.add({ id: Date.now().toString(36), src, symbol: n, price: +price, dir: price > bid ? 1 : -1 });
-          retain(src, n); saveAlerts();
+          const body = await readBody(req), p = await useReady(body.src), n = norm(body.symbol), o = fields(body);
+          if (!o.price || !(await p.symbols()).includes(n)) throw fail('Bad alert', 400);
+          changed = book.add(arm({ id: randomUUID().slice(0, 8), src: p.id, symbol: n, cond: 'cross', created: Date.now(), ...o, status: 'active' }, quotes.get(`${p.id}:${n}`)?.b));
+          retain(p.id, n);
+        } else if (req.method === 'PATCH') {
+          const o = fields(await readBody(req)), a = found(), was = a.status === 'active';
+          const rearm = (o.price !== undefined && o.price !== a.price) || (o.cond && o.cond !== a.cond) || (o.status === 'active' && !was);
+          if (o.status === 'active') use(a.src);
+          Object.assign(a, o);
+          if (rearm) { arm(a, quote(a)); delete a.firedAt; }
+          if (rearm && o.status === undefined && a.status === 'triggered') a.status = 'active'; // moving a fired alert sets it again
+          book.reindex(a);
+          if (!was && a.status === 'active') retain(a.src, a.symbol);
+          if (was && a.status !== 'active') release(a.src, a.symbol);
+          changed = a;
         } else if (req.method === 'DELETE') {
-          const src = q.get('src'), n = norm(q.get('symbol'));
-          for (const _ of book.removeAll(src, n)) release(src, n);
-          saveAlerts();
+          changed = book.remove(found().id);
+          if (changed.status === 'active') release(changed.src, changed.symbol);
         }
-        return json(res, 200, book.list());
+        if (changed) { saveAlerts(); broadcast({ alerts: true }); }
+        return json(res, 200, book.list().map((a) => ({ ...a, bid: quote(a) })));
       }
       default:
         return json(res, 404, { error: 'Not found' });
@@ -244,7 +260,8 @@ wss.on('connection', (c) => {
 
 /* Resume watching the symbols that still have alerts */
 for (const a of book.list()) {
-  try { use(a.src); retain(a.src, a.symbol); } catch (e) { log(`dropping alert: ${e.message}`); book.remove(a); }
+  if (a.status !== 'active') continue;
+  try { use(a.src); retain(a.src, a.symbol); } catch (e) { log(`pausing alert: ${e.message}`); a.status = 'paused'; book.reindex(a); }
 }
 
 /* Warm start: connect the source shown last time right away, and once it is up watch that symbol, so the first page
