@@ -112,7 +112,7 @@ test('oanda: new streams start at least the minimum gap apart', async () => {
 });
 
 test('oanda: a new stream that fails leaves the working one alone and is tried again', async () => {
-  const { p, ticks, states, logs } = await make();
+  const { p, ticks, states, logs } = await make({ OANDA_RETRY_MS: '600' }); // long enough to look at the old stream before the retry replaces it, even on a busy machine
   p.watch('EURUSD');
   assert.ok(await until(() => ticks.length > 0));
   plan.push({ status: 500 });
@@ -121,6 +121,7 @@ test('oanda: a new stream that fails leaves the working one alone and is tried a
   assert.equal(conns[0].open, true, 'the old stream was not closed because of the failure');
   assert.deepEqual(states.filter((v) => v === false), [], 'still connected, so no "down" status');
   assert.ok(await until(() => ticks.some((t) => t.sym === 'XAUUSD')), 'the retry worked');
+  assert.ok(await until(() => open().length === 1), 'the old stream is closed once the retry took over');
   assert.deepEqual(open().map((c) => c.list), [['EUR_USD', 'XAU_USD']]);
 });
 

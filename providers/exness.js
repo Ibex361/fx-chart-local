@@ -60,7 +60,7 @@ export default function exness({ env, emit, status, log }) {
   }
 
   /* Exness rate-limits requests (HTTP 429), so candle calls go through one queue per account with a small gap (see
-     lane.js: live syncs and first paints go before prefetch and older-bars pages), retry politely when told to
+     lane.js: live syncs and first paints go before older-bars pages), retry politely when told to
      wait, and identical recent requests are shared. */
   const GAP = +env.EXNESS_MIN_GAP_MS || 400;
   const { lane, recent } = laneOf(account, GAP); // recent: key -> { t, p, ticket } : shares identical bars() calls made within a few seconds
@@ -183,7 +183,7 @@ export default function exness({ env, emit, status, log }) {
     bars(sym, tf, to, count) {
       need();
       const latest = to >= Date.now() - 5000, k = `${sym}|${tf}|${count}|${latest ? 'latest' : to}`, hit = recent.get(k);
-      const prio = priority(); // 'low' for prefetch and older-bars pages, see util.js
+      const prio = priority(); // 'low' for older-bars pages, see util.js
       if (hit && Date.now() - hit.t < (latest ? 3000 : 60000)) {
         if (prio === 'high') hit.ticket.prio = 'high'; // someone is now waiting on a job that was started as background work
         return hit.p;

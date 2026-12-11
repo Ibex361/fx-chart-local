@@ -78,14 +78,7 @@ The first open after starting the server waits only for the broker's own connect
   the next start that source connects at once and its symbol is watched for a minute, so by the time the page opens
   the connection and the price stream are already up. Add `WARM_START=off` to `.env` to turn this off.
 
-## Prefetch and slow connections
-- **Neighbouring timeframes:** a couple of seconds after the chart has settled, the page quietly reads the next larger
-  and next smaller timeframe of the same symbol and saves them like any other bars (see Bar cache). Tapping one then
-  paints at once and fetches only the newest bars. It runs only while the tab is visible, one request at a time, after
-  live syncs and older-bars requests, stops the moment you change source, symbol or timeframe, does at most 16 reads
-  per visit, and says nothing if one fails. Its requests are marked low priority (see Exness below). Not used with the
-  browser's data-saver setting. To turn it off, run
-  `localStorage.setItem('prefetch','off')` in the browser console.
+## Older bars and slow connections
 - **Older bars sooner:** scrolling back now requests the next page of history while 200 bars are still off-screen
   (it was 30), so the edge of the data is rarely reached.
 - **Slow phone connection:** if the browser cannot take prices as fast as they arrive (weak signal, phone asleep),
@@ -95,7 +88,7 @@ The first open after starting the server waits only for the broker's own connect
   the next broker sync, as after any dropped tick.
 - **Exness requests:** Exness limits how fast candles can be asked for, so every Exness call (and every
   "Exness + ..." source, which shares the account) waits in one queue, `EXNESS_MIN_GAP_MS` apart (400 ms by default).
-  The first paint of a chart and the live sync now go first; prefetch and older-bars pages go behind them. They are
+  The first paint of a chart and the live sync now go first; older-bars pages go behind them. They are
   never starved: one that has waited 5 s, or been passed by three others in a row, goes next. A request that is
   already running is never interrupted, and the 429 back-off is unchanged.
 - **OANDA symbol switches:** OANDA's price stream takes a fixed list of symbols, so a switch needs a new stream. The

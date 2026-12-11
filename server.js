@@ -189,7 +189,7 @@ const server = http.createServer(async (req, res) => {
         const p = await useReady(q.get('src')), sym = norm(q.get('symbol')), tf = q.get('tf');
         if (!p.tfs.includes(tf)) throw fail(`${p.label} has no ${tf} timeframe`, 400);
         const count = Math.min(+q.get('count') || 1000, 5000), to = +q.get('to') || Date.now();
-        // pri=low (prefetch, older bars) queues behind what the chart is waiting on, for sources that pace their requests
+        // pri=low (older bars) queues behind what the chart is waiting on, for sources that pace their requests
         return json(res, 200, { bars: await withPriority(q.get('pri'), () => p.bars(sym, tf, to, count)) });
       }
       case '/api/alerts': {

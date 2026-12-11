@@ -2,8 +2,8 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 15,
-    "updated": "2026-12-10",
+    "revision": 16,
+    "updated": "2026-12-11",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
   "environment": {
@@ -149,7 +149,9 @@
     },
     "prefetch": {
       "since_revision": 13,
-      "status": "active",
+      "status": "retired",
+      "retired_revision": 16,
+      "retired_reason": "Neighbouring-timeframe prefetch removed: saved bars already cover timeframes that were opened, and the background reads cost broker requests. Older-bars loading continues under older_bars.",
       "title": "Prefetch is lowest priority and only writes to the saved bars",
       "decision": "After the chart settles, the page reads the next larger and smaller timeframe into the saved bars (IndexedDB), one request at a time, only while visible, never while a broker sync or older-bars request is running, sent as pri=low, cancelled on any source, symbol or timeframe change, at most 16 per visit, silent on error, off with the browser data saver or localStorage prefetch=off. It never draws and never changes the chart's bars. Older bars are requested (pri=low) when fewer than 200 are off-screen to the left.",
       "rationale": "A tap on a timeframe paints from saved bars and fetches only the newest, without ever competing with live data for the broker."
@@ -158,7 +160,7 @@
       "since_revision": 14,
       "status": "active",
       "title": "Exness candle calls share one prioritised lane per account",
-      "decision": "providers/lane.js orders the account's candle calls: high (first paint, live sync) before low (pri=low: prefetch, older bars). A running call is never interrupted. A low call that waited 5 s, or was passed by 3 high ones, goes next. A low job is promoted when a high request asks for the same bars. Gap and 429 back-off stay shared by every Exness-based source. Priority travels with the request (AsyncLocalStorage, util.js), not through bars() arguments.",
+      "decision": "providers/lane.js orders the account's candle calls: high (first paint, live sync) before low (pri=low: older bars). A running call is never interrupted. A low call that waited 5 s, or was passed by 3 high ones, goes next. A low job is promoted when a high request asks for the same bars. Gap and 429 back-off stay shared by every Exness-based source. Priority travels with the request (AsyncLocalStorage, util.js), not through bars() arguments.",
       "rationale": "One rate limit per account: live data must not queue behind background reads, which still finish. Tests: test/lane.test.mjs, test/exness-lane.test.mjs."
     },
     "oanda_stream": {
@@ -167,6 +169,13 @@
       "title": "OANDA's stream is replaced make-before-break, at most 2 a second",
       "decision": "The pricing stream lists the watched symbols and only those. A change opens a new stream in the next event-loop turn; the old one stays active until the new one's first line arrives, then closes. Only the active stream's prices are used, and only for watched symbols. A failed new stream leaves the old one alone and is retried. New streams start at least OANDA_MIN_GAP_MS (500) apart.",
       "rationale": "OANDA allows about 2 new streams a second. Alert symbols must not lose prices while the chart switches. Tests: test/oanda-stream.test.mjs."
+    },
+    "older_bars": {
+      "since_revision": 16,
+      "status": "active",
+      "title": "Older bars are loaded ahead of the scroll, lowest priority",
+      "decision": "The page requests the next 1000 older bars (pri=low) when fewer than 200 bars are off-screen to the left, one request at a time, and draws them without moving the view. Nothing else is fetched in the background.",
+      "rationale": "A scroll back should not reach the edge of the data, and background reads must not compete with live data for the broker."
     }
   }
 }

@@ -2,7 +2,7 @@
 
    Requests run one at a time, at least `gap` ms apart (the same pacing as before). What changes is who goes next:
    - 'high' (the default): what the chart is waiting on right now: the first paint of a chart and the live sync.
-   - 'low': background work the user is not waiting on: prefetch and older-bars pages.
+   - 'low': background work the user is not waiting on: older-bars pages.
    The next request is the oldest high one, so a live sync no longer waits behind a queue of history pages. A request
    already running is never interrupted. Low requests cannot starve: one that has waited `age` ms goes first, and so
    does the oldest low one after `streak` high ones in a row while any low one waits.
