@@ -1,6 +1,5 @@
 import http from 'node:http';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { norm, fail, withPriority } from './providers/util.js';
@@ -13,7 +12,6 @@ import { BORROW_FROM, exnessPlus, LEGACY_IDS } from './providers/exness-ext.js';
 import { r2FromEnv } from './r2.js';
 import { createBarCache } from './barcache.js';
 import { createGate, createLast } from './startup.js';
-import { chime } from './chime.js';
 import { createNotifier } from './notify.js';
 import { createThrottle } from './backpressure.js';
 import { createAlertBook, arm, fields } from './alerts.js';
@@ -128,15 +126,11 @@ try {
 const book = createAlertBook(saved); // indexed by src:symbol, see alerts.js
 const saveAlerts = () => writeFileSync(AFILE, JSON.stringify(book.list()));
 
-// ALERT_SOUND in .env: your own audio file instead of the built-in chime
-const sound = env.ALERT_SOUND || fileURLToPath(here('./alert-sound.wav'));
-if (!env.ALERT_SOUND) writeFileSync(sound, chime());
-const notifier = createNotifier({ sound, log }); // see notify.js; creates the channel now
+const notifier = createNotifier(); // see notify.js; creates the channel now
 
 function checkAlerts(src, sym, bid, ts) {
   const hits = book.take(src, sym, bid);
   if (!hits.length) return;
-  notifier.ring(); // first: the fastest signal
   const age = ts ? `${Date.now() - ts} ms` : 'unknown';
   for (const { alert: a, dir } of hits) {
     if (a.status !== 'active') release(src, sym);
