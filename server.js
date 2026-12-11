@@ -147,6 +147,8 @@ const comparePage = readFileSync(here('./public/compare.html'));
 const candlesJs = readFileSync(here('./public/candles.js'));
 const alertsUi = readFileSync(here('./public/alerts-ui.js'));
 const pickersJs = readFileSync(here('./public/pickers.js'));
+const indicatorsJs = readFileSync(here('./public/indicators.js'));
+const indicatorsUi = readFileSync(here('./public/indicators-ui.js'));
 const lib = readFileSync(here('./node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js'));
 const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
 const readBody = (req) => new Promise((ok, no) => {
@@ -184,6 +186,10 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(alertsUi);
       case '/pickers.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(pickersJs);
+      case '/indicators.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(indicatorsJs);
+      case '/indicators-ui.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(indicatorsUi);
       case '/lw.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'max-age=86400' }); return res.end(lib);
       case '/api/sources':

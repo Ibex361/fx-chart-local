@@ -139,6 +139,16 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
   Keep `.env` private.
 - If something fails, the error shows on screen and in the terminal log (`[oanda] ...`).
 
+## Indicators
+Tap the indicators button in the toolbar (or press `i`) to add RSI, VWAP, EMA, SMA or the EMA cloud. Tap an
+indicator's name in the chart legend for its settings (inputs and style tabs, defaults, remove); the eye hides it and
+the cross removes it. RSI gets its own pane under the price; several can be added (at most 12). Choices are kept in
+this browser (localStorage `ind`); the old EMA-cloud settings are carried over. A new indicator is one `register()`
+call in `public/indicators.js`: the dialogs, legend, panes and saving read its description.
+- EMA, SMA and RSI start from the plain average of the first `length` values, as TradingView does; RSI is Wilder's.
+- VWAP restarts every day, week or month (setting) and has optional standard-deviation bands. Bars without volume add nothing.
+- A live tick recalculates only the newest bar of each visible indicator; hidden ones cost nothing.
+
 ## Layout
 ```
 server.js              HTTP + browser WebSocket, alerts, subscriptions
@@ -153,6 +163,8 @@ barcache.js            closed-bar cache on top of r2.js, wraps each source's bar
 providers/*.js         one file per source: ctrader, deriv, oanda, capital, exness, exness-ext (+ util.js)
 public/index.html      chart UI
 public/candles.js      candle engine: pure functions shared by the page and the tests
+public/indicators.js   indicator registry and maths (EMA, SMA, RSI, VWAP, EMA cloud): pure functions, shared with the tests
+public/indicators-ui.js  add dialog, per-indicator settings, legend rows, series and panes
 public/compare.html    /compare page: Exness bars next to the rebuilt borrowed history of the same window
 feed-offsets.json      per-symbol price offsets for the borrowed-history sources
 tools/*.mjs            measuring and diagnostic tools (npm run compare, audit, rebuild-check, ...)

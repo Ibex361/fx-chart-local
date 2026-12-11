@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 21,
+    "revision": 22,
     "updated": "2026-12-11",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -190,6 +190,13 @@
       "title": "Bar countdown and daily change follow the broker",
       "decision": "The countdown is a price-axis tag under the last price: newest broker bar start + timeframe length, minus the page clock; hidden when unsynced, off screen, or past its end with no new bar. Daily change is last price against the previous close of the broker's D1 bars: read from the chart on D1, else 3 D1 bars once per source and symbol (pri=low), re-read only after the day's nominal end, at most once a minute (ten when nothing newer). Never derived from intraday bars. Shown in the toolbar and the tab title.",
       "rationale": "Day boundaries differ per source (candle_accuracy). One small low-priority request keeps the live path free. Helpers and tests: Candles.closesIn, clock, dayChange, dayRef."
+    },
+    "indicator_registry": {
+      "since_revision": 22,
+      "status": "active",
+      "title": "Indicators are a registry; the UI reads their descriptions",
+      "decision": "Indicators live in public/indicators.js (pure maths, no DOM; globalThis.Indicators) as register() descriptions: inputs, plots, fills, pane. public/indicators-ui.js builds the add dialog, settings sheet, legend and series from them, so a new indicator needs no UI code. EMA, SMA and RSI seed with the SMA of the first length values (nothing drawn earlier); RSI is Wilder's; VWAP resets per session with weighted standard-deviation bands. compute(bars, p, st, from) is incremental: a live tick recalculates only the newest bar. Hidden indicators own no series and are never computed. RSI-type indicators get their own Lightweight Charts pane. Settings persist in localStorage ind.",
+      "rationale": "Accuracy must match TradingView and live ticks must stay O(1). Tests: test/indicators.test.mjs."
     }
   }
 }

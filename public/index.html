@@ -31,7 +31,7 @@ button.on{background:#2962ff;border-color:#2962ff}
 @media (max-width:420px){.quote .qa{display:none}.tb-two small{max-width:30vw}}
 .sep{width:1px;height:22px;margin:0 4px;background:var(--ln);flex:none}.grow{flex:1}
 #dot{width:8px;height:8px;border-radius:50%;background:#ef5350;flex:none}#dot.up{background:#26a69a;box-shadow:0 0 0 3px #26a69a26}
-#al{position:relative;width:40px;padding:0;justify-content:center}
+#al,#indbtn{position:relative;width:40px;padding:0;justify-content:center}
 #al-n{position:absolute;top:3px;right:1px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#2962ff;color:#fff;font-size:10px;line-height:16px;font-weight:650;text-align:center}
 button.tb.on{background:#1a2540;color:#8ab4ff}
 
@@ -100,6 +100,9 @@ dialog input[type=color]{padding:0;height:30px}
     <b id="tfb-v"></b>
     <svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
   </button>
+  <button id="indbtn" class="tb" aria-haspopup="dialog" title="Indicators (i)" aria-label="Indicators">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16.5l4.5-5 3.5 3 4-6 2.5 3"/><path d="M17.5 5v6M14.5 8h6" transform="translate(1 -1) scale(.9)"/><path d="M3 20h18"/></svg>
+  </button>
   <span class="grow"></span>
   <div id="quote" class="quote" hidden title="Last price and change since the previous daily close"><b id="q-p"></b><small><span id="q-a" class="qa"></span><span id="q-c"></span></small></div>
   <button id="al" class="tb" title="Alerts" aria-label="Alerts">
@@ -111,39 +114,25 @@ dialog input[type=color]{padding:0;height:30px}
   <div id="chart"></div>
   <div id="legend">
     <div><b id="l-s"></b> <span class="m" id="l-t"></span> &nbsp;O<span id="l-o"></span> H<span id="l-h"></span> L<span id="l-l"></span> C<span id="l-c"></span> <span id="l-ch"></span> <span class="m" id="l-x"></span> <span id="l-vw">&nbsp;<span class="m">Vol</span> <span id="l-v"></span></span></div>
-    <div><span class="m">EMA</span> <span id="l-n"></span> <span id="l-f" style="color:#2962ff"></span> <span id="l-w" style="color:#ff6d00"></span>
-      <button id="eye" title="Show / hide">👁</button><button id="gear" title="Settings">⚙</button></div>
+    <div id="ind-ov"></div>
   </div>
 </div>
-<dialog id="dlg">
-  <b>EMA cloud</b>
-  <label>Fast length<input id="c-fast" type="number" min="1" max="500"></label>
-  <label>Slow length<input id="c-slow" type="number" min="1" max="500"></label>
-  <label>Fast line<input id="c-fc" type="color"></label>
-  <label>Slow line<input id="c-sc" type="color"></label>
-  <label>Cloud up<input id="c-up" type="color"></label>
-  <label>Cloud down<input id="c-dn" type="color"></label>
-  <label>Cloud opacity<input id="c-op" type="range" min="0" max="0.6" step="0.01"></label>
-  <label>Line width<input id="c-w" type="number" min="1" max="4"></label>
-  <label>Saved bars<button id="c-clear" type="button">Clear</button></label>
-  <form method="dialog"><button>Close</button></form>
-</dialog>
 <div id="toast"></div>
 <script src="/lw.js"></script>
 <script src="/candles.js"></script>
+<script src="/indicators.js"></script>
 <script>
 'use strict';
-const { createChart, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode, createSeriesMarkers } = LightweightCharts;
+const { createChart, CandlestickSeries, HistogramSeries, CrosshairMode, createSeriesMarkers } = LightweightCharts;
 const $ = (id) => document.getElementById(id);
 const TFS = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400, W1: 604800 };
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const st = { src: '', sym: 'EURUSD', tf: 'M5', ...read('fx', {}) };
 const ups = {}; let sources = [], hasVol = true, countTicks = true; // countTicks: the source's volume is its tick count
 const key = (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
-const cfg = { on: true, fast: 9, slow: 21, fc: '#2962ff', sc: '#ff6d00', up: '#26a69a', dn: '#ef5350', op: 0.18, w: 1, ...read('ema', {}) };
 const UP = '#26a69a', DN = '#ef5350';
 
-let candles = [], F = [], S = [], kF = 0, kS = 0, prec = 5;
+let candles = [], prec = 5;
 let synced = false; // false while saved bars are on screen and the broker's newest bars have not been merged yet
 let gen = 0, loadingMore = false, exhausted = false, dirty = false, raf = 0;
 
@@ -169,44 +158,6 @@ const cs = chart.addSeries(CandlestickSeries, { upColor: UP, downColor: DN, bord
 const sm = createSeriesMarkers ? createSeriesMarkers(cs, []) : null; // seam markers for borrowed history
 const vs = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: '', lastValueVisible: false, priceLineVisible: false });
 vs.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-const lineOpts = { lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false };
-const lf = chart.addSeries(LineSeries, lineOpts);
-const ls = chart.addSeries(LineSeries, lineOpts);
-
-/* EMA cloud: fills between the two lines, coloured by which is on top; draws only the visible bars */
-class Cloud {
-  attached(p) { this.req = p.requestUpdate; }
-  detached() {}
-  update() { this.req && this.req(); }
-  paneViews() {
-    return [{ zOrder: () => 'bottom', renderer: () => ({ draw: (t) => t.useBitmapCoordinateSpace((sc) => this.draw(sc)) }) }];
-  }
-  draw({ context: x, horizontalPixelRatio: hr, verticalPixelRatio: vr }) {
-    const r = chart.timeScale().getVisibleLogicalRange();
-    if (!cfg.on || !r || candles.length < 2) return;
-    const ts = chart.timeScale(), last = candles.length - 1;
-    const a = Math.max(0, Math.floor(r.from) - 1), b = Math.min(last, Math.ceil(r.to) + 1);
-    const pt = (k) => [ts.logicalToCoordinate(k), lf.priceToCoordinate(F[k]), ls.priceToCoordinate(S[k])];
-    x.globalAlpha = cfg.op;
-    for (let i = a; i < b;) {
-      const up = F[i] >= S[i];
-      let j = i;
-      while (j < b && (F[j + 1] >= S[j + 1]) === up) j++;
-      const end = Math.min(j + 1, b), P = [];
-      for (let k = i; k <= end; k++) P.push(pt(k));
-      if (!P.some((p) => p.includes(null))) {
-        x.fillStyle = up ? cfg.up : cfg.dn;
-        x.beginPath();
-        P.forEach((p, n) => (n ? x.lineTo(p[0] * hr, p[1] * vr) : x.moveTo(p[0] * hr, p[1] * vr)));
-        for (let n = P.length - 1; n >= 0; n--) x.lineTo(P[n][0] * hr, P[n][2] * vr);
-        x.closePath(); x.fill();
-      }
-      i = j + 1;
-    }
-  }
-}
-const cloud = new Cloud();
-ls.attachPrimitive(cloud);
 
 /* Bar-close countdown: a second tag on the price axis, stacked under the last-price tag and in its colour (up / down),
    as in the pro charting apps. Drawn by the chart itself, so it follows every pan, zoom and price-scale change.
@@ -240,13 +191,6 @@ setTimeout(cdLoop, 0); // after the whole script has run, so every binding it us
 
 /* ---------- data model ---------- */
 const volPt = (c) => ({ time: c.time, value: c.volume, color: c.close >= c.open ? UP + '66' : DN + '66' });
-const ema = (k) => { let p; return candles.map((c) => (p = p === undefined ? c.close : c.close * k + p * (1 - k))); };
-function emaAll() { kF = 2 / (cfg.fast + 1); kS = 2 / (cfg.slow + 1); F = ema(kF); S = ema(kS); }
-function liveEma(i) {
-  const c = candles[i].close;
-  F[i] = c * kF + (i ? F[i - 1] : c) * (1 - kF);
-  S[i] = c * kS + (i ? S[i - 1] : c) * (1 - kS);
-}
 /* Borrowed history (x: 1 = from the other source's intraday bars, 2 = from its daily bars only) is drawn muted, with a
    marker where Exness's own bars start (and where the daily-only stretch ends). */
 function tint(c) {
@@ -267,14 +211,7 @@ function seamMarks() {
 function paint() {
   cs.setData(candles.map(tint)); seamMarks();
   vs.setData(candles.map(volPt));
-  lf.setData(candles.map((c, i) => ({ time: c.time, value: F[i] })));
-  ls.setData(candles.map((c, i) => ({ time: c.time, value: S[i] })));
-  cloud.update(); legend(); quote();
-}
-function styleLines() {
-  lf.applyOptions({ color: cfg.fc, lineWidth: cfg.w, visible: cfg.on });
-  ls.applyOptions({ color: cfg.sc, lineWidth: cfg.w, visible: cfg.on });
-  $('l-f').style.color = cfg.fc; $('l-w').style.color = cfg.sc; $('l-n').textContent = `${cfg.fast} ${cfg.slow}`;
+  window.Ind?.reset(); legend(); quote(); // indicators: computed once for the whole series
 }
 function digits(bars) {
   let d = 0;
@@ -294,16 +231,17 @@ function apply(m) { // live tick -> forming bar (cheap); drawing is batched per 
   lastTickAt = Date.now(); saveDirty = true;
   if (r === Candles.NEXT) return sync(800);
   const L = candles.length - 1;
-  if (r === Candles.NEW) { F.push(0); S.push(0); sync(2000); } // the bar that just closed gets its exact broker OHLC
-  liveEma(L);
+  if (r === Candles.NEW) sync(2000); // the bar that just closed gets its exact broker OHLC
+  window.Ind?.tick(); // only the newest bar of each indicator
   dirty = true; raf ||= requestAnimationFrame(flush);
 }
 /* The broker's own live bar (cTrader): fixes the open / high / low of the forming bar, or of the one just closed
    (rules in Candles.liveBar). Volume and close are left to the ticks and the sync. */
 function applyBar(b) {
   if (!candles.length || !synced || Candles.liveBar(candles, b) === Candles.NONE) return; // saved bars stay untouched until the broker's newest are merged
-  const L = candles.length - 1;
-  if (candles[L].time !== b.time) cs.update(candles[L - 1]); // the closed bar before the forming one changed
+  const L = candles.length - 1, prev = candles[L].time !== b.time;
+  if (prev) cs.update(candles[L - 1]); // the closed bar before the forming one changed
+  window.Ind?.tick(prev ? L - 1 : L);
   dirty = true; raf ||= requestAnimationFrame(flush);
 }
 function flush() {
@@ -312,8 +250,7 @@ function flush() {
   dirty = false;
   const L = candles.length - 1, c = candles[L];
   cs.update(c); vs.update(volPt(c));
-  lf.update({ time: c.time, value: F[L] }); ls.update({ time: c.time, value: S[L] });
-  cloud.update(); legend(); quote();
+  window.Ind?.flush(); legend(); quote();
 }
 
 /* ---------- daily change ----------
@@ -368,7 +305,7 @@ function legend(i = candles.length - 1) {
   $('l-v').textContent = c.volume;
   const from = cur()?.borrow || 'other source';
   $('l-x').textContent = c.x === 2 ? `· borrowed: ${from} daily, other day boundary` : c.x ? `· borrowed: ${from}` : '';
-  $('l-f').textContent = f(F[i]); $('l-w').textContent = f(S[i]);
+  window.Ind?.legend(i);
 }
 chart.subscribeCrosshairMove((p) => legend(p.time !== undefined && p.logical !== undefined ? Math.min(candles.length - 1, Math.max(0, Math.round(p.logical))) : undefined));
 
@@ -434,7 +371,7 @@ const q = () => `src=${st.src}&symbol=${encodeURIComponent(st.sym)}&tf=${st.tf}`
 function show(bars) { // a full set of bars replaces the chart
   candles = bars; exhausted = false; prec = digits(bars);
   cs.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 1 / 10 ** prec } });
-  emaAll(); paint();
+  paint();
   chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 150), to: candles.length + 8 });
 }
 async function load() {
@@ -482,7 +419,7 @@ async function more() {
     const older = bars.filter((b) => b.time < candles[0].time);
     if (!older.length) { exhausted = true; return; }
     const r = chart.timeScale().getVisibleLogicalRange();
-    candles = older.concat(candles); emaAll(); paint(); saveDirty = true;
+    candles = older.concat(candles); paint(); saveDirty = true;
     if (r) chart.timeScale().setVisibleLogicalRange({ from: r.from + older.length, to: r.to + older.length });
     ok = true;
   } catch (e) { toast(e.message); } finally { loadingMore = false; }
@@ -537,8 +474,8 @@ function adopt(res) {
   saveDirty = true;
   const n0 = candles.length, ts = chart.timeScale(), r = ts.getVisibleLogicalRange();
   candles = res.candles;
-  if (res.tailOnly && candles.length === n0) { liveEma(n0 - 1); dirty = true; return flush(); }
-  emaAll(); paint();
+  if (res.tailOnly && candles.length === n0) { window.Ind?.tick(); dirty = true; return flush(); }
+  paint();
   if (r) { const k = r.to >= n0 - 1 ? candles.length - n0 : 0; ts.setVisibleLogicalRange({ from: r.from + k, to: r.to + k }); } // stay put, or follow the newest bar
 }
 function catchUp() { // after a reconnect or a stay in the background: also fetch the bars that were missed
@@ -627,21 +564,7 @@ window.App = {
 };
 bar();
 
-for (const k of ['fast', 'slow', 'fc', 'sc', 'up', 'dn', 'op', 'w']) {
-  const el = $('c-' + k);
-  el.value = cfg[k];
-  el.oninput = () => {
-    cfg[k] = el.type === 'number' || el.type === 'range' ? +el.value : el.value;
-    if (k === 'fast' || k === 'slow') { if (cfg.fast < 1 || cfg.slow < 1) return; emaAll(); paint(); }
-    styleLines(); cloud.update();
-    localStorage.setItem('ema', JSON.stringify(cfg));
-  };
-}
-$('c-clear').onclick = () => Saved.clear().then(() => toast('Saved bars cleared'));
-$('gear').onclick = () => $('dlg').showModal();
-$('eye').onclick = () => { cfg.on = !cfg.on; styleLines(); cloud.update(); localStorage.setItem('ema', JSON.stringify(cfg)); };
-
-styleLines(); connect();
+connect();
 (async function boot() {
   try { sources = await api('/api/sources'); } catch { return void setTimeout(boot, 1500); }
   for (const x of sources) ups[x.id] = x.up;
@@ -651,6 +574,7 @@ styleLines(); connect();
 })();
 </script>
 <script src="/alerts-ui.js"></script>
+<script src="/indicators-ui.js"></script>
 <script src="/pickers.js"></script>
 </body>
 </html>
