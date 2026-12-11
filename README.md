@@ -3,7 +3,8 @@
 Local forex chart for Termux. A small Node server connects to your chosen data source and pushes
 candles and live prices to a fast Lightweight Charts page at http://localhost:3000.
 
-Pick the source from the dropdown at the top-left of the chart. Your choice is remembered.
+Tap the symbol button at the top-left to open the symbol sheet: one tab per source, plus Favourites (star any
+symbol; `/` or Ctrl+K opens it on a keyboard). The button beside it sets the interval. Your choice is remembered.
 
 | Source | Needs | Timeframes | Volume |
 |---|---|---|---|

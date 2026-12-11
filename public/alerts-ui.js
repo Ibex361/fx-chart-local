@@ -25,7 +25,6 @@ window.Alerts = (() => {
 #al-menu{position:absolute;display:none;pointer-events:auto;align-items:center;gap:2px;padding:3px 3px 3px 10px;background:#1b1f27;border:1px solid var(--ln);border-radius:8px;box-shadow:0 4px 14px #0008;white-space:nowrap}
 #al-menu span{max-width:150px;overflow:hidden;text-overflow:ellipsis;margin-right:6px}#al-menu button{width:36px;height:34px;border:0;background:none}
 #al-plus{display:none;width:28px;height:28px;margin-top:-14px;padding:0;border-radius:50%;background:#2962ff;border:0;font-size:18px}
-#al b.n{margin-left:4px;font-size:11px}
 #al-dlg label>*:last-child{width:170px}#al-dlg select{background:#1b1f27;color:var(--fg);border:1px solid var(--ln);border-radius:6px;padding:6px}
 #al-dlg .ah{border:0;padding:8px 0 0;justify-content:flex-end}`));
 
@@ -102,7 +101,7 @@ window.Alerts = (() => {
   function goto(a) {
     if (here(a)) return;
     if (!sources.some((s) => s.id === a.src && s.configured)) return toast('That source is not set up');
-    st.sym = a.symbol; $('sym').value = a.symbol;
+    st.sym = a.symbol;
     if (a.src !== st.src) return setSource(a.src);
     save(); candles = []; load(); subscribe();
   }
@@ -145,7 +144,7 @@ window.Alerts = (() => {
       if (drag?.t !== t) t.line.applyOptions({ price: a.price });
     }
     const active = list.filter((a) => a.status === 'active').length;
-    $('al').replaceChildren('🔔', ...(active ? [el('b', 'n', active)] : []));
+    const nb = $('al-n'); nb.textContent = active || ''; nb.hidden = !active;
     if (panel.classList.contains('open')) renderList();
     place();
   }

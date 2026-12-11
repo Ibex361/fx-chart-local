@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 19,
+    "revision": 20,
     "updated": "2026-12-11",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -176,6 +176,13 @@
       "title": "Older bars are loaded ahead of the scroll, lowest priority",
       "decision": "The page requests the next 1000 older bars (pri=low) when fewer than 200 bars are off-screen to the left, one request at a time, and draws them without moving the view. Nothing else is fetched in the background.",
       "rationale": "A scroll back should not reach the edge of the data, and background reads must not compete with live data for the broker."
+    },
+    "toolbar_pickers": {
+      "since_revision": 20,
+      "status": "active",
+      "title": "Toolbar pickers add no work at start or on the chart's path",
+      "decision": "Symbol, source and interval are chosen in dialogs built on first tap (public/pickers.js); the toolbar is three buttons. The symbol list is requested once per source and page visit (App.symList) and shared by the chart's symbol check and the sheet, so opening the chart's own source costs no request; another source's tab fetches its list only when tapped. The sheet draws only the visible rows. A pick starts the chart load before the dialog closes. Favourites are source|symbol pairs in localStorage favs. No blur, shadow or animation beyond a 160 ms fade.",
+      "rationale": "Opening a chart must stay as fast as before. Measured at 4x CPU slowdown with 3000 symbols: sheet opens in about 85 ms, 24 row nodes, steady frames while scrolling. Tests: test/pickers.test.mjs."
     }
   }
 }

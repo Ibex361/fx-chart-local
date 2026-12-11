@@ -2,33 +2,107 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <title>FX Chart</title>
 <style>
 :root{color-scheme:dark;--bg:#0e1116;--fg:#d1d4dc;--mut:#787b86;--ln:#2a2e39}
 *{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:13px system-ui,sans-serif}
 body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
-#bar{display:flex;gap:6px;align-items:center;padding:6px;border-bottom:1px solid var(--ln);overflow-x:auto;white-space:nowrap}
 button,input{background:#1b1f27;color:var(--fg);border:1px solid var(--ln);border-radius:6px;padding:6px 9px;font:inherit}
-button.on{background:#2962ff;border-color:#2962ff}#sym{width:96px;text-transform:uppercase}#src{background:#1b1f27;color:var(--fg);border:1px solid var(--ln);border-radius:6px;padding:6px 4px;font:inherit}
-#dot{width:9px;height:9px;border-radius:50%;background:#ef5350;flex:none}#dot.up{background:#26a69a}
+button.on{background:#2962ff;border-color:#2962ff}
+[hidden]{display:none!important}
 #wrap{position:relative;flex:1;min-height:0}#chart{position:absolute;inset:0}
 #legend{position:absolute;left:8px;top:6px;z-index:3;pointer-events:none;line-height:1.55;text-shadow:0 0 4px var(--bg)}
 #legend button{pointer-events:auto;padding:0 5px;border:0;background:none;font-size:14px}#legend .m{color:var(--mut)}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2a2e39;padding:10px 14px;border-radius:8px;display:none;z-index:9;width:max-content;max-width:92vw}#toast button{margin-left:12px}
+/* toolbar: instrument | interval ... alerts */
+#bar{display:flex;align-items:center;gap:2px;height:48px;padding:0 6px;border-bottom:1px solid var(--ln);flex:none}
+.tb{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--fg);cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.tb:hover{background:#1b1f27}.tb:active{background:#232834}
+.tb:focus-visible,.tile:focus-visible,.tab:focus-visible,.x:focus-visible,.st:focus-visible{outline:2px solid #2962ff;outline-offset:-2px}
+.chev{width:12px;height:12px;flex:none;color:var(--mut)}
+.tb-sym{min-width:0}
+.tb-two{display:flex;flex-direction:column;align-items:flex-start;gap:1px;line-height:1.1;min-width:0;text-align:left}
+.tb-two b{font-size:15px;font-weight:650;letter-spacing:.2px}
+.tb-two small{font-size:11px;color:var(--mut);max-width:44vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tb-tf b{font-size:14px;font-weight:650;min-width:2.2ch;text-align:left}
+.sep{width:1px;height:22px;margin:0 4px;background:var(--ln);flex:none}.grow{flex:1}
+#dot{width:8px;height:8px;border-radius:50%;background:#ef5350;flex:none}#dot.up{background:#26a69a;box-shadow:0 0 0 3px #26a69a26}
+#al{position:relative;width:40px;padding:0;justify-content:center}
+#al-n{position:absolute;top:3px;right:1px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#2962ff;color:#fff;font-size:10px;line-height:16px;font-weight:650;text-align:center}
+button.tb.on{background:#1a2540;color:#8ab4ff}
+
+/* sheets: bottom sheet on a phone, centred card on a wide screen */
+dialog.sheet{padding:0;max-width:none;width:min(420px,calc(100vw - 24px));border:1px solid var(--ln);border-radius:14px;background:#12161d;color:var(--fg);overflow:hidden}
+dialog.sheet[open]{display:flex;flex-direction:column;animation:sh .16s ease-out}
+dialog.sheet::backdrop{background:#000b}
+@keyframes sh{from{opacity:0;transform:translateY(10px)}}
+@media (prefers-reduced-motion:reduce){dialog.sheet[open]{animation:none}}
+dialog.sym{width:min(600px,calc(100vw - 24px));height:min(640px,84dvh)}
+@media (max-width:640px){
+  dialog.sheet{width:100%;margin:auto 0 0;border-width:1px 0 0;border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+  dialog.sym{height:min(88dvh,780px)}
+}
+.sh-h{display:flex;align-items:center;justify-content:space-between;padding:10px 6px 4px 18px}.sh-h b{font-size:16px;font-weight:650}
+.x{width:40px;height:40px;flex:none;display:grid;place-items:center;padding:0;border:0;border-radius:8px;background:none;color:var(--mut)}
+.x:hover{background:#1b1f27;color:var(--fg)}
+.sh-b{padding:4px 14px 18px}.tg+.tg{margin-top:14px}
+.tl{margin:0 4px 8px;font-size:12px;color:var(--mut)}
+.tt{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:64px;padding:0;border-radius:10px;background:#1b1f27;border:1px solid var(--ln);-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.tile b{font-size:17px;font-weight:650}.tile small{font-size:10.5px;color:var(--mut)}
+.tile:hover{border-color:#3a4050}.tile:active{background:#232834}
+.tile.on{background:#2962ff;border-color:#2962ff}.tile.on small{color:#d3e0ff}
+.sh-s{display:flex;align-items:center;gap:4px;padding:10px 6px 8px 12px;flex:none}
+.sf{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:42px;padding:0 4px 0 12px;border:1px solid var(--ln);border-radius:10px;background:#1b1f27;color:var(--mut)}
+.sf:focus-within{border-color:#2962ff}
+.sf input{flex:1;min-width:0;height:100%;padding:0;border:0;border-radius:0;background:none;color:var(--fg);font-size:16px;outline:none}
+.sf .x{width:32px;height:32px}
+.tabs{display:flex;flex:none;overflow-x:auto;padding:0 6px;border-bottom:1px solid var(--ln);scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:none;display:flex;align-items:center;gap:6px;height:42px;padding:0 12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);font-weight:550;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.tab.on{background:none;color:var(--fg);border-bottom-color:#2962ff}.tab.off{opacity:.5}
+dialog.sheet:focus{outline:none}
+.td{width:6px;height:6px;border-radius:50%;background:#4a4f5c}.td.up{background:#26a69a}
+.ts{display:grid}.ts svg{width:15px;height:15px;fill:#f5a623}
+.sl{position:relative;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}#sy-in{position:relative}
+.r{position:absolute;left:0;right:0;top:0;height:56px;display:flex;align-items:center;gap:8px;padding:0 4px 0 16px;border-bottom:1px solid #1a1e26;cursor:pointer;contain:layout paint;-webkit-tap-highlight-color:transparent}
+.r:hover{background:#171c26}.r.hi{background:#1b2130}.r.cur{background:#162036;box-shadow:inset 3px 0 0 #2962ff}
+.rt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.rt b{font-size:15px;font-weight:650;letter-spacing:.2px}
+.rt small{font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.r.nd .rt small{display:none}
+.rs{max-width:42%;padding:2px 7px;border:1px solid var(--ln);border-radius:6px;background:#1b1f27;color:var(--mut);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st{width:44px;height:44px;flex:none;display:grid;place-items:center;padding:0;border:0;border-radius:8px;background:none;color:#4a4f5c}
+.st svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}.st:hover{color:#8a8f9a}.st.on{background:none;color:#f5a623}.st.on svg{fill:currentColor}
+.sy-m{flex:1;display:grid;place-items:center;padding:24px}
+.nb{display:flex;flex-direction:column;align-items:center;gap:6px;max-width:300px;text-align:center;color:var(--mut)}.nb b{color:var(--fg);font-size:15px}
+.nb .big svg{width:34px;height:34px;fill:none;stroke:#4a4f5c;stroke-width:1.4}
+.nb.busy::after{content:'';width:22px;height:22px;margin-top:8px;border:2px solid var(--ln);border-top-color:#2962ff;border-radius:50%;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.nb.busy::after{animation-duration:2.4s}}
 dialog{background:#161a22;color:var(--fg);border:1px solid var(--ln);border-radius:10px;width:min(340px,92vw)}
 dialog label{display:flex;justify-content:space-between;align-items:center;margin:8px 0}dialog input{width:120px}
 dialog input[type=color]{padding:0;height:30px}
 </style>
 </head>
 <body>
-<div id="bar">
-  <select id="src" title="Data source"></select>
-  <input id="sym" list="syms" autocomplete="off" spellcheck="false"><datalist id="syms"></datalist>
-  <span id="tfs"></span>
-  <button id="al" title="Alerts">🔔</button>
-  <span id="dot" title="Connection"></span>
-</div>
+<header id="bar" role="toolbar" aria-label="Chart controls">
+  <button id="symbtn" class="tb tb-sym" aria-haspopup="dialog" title="Symbol and source (/)">
+    <span id="dot" title="Connection"></span>
+    <span class="tb-two"><b id="sb-s"></b><small id="sb-x">&nbsp;</small></span>
+    <svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
+  </button>
+  <i class="sep"></i>
+  <button id="tfbtn" class="tb tb-tf" aria-haspopup="dialog" title="Interval">
+    <b id="tfb-v"></b>
+    <svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
+  </button>
+  <span class="grow"></span>
+  <button id="al" class="tb" title="Alerts" aria-label="Alerts">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17h12l-1.5-2V10a4.5 4.5 0 0 0-9 0v5z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+    <b id="al-n" hidden></b>
+  </button>
+</header>
 <div id="wrap">
   <div id="chart"></div>
   <div id="legend">
@@ -343,7 +417,7 @@ async function more() {
 chart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (r && r.from < MORE_AT) more(); });
 
 let sock;
-const dot = () => ($('dot').className = ups[st.src] ? 'up' : '');
+const dot = () => { $('dot').className = ups[st.src] ? 'up' : ''; App.onDots?.(); };
 const subscribe = () => st.src && sock && sock.readyState === 1 && sock.send(JSON.stringify({ sub: st.sym, src: st.src, tf: st.tf }));
 function connect() {
   sock = new WebSocket(`ws://${location.host}/ws`);
@@ -404,20 +478,21 @@ setInterval(() => { if (!(hasVol && !countTicks) && Date.now() - syncAt < SYNC_M
 document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUp(); });
 
 /* ---------- controls ---------- */
-const save = () => localStorage.setItem('fx', JSON.stringify({ src: st.src, sym: st.sym, tf: st.tf }));
-const tfBox = $('tfs'), srcBox = $('src');
 const cur = () => sources.find((x) => x.id === st.src);
-const mark = () => tfBox.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tf === st.tf));
+function bar() { // the toolbar's labels: a few text writes
+  $('sb-s').textContent = st.sym; $('sb-x').textContent = cur()?.label || '\u00a0'; $('tfb-v').textContent = st.tf;
+  $('symbtn').setAttribute('aria-label', `Symbol ${st.sym}${cur() ? ', ' + cur().label : ''}. Change symbol or source`);
+  $('tfbtn').setAttribute('aria-label', `Interval ${st.tf}. Change interval`);
+}
+const save = () => { localStorage.setItem('fx', JSON.stringify({ src: st.src, sym: st.sym, tf: st.tf })); bar(); };
+const tfList = () => (cur() ? cur().tfs.filter((k) => TFS[k]) : []);
 function buildTfs() {
-  const tfs = cur().tfs.filter((k) => TFS[k]);
+  const tfs = tfList();
   if (!tfs.includes(st.tf)) st.tf = tfs.includes('M5') ? 'M5' : tfs[0];
-  tfBox.replaceChildren(...tfs.map((k) => {
-    const b = document.createElement('button');
-    b.textContent = b.dataset.tf = k;
-    b.onclick = () => { st.tf = k; mark(); save(); candles = []; load(); subscribe(); };
-    return b;
-  }));
-  mark();
+}
+function setTf(k) {
+  if (k === st.tf || !tfList().includes(k)) return;
+  st.tf = k; save(); candles = []; load(); subscribe();
 }
 function volume() {
   hasVol = cur().volume;
@@ -430,9 +505,16 @@ function volume() {
    need the list) and subscribe to live prices at once. The server holds a request for a source that is still
    connecting until it is ready, so there is no polling here; a symbol the source does not have is replaced when
    the list arrives. */
+/* One symbol-list request per source and page visit; the chart's own source fetches it at start and the symbol sheet reuses it. */
+const symCache = new Map();
+function symList(id) {
+  let p = symCache.get(id);
+  if (!p) { p = api(`/api/symbols?src=${id}`); symCache.set(id, p); p.catch(() => symCache.get(id) === p && symCache.delete(id)); }
+  return p;
+}
 let sg = 0, symsDone = Promise.resolve(); // symsDone: settles when the symbol list for the current source has been checked
 function setSource(id) {
-  st.src = id; srcBox.value = id; candles = []; const s = ++sg;
+  st.src = id; candles = []; const s = ++sg;
   buildTfs(); volume(); dot(); save();
   symsDone = loadSymbols(id, s);
   load(); subscribe();
@@ -440,7 +522,7 @@ function setSource(id) {
 async function loadSymbols(id, s) {
   let list;
   for (let first = true; ; first = false) {
-    try { list = await api(`/api/symbols?src=${id}`); break; }
+    try { list = await symList(id); break; }
     catch (e) {
       if (s !== sg) return;
       if (first || e.status < 500) toast(e.message);
@@ -451,21 +533,25 @@ async function loadSymbols(id, s) {
   }
   if (s !== sg) return;
   const have = new Set(list);
-  $('syms').replaceChildren(...list.map((v) => Object.assign(document.createElement('option'), { value: v })));
   if (!have.has(key(st.sym))) {
-    st.sym = have.has('EURUSD') ? 'EURUSD' : list[0]; $('sym').value = st.sym; save();
+    st.sym = have.has('EURUSD') ? 'EURUSD' : list[0]; save();
     toast(`Symbol not on ${cur().label}; showing ${st.sym}`);
     candles = []; load(); subscribe();
   }
 }
-srcBox.onchange = () => setSource(srcBox.value);
-
-$('sym').value = st.sym;
-$('sym').onchange = (e) => {
-  const v = key(e.target.value);
-  if (!v) return;
-  st.sym = v; e.target.value = v; save(); candles = []; load(); subscribe();
+/* What the toolbar pickers (pickers.js) use */
+window.App = {
+  st, sources: () => sources, tfs: tfList, setTf, symList, up: (id) => !!ups[id],
+  choose(src, sym) { // symbol (and source) picked in the sheet: the chart starts loading at once
+    sym = key(sym);
+    if (!sources.some((x) => x.id === src && x.configured)) return toast('That source is not set up');
+    if (src === st.src && sym === st.sym) return;
+    st.sym = sym;
+    if (src !== st.src) return setSource(src);
+    save(); candles = []; load(); subscribe();
+  },
 };
+bar();
 
 for (const k of ['fast', 'slow', 'fc', 'sc', 'up', 'dn', 'op', 'w']) {
   const el = $('c-' + k);
@@ -484,15 +570,13 @@ $('eye').onclick = () => { cfg.on = !cfg.on; styleLines(); cloud.update(); local
 styleLines(); connect();
 (async function boot() {
   try { sources = await api('/api/sources'); } catch { return void setTimeout(boot, 1500); }
-  for (const x of sources) {
-    ups[x.id] = x.up;
-    srcBox.append(Object.assign(document.createElement('option'), { value: x.id, disabled: !x.configured, textContent: x.label + (x.configured ? '' : ' (not set up)') }));
-  }
+  for (const x of sources) ups[x.id] = x.up;
   if (st.src === 'exness_ext') st.src = 'exness_ctrader'; // the old name of "Exness + history"
   const ok = (id) => sources.some((x) => x.id === id && x.configured);
   setSource(ok(st.src) ? st.src : sources.find((x) => x.configured).id);
 })();
 </script>
 <script src="/alerts-ui.js"></script>
+<script src="/pickers.js"></script>
 </body>
 </html>
