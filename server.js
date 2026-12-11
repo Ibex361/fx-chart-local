@@ -1,6 +1,5 @@
 import http from 'node:http';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { norm, fail, withPriority } from './providers/util.js';
@@ -13,6 +12,7 @@ import { BORROW_FROM, exnessPlus, LEGACY_IDS } from './providers/exness-ext.js';
 import { r2FromEnv } from './r2.js';
 import { createBarCache } from './barcache.js';
 import { createGate, createLast } from './startup.js';
+import { createNotifier } from './notify.js';
 import { createThrottle } from './backpressure.js';
 import { createAlertBook, arm, fields } from './alerts.js';
 
@@ -126,6 +126,9 @@ try {
 const book = createAlertBook(saved); // indexed by src:symbol, see alerts.js
 const saveAlerts = () => writeFileSync(AFILE, JSON.stringify(book.list()));
 
+const notifier = createNotifier(); // see notify.js
+notifier.channel();
+
 function checkAlerts(src, sym, bid) {
   const hits = book.take(src, sym, bid);
   if (!hits.length) return;
@@ -133,7 +136,7 @@ function checkAlerts(src, sym, bid) {
   for (const { alert: a, dir } of hits) {
     if (a.status !== 'active') release(src, sym);
     const text = `${sym} ${dir > 0 ? 'rose to' : 'fell to'} ${a.price} (${providers.get(src).label})${a.note ? ` · ${a.note}` : ''}`;
-    spawn('termux-notification', ['--title', 'Price alert', '--content', text, '--vibrate', '300,200,300'], { stdio: 'ignore' }).on('error', () => {});
+    notifier.send(text);
     broadcast({ alert: a, text });
   }
 }

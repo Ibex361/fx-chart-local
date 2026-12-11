@@ -141,6 +141,7 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
 ## Layout
 ```
 server.js              HTTP + browser WebSocket, alerts, subscriptions
+notify.js              phone notifications with sound (Termux:API)
 alerts.js              the price alerts, indexed by source and symbol
 public/alerts-ui.js    alerts panel, editor and drag handles
 startup.js             fast start: holds requests until a source is ready; remembers the last source and symbol
