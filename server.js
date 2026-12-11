@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { norm, fail, withPriority } from './providers/util.js';
@@ -12,6 +13,7 @@ import { BORROW_FROM, exnessPlus, LEGACY_IDS } from './providers/exness-ext.js';
 import { r2FromEnv } from './r2.js';
 import { createBarCache } from './barcache.js';
 import { createGate, createLast } from './startup.js';
+import { chime } from './chime.js';
 import { createNotifier } from './notify.js';
 import { createThrottle } from './backpressure.js';
 import { createAlertBook, arm, fields } from './alerts.js';
@@ -107,7 +109,7 @@ function onTick(src, sym, b, a, ts, n) {
   quotes.set(k, { b, a });
   const m = { src, s: sym, t: Math.abs(ts - now) < 120000 ? ts : now, b, a, n }, text = JSON.stringify(m);
   for (const c of wss.clients) if (c.src === src && c.sym === sym) throttle.tick(c, m, text);
-  checkAlerts(src, sym, b);
+  checkAlerts(src, sym, b, ts);
 }
 
 /* The broker's own live bar for one timeframe (a source that has them). Only clients showing that symbol and
@@ -126,19 +128,23 @@ try {
 const book = createAlertBook(saved); // indexed by src:symbol, see alerts.js
 const saveAlerts = () => writeFileSync(AFILE, JSON.stringify(book.list()));
 
-const notifier = createNotifier(); // see notify.js
-notifier.channel();
+// ALERT_SOUND in .env: your own audio file instead of the built-in chime
+const sound = env.ALERT_SOUND || fileURLToPath(here('./alert-sound.wav'));
+if (!env.ALERT_SOUND) writeFileSync(sound, chime());
+const notifier = createNotifier({ sound, log }); // see notify.js; creates the channel now
 
-function checkAlerts(src, sym, bid) {
+function checkAlerts(src, sym, bid, ts) {
   const hits = book.take(src, sym, bid);
   if (!hits.length) return;
-  saveAlerts();
+  notifier.ring(); // first: the fastest signal
+  const age = ts ? `${Date.now() - ts} ms` : 'unknown';
   for (const { alert: a, dir } of hits) {
     if (a.status !== 'active') release(src, sym);
     const text = `${sym} ${dir > 0 ? 'rose to' : 'fell to'} ${a.price} (${providers.get(src).label})${a.note ? ` · ${a.note}` : ''}`;
-    notifier.send(text);
+    notifier.send(text, (ms) => log(`alert ${sym} ${a.price}: tick age ${age}, phone notification ${ms} ms`));
     broadcast({ alert: a, text });
   }
+  saveAlerts(); // after notifying: disk writes never delay an alert
 }
 
 /* ---------- HTTP + browser WebSocket ---------- */

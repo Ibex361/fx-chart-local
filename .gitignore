@@ -1,6 +1,7 @@
 node_modules
 .env
 alerts.json
+alert-sound.wav
 live-check.mjs
 capital-status.mjs
 reports/

@@ -25,7 +25,8 @@ cp ~/storage/downloads/fx-chart-local.zip ~ && unzip fx-chart-local.zip && cd fx
 npm install
 cp .env.example .env && nano .env
 ```
-Install the **Termux:API** app too (for alert notifications). Deriv works with an empty `.env`.
+Install the **Termux:API** app too (for alert notifications), and run `pkg install play-audio` (alert sound; set the
+`FX-alerts` notification category's sound to Silent to avoid hearing two; `ALERT_SOUND` in `.env` picks your own file). Deriv works with an empty `.env`.
 
 ## Run
 ```
@@ -142,6 +143,7 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
 ```
 server.js              HTTP + browser WebSocket, alerts, subscriptions
 notify.js              phone notifications with sound (Termux:API)
+chime.js               the built-in alert sound
 alerts.js              the price alerts, indexed by source and symbol
 public/alerts-ui.js    alerts panel, editor and drag handles
 startup.js             fast start: holds requests until a source is ready; remembers the last source and symbol
