@@ -120,6 +120,24 @@ test('rectangle: fill and border from the style, extends, middle line, eight han
   assert.equal(o.polys[0].fill, null); assert.equal(o.polys[0].stroke, null);
   assert.equal(o.polys[0].pts[1][0], 410); assert.equal(o.lines.length, 1);
 });
+test('rectangle text: Top is above the shape, Bottom below it, Middle inside; left/right follow the edges', () => {
+  const d = D.make('rect', pts([2, 1.1], [6, 1.2])); // x 20..60, y 300..400
+  d.s.text = 'Zone';
+  const t = (va, ha) => { d.s.va = va; d.s.ha = ha; return D.TOOLS.rect.shape(d, ctx()).texts[0]; };
+  let a = t('top', 'left');
+  assert.deepEqual([a.x, a.y, a.align, a.base], [20, 296, 'left', 'bottom']);
+  a = t('bottom', 'right');
+  assert.deepEqual([a.x, a.y, a.align, a.base], [60, 404, 'right', 'top']);
+  a = t('middle', 'center');
+  assert.deepEqual([a.x, a.y, a.align, a.base], [40, 350, 'center', 'middle']);
+  a = t('middle', 'left'); assert.equal(a.x, 26);
+  d.s.extR = true; d.s.extL = true; a = t('top', 'right'); assert.equal(a.x, 400); // stays on the pane when extended
+  a = t('top', 'left'); assert.equal(a.x, 0);
+  d.s.extR = false; d.s.extL = false;
+  const tiny = D.make('rect', pts([2, 1.1], [2.2, 1.1004])); tiny.s.text = 'Zone'; tiny.s.va = 'top';
+  assert.ok(D.TOOLS.rect.shape(tiny, ctx()).texts[0].y < 400 - 0.4 * 1); // above even a tiny rectangle
+});
+
 test('rectangle handles move only what they should', () => {
   const mk = () => D.make('rect', pts([2, 1.1], [6, 1.2]));
   const pt = { t: 1000 + 8 * SPAN, p: 1.3 }, c = ctx();

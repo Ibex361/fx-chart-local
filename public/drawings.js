@@ -208,10 +208,9 @@ globalThis.Drawings = (() => {
       const xl = s.extL ? -10 : Math.min(a[0], b[0]), xr = s.extR ? c.W + 10 : Math.max(a[0], b[0]);
       o.polys.push({ pts: [[xl, yt], [xr, yt], [xr, yb], [xl, yb]], fill: s.fill ? rgba(s.bg, s.op) : null, stroke: s.border ? stroke(s) : null });
       if (s.mid) o.lines.push({ x1: xl, y1: (yt + yb) / 2, x2: xr, y2: (yt + yb) / 2, color: s.color, width: 1, dash: 2 });
-      if (s.text) {
-        const x = s.ha === 'left' ? xl + 6 : s.ha === 'right' ? xr - 6 : (xl + xr) / 2;
-        const y = s.va === 'top' ? yt + 6 : s.va === 'bottom' ? yb - 6 : (yt + yb) / 2;
-        o.texts.push({ x, y, text: [s.text], color: s.tc, size: s.ts, bold: s.tb, italic: s.ti, align: s.ha, base: s.va === 'top' ? 'top' : s.va === 'bottom' ? 'bottom' : 'middle' });
+      if (s.text) { // as on TradingView: Top sits above the shape, Bottom below it, only Middle is inside
+        const lx = Math.max(xl, 0), rx = Math.min(xr, c.W), inset = s.va === 'middle' ? 6 : 0;
+        o.texts.push({ x: s.ha === 'left' ? lx + inset : s.ha === 'right' ? rx - inset : (lx + rx) / 2, y: s.va === 'top' ? yt - 4 : s.va === 'bottom' ? yb + 4 : (yt + yb) / 2, text: [s.text], color: s.tc, size: s.ts, bold: s.tb, italic: s.ti, align: s.ha, base: s.va === 'top' ? 'bottom' : s.va === 'bottom' ? 'top' : 'middle' });
       }
       const [x1, y1, x2, y2] = [a[0], a[1], b[0], b[1]];
       o.handles.push({ k: 'a', x: x1, y: y1 }, { k: 'b', x: x2, y: y1 }, { k: 'c', x: x2, y: y2 }, { k: 'd', x: x1, y: y2 },

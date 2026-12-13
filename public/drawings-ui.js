@@ -47,7 +47,8 @@ window.Draw = (() => {
 
   /* ---------- state ---------- */
   let items = [], loaded = null, sel = null, tool = null, draft = null, layer = null, axisViews = [], saveT = 0;
-  const opts = { stay: false, lock: false, hide: false, magnet: 0, fav: true, ...read('dopt', {}) };
+  const opts = { stay: false, lock: false, hide: false, magnet: 0, fav: true, rmLocked: 'ask', ...read('dopt', {}) };
+  if (!['ask', 'always', 'never'].includes(opts.rmLocked)) opts.rmLocked = 'ask';
   let favs = read('dfav', ['rect', 'hline', 'fib']).filter((k) => D.TOOLS[k]);
   const defs = read('ddef', {});
   const byId = (id) => items.find((d) => d.id === id);
@@ -242,7 +243,7 @@ window.Draw = (() => {
   addEventListener('keydown', (e) => {
     if (e.target.closest?.('input,textarea,select') || document.querySelector('dialog[open]')) return;
     if (e.key === 'Escape') { if (tool || draft) setTool(null); else select(null); }
-    else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); remove(sel); }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); ask(byId(sel)); }
   });
 
   /* ---------- tools and selection ---------- */
@@ -259,6 +260,20 @@ window.Draw = (() => {
     sel = id;
     if (old?.temp && !quiet) dropTemp();
     syncBar(); redraw();
+  }
+  /* Removing a locked drawing asks first, as on TradingView; "Don't show again" keeps the choice (Remove: always, Cancel: never),
+     and the tools dialog can switch it back to asking. */
+  function ask(d, done) {
+    if (!d) return;
+    if (!d.lock || opts.rmLocked === 'always') { remove(d.id); done?.(); return; }
+    if (opts.rmLocked === 'never') { toast('Locked drawing kept: unlock it to remove it'); return; }
+    if (!cfm) {
+      cfm = mkDialog('draw-cfm', 'dwx', `<div class="sh-h"><b>Remove locked drawing?</b><button class="x" data-x aria-label="Cancel">${ICON.x}</button></div><div class="dwp"><div class="lb">This drawing is locked. Removing it can't be undone.</div></div><label class="dwp"><span class="lb">Don't show again</span><input type="checkbox" id="cf-n" aria-label="Don't show again"></label><div class="dwf"><span class="grow"></span><button id="cf-no">Cancel</button><button id="cf-yes" class="dg">Remove</button></div>`);
+      $('cf-no').onclick = () => { if ($('cf-n').checked) { opts.rmLocked = 'never'; saveOpts(); } cfm.close(); };
+      $('cf-yes').onclick = () => { if ($('cf-n').checked) { opts.rmLocked = 'always'; saveOpts(); } const t = cfm._d; cfm.close(); if (t && byId(t.id)) { remove(t.id); cfm._done?.(); } };
+    }
+    cfm._d = d; cfm._done = done; $('cf-n').checked = false;
+    cfm.showModal(); $('cf-no').focus();
   }
   function remove(id) { items = items.filter((d) => d.id !== id); if (sel === id) sel = null; save(); syncBar(); redraw(); }
   function clone(d) {
@@ -280,6 +295,8 @@ window.Draw = (() => {
 #dhint button{width:auto;height:32px;padding:0 10px;font-size:13px}
 dialog.dwd{width:min(460px,calc(100vw - 24px));height:min(640px,86dvh)}
 dialog.dws{width:min(480px,calc(100vw - 24px));max-height:min(82dvh,740px)}
+dialog.dwx{width:min(380px,calc(100vw - 24px))}
+.dwp input[type=checkbox]{width:22px;height:22px;accent-color:#2962ff}
 .dwq{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px 14px 8px}
 .dwq button{display:flex;align-items:center;gap:8px;height:40px;padding:0 10px;font-size:13px;line-height:1.15;border:1px solid var(--ln);border-radius:10px;background:#1b1f27;color:var(--fg);text-align:left;font-size:13px}
 .dwq button.on{background:#1a2540;border-color:#2962ff;color:#8ab4ff}.dwq button small{margin-left:auto;color:var(--mut)}.dwq .dg{color:#ef5350}
@@ -359,7 +376,7 @@ dialog.dws{width:min(480px,calc(100vw - 24px));max-height:min(82dvh,740px)}
       const ds = ibtn('tx', ['\u2014', '\u00b7\u00b7\u00b7', '- -'][d.s.dash], 'Line style', () => { d.s.dash = [2, 0, 1][d.s.dash] ?? 0; change(d); ds.textContent = ['\u2014', '\u00b7\u00b7\u00b7', '- -'][d.s.dash]; });
       kids.push(w, ds, el('i', 'sp'));
     }
-    kids.push(ibtn('', ICON.gear, 'Settings', () => openSettings(d)), ibtn(d.lock ? 'on' : '', d.lock ? ICON.lock : ICON.unlock, d.lock ? 'Unlock' : 'Lock', () => { d.lock = !d.lock; save(); syncBar(); redraw(); }), ibtn('', ICON.copy, 'Clone', () => clone(d)), ibtn('dg', ICON.trash, 'Delete', () => remove(d.id)));
+    kids.push(ibtn('', ICON.gear, 'Settings', () => openSettings(d)), ibtn(d.lock ? 'on' : '', d.lock ? ICON.lock : ICON.unlock, d.lock ? 'Unlock' : 'Lock', () => { d.lock = !d.lock; save(); syncBar(); redraw(); }), ibtn('', ICON.copy, 'Clone', () => clone(d)), ibtn('dg', ICON.trash, 'Delete', () => ask(d)));
     b.hidden = false; b.replaceChildren(...kids);
   }
   let prev = '';
@@ -372,7 +389,7 @@ dialog.dws{width:min(480px,calc(100vw - 24px));max-height:min(82dvh,740px)}
   function change(d) { save(); redraw(); }
 
   /* ---------- the tools dialog ---------- */
-  let dlg = null;
+  let dlg = null, cfm = null;
   function mkDialog(id, cls, html) {
     css();
     const d = el('dialog', 'sheet ' + cls); d.id = id; d.innerHTML = html;
@@ -391,13 +408,20 @@ dialog.dws{width:min(480px,calc(100vw - 24px));max-height:min(82dvh,740px)}
     const quick = (cls, html, on) => { const b = el('button', cls); b.type = 'button'; b.innerHTML = html; b.onclick = on; return b; };
     const sw = (key, label, icon) => quick(opts[key] ? 'on' : '', `${icon}<span>${label}</span>`, () => { opts[key] = !opts[key]; saveOpts(); if (key === 'hide') { select(null); redraw(); } if (key === 'lock') select(null); drawDialog(); });
     let confirm = q._c;
-    const rm = quick('dg', `${ICON.trash}<span>${confirm ? 'Tap again to remove' : 'Remove all'}</span><small>${items.filter((d) => !d.draft).length}</small>`, () => {
+    const gone = (d) => !d.draft && (!d.lock || opts.rmLocked === 'always');
+    const rm = quick('dg', `${ICON.trash}<span>${confirm ? 'Tap again to remove' : 'Remove all'}</span><small>${items.filter(gone).length}</small>`, () => {
       if (!confirm) { q._c = true; drawDialog(); clearTimeout(q._t); q._t = setTimeout(() => { q._c = false; if (dlg.open) drawDialog(); }, 3000); return; }
-      q._c = false; items = items.filter((d) => d.draft); sel = null; save(); syncBar(); redraw(); drawDialog();
+      q._c = false;
+      const kept = items.filter((d) => !d.draft && !gone(d)).length;
+      items = items.filter((d) => !gone(d)); if (sel && !byId(sel)) sel = null;
+      save(); syncBar(); redraw(); drawDialog();
+      if (kept) toast(`${kept} locked drawing${kept > 1 ? 's' : ''} kept`);
     });
+    const RL = { ask: 'Ask', always: 'Always', never: 'Never' };
+    const lk = quick(opts.rmLocked === 'always' ? 'on' : '', `${ICON.lock}<span>Remove locked</span><small>${RL[opts.rmLocked]}</small>`, () => { opts.rmLocked = { ask: 'always', always: 'never', never: 'ask' }[opts.rmLocked]; saveOpts(); drawDialog(); });
     q.replaceChildren(
       quick(opts.magnet ? 'on' : '', `${ICON.magnet}<span>Magnet</span><small>${MAG[opts.magnet]}</small>`, () => { opts.magnet = (opts.magnet + 1) % 3; saveOpts(); drawDialog(); }),
-      sw('stay', 'Stay in drawing mode', ICON.draw), sw('lock', 'Lock all', ICON.lock), sw('hide', 'Hide all', ICON.eye), sw('fav', 'Favourites bar', ICON.star), rm);
+      sw('stay', 'Stay in drawing mode', ICON.draw), sw('lock', 'Lock all', ICON.lock), sw('hide', 'Hide all', ICON.eye), sw('fav', 'Favourites bar', ICON.star), lk, rm);
     q.children[4].onclick = () => { opts.fav = !opts.fav; saveOpts(); favs_(); drawDialog(); };
     const frag = document.createDocumentFragment();
     D.CATS.forEach((name, ci) => {
@@ -422,7 +446,7 @@ dialog.dws{width:min(480px,calc(100vw - 24px));max-height:min(82dvh,740px)}
     if (!setDlg) {
       setDlg = mkDialog('draw-set', 'dws', `<div class="sh-h"><b id="ds-t"></b><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="tabs" id="ds-tabs" role="tablist"></div><div class="dwb" id="ds-b"></div><div class="dwf"><button id="ds-del" class="dg">Delete</button><button id="ds-def" title="Use these settings for new drawings of this kind">Save as default</button><span class="grow"></span><button id="ds-ok" class="on">OK</button></div>`);
       $('ds-ok').onclick = () => setDlg.close();
-      $('ds-del').onclick = () => { if (cur) remove(cur.id); setDlg.close(); };
+      $('ds-del').onclick = () => { const d = cur; if (!d) return; if (!d.lock || opts.rmLocked === 'always') { remove(d.id); setDlg.close(); } else ask(d, () => setDlg.close()); };
       $('ds-def').onclick = () => { if (!cur) return; defs[cur.type] = JSON.parse(JSON.stringify(cur.s)); write('ddef', defs); toast('Saved as the default for new ' + D.TOOLS[cur.type].name.toLowerCase() + 's'); };
       $('ds-tabs').onclick = (e) => { const b = e.target.closest('.tab'); if (b) { tab = b.dataset.tab; drawSettings(); } };
       setDlg.addEventListener('close', () => { cur = null; save(true); });

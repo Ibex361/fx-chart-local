@@ -158,7 +158,9 @@ magnet (off, weak, strong: snaps to the bar's open, high, low or close), stay in
 remove all.
 Tap a drawing to select it: drag a handle to reshape it or its body to move it; the bar at the bottom changes colour,
 width and style, opens the settings (style, text, coordinates, per-interval visibility; "Save as default" keeps a
-tool's settings for new ones), locks, clones or deletes. Measure disappears with the next tap. Drawings are kept per
+tool's settings for new ones), locks, clones or deletes. Text above or below a shape (Top, Bottom) sits outside it, Middle inside, as on TradingView.
+Deleting a locked drawing asks first ("Don't show again" remembers the answer; the dialog's "Remove locked" switches
+between ask, always and never); Remove all skips locked drawings unless that is set to always. Measure disappears with the next tap. Drawings are kept per
 symbol in this browser (localStorage `dr:SYMBOL`) and follow the symbol across timeframes and sources. A new tool is
 one `reg()` call in `public/drawings.js`.
 
