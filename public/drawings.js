@@ -327,6 +327,13 @@ globalThis.Drawings = (() => {
     return null;
   }
 
+  /* The settings of `next` that differ from `prev`: what the user just tweaked. The drawing's own text is never one of them. */
+  function styleDelta(prev, next, skip = ['text']) {
+    const out = {};
+    for (const k of Object.keys(next)) if (!skip.includes(k) && JSON.stringify(prev ? prev[k] : undefined) !== JSON.stringify(next[k])) out[k] = JSON.parse(JSON.stringify(next[k]));
+    return out;
+  }
+
   /* A copy of the list with the item at `from` moved to `to` (both clamped to the list). */
   function moveItem(list, from, to) {
     const out = list.slice();
@@ -336,5 +343,5 @@ globalThis.Drawings = (() => {
     return out;
   }
 
-  return { moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
+  return { styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
 })();

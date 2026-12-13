@@ -282,3 +282,19 @@ test('moveItem: reorders without touching the original, clamps, tolerates an emp
   assert.deepEqual(l, ['rect', 'hline', 'fib', 'trend']);
   assert.deepEqual(D.moveItem([], 0, 1), []);
 });
+
+test('styleDelta: only what was tweaked, never the text, copies nested values', () => {
+  const a = D.defaults('rect'), b = JSON.parse(JSON.stringify(a));
+  assert.deepEqual(D.styleDelta(a, b), {});
+  b.width = 4; b.fill = false; b.text = 'Zone';
+  assert.deepEqual(D.styleDelta(a, b), { width: 4, fill: false });
+  const f = D.defaults('fib'), g = JSON.parse(JSON.stringify(f));
+  g.lv[3].on = false; g.tl.color = '#ff0000';
+  const d = D.styleDelta(f, g);
+  assert.deepEqual(Object.keys(d).sort(), ['lv', 'tl']);
+  d.lv[0].c = 99; assert.equal(g.lv[0].c, 0); // a copy, not a reference
+  assert.deepEqual(D.styleDelta(null, { a: 1 }), { a: 1 });
+  // what is remembered becomes the start of the next drawing, and validated like any saved style
+  const next = D.make('rect', pts([1, 1], [2, 2]), D.styleDelta(a, b));
+  assert.equal(next.s.width, 4); assert.equal(next.s.fill, false); assert.equal(next.s.text, '');
+});

@@ -50,7 +50,11 @@ window.Draw = (() => {
   const opts = { stay: false, lock: false, hide: false, magnet: 0, fav: true, rmLocked: 'ask', ...read('dopt', {}) };
   if (!['ask', 'always', 'never'].includes(opts.rmLocked)) opts.rmLocked = 'ask';
   let favs = read('dfav', ['rect', 'hline', 'fib']).filter((k) => D.TOOLS[k]);
+  /* Every setting tweaked on a drawing becomes the starting value for the next drawing of that tool, as on TradingView: no "save as
+     default" step. Only what was changed is remembered (not the text, and not a drawing's own lock or intervals). */
   const defs = read('ddef', {});
+  for (const k of Object.keys(defs)) if (defs[k] && typeof defs[k] === 'object') delete defs[k].text; else delete defs[k];
+  const snap = (d) => { d._last = JSON.parse(JSON.stringify(d.s)); };
   const byId = (id) => items.find((d) => d.id === id);
   const symKey = () => key(st.sym);
   const shown = (d) => !opts.hide && (!d.vis || d.vis.includes(st.tf));
@@ -258,6 +262,7 @@ window.Draw = (() => {
     if (sel === id) return;
     const old = sel && byId(sel);
     sel = id;
+    const nd = id && byId(id); if (nd) snap(nd);
     if (old?.temp && !quiet) dropTemp();
     syncBar(); redraw();
   }
@@ -444,7 +449,14 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
     b.onclick = () => { prev = color; ColorPicker.open({ title: label, color: opacity ? base : color, opacity: opacity ? opacity() : undefined, onChange: (c, o) => { color = opacity ? D.rgba(c, o ?? opacity()) : c; chip.style.setProperty('--c', color); set(c, o); } }); };
     return b;
   }
-  function change(d) { save(); redraw(); }
+  function change(d) {
+    if (d?._last) {
+      const delta = D.styleDelta(d._last, d.s);
+      if (Object.keys(delta).length) { defs[d.type] = { ...defs[d.type], ...delta }; write('ddef', defs); }
+    }
+    if (d) snap(d);
+    save(); redraw();
+  }
 
   /* ---------- the tools dialog ---------- */
   let dlg = null, cfm = null;
@@ -502,10 +514,14 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
   function openSettings(d) {
     cur = d; tab = 'style';
     if (!setDlg) {
-      setDlg = mkDialog('draw-set', 'dws', `<div class="sh-h"><b id="ds-t"></b><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="tabs" id="ds-tabs" role="tablist"></div><div class="dwb" id="ds-b"></div><div class="dwf"><button id="ds-del" class="dg">Delete</button><button id="ds-def" title="Use these settings for new drawings of this kind">Save as default</button><span class="grow"></span><button id="ds-ok" class="on">OK</button></div>`);
+      setDlg = mkDialog('draw-set', 'dws', `<div class="sh-h"><b id="ds-t"></b><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="tabs" id="ds-tabs" role="tablist"></div><div class="dwb" id="ds-b"></div><div class="dwf"><button id="ds-del" class="dg">Delete</button><button id="ds-def" title="Back to the original settings for this tool, here and for new drawings">Reset</button><span class="grow"></span><button id="ds-ok" class="on">OK</button></div>`);
       $('ds-ok').onclick = () => setDlg.close();
       $('ds-del').onclick = () => { const d = cur; if (!d) return; if (!d.lock || opts.rmLocked === 'always') { remove(d.id); setDlg.close(); } else ask(d, () => setDlg.close()); };
-      $('ds-def').onclick = () => { if (!cur) return; defs[cur.type] = JSON.parse(JSON.stringify(cur.s)); write('ddef', defs); toast('Saved as the default for new ' + D.TOOLS[cur.type].name.toLowerCase() + 's'); };
+      $('ds-def').onclick = () => { // original settings, for this drawing and for the next ones (its text is kept)
+        const d = cur; if (!d) return;
+        const text = d.s.text; d.s = D.defaults(d.type); if (text !== undefined) d.s.text = text;
+        delete defs[d.type]; write('ddef', defs); snap(d); save(); redraw(); syncBar(); drawSettings(); toast('Settings reset for ' + D.TOOLS[d.type].name.toLowerCase());
+      };
       $('ds-tabs').onclick = (e) => { const b = e.target.closest('.tab'); if (b) { tab = b.dataset.tab; drawSettings(); } };
       setDlg.addEventListener('close', () => { cur = null; save(true); });
     }
