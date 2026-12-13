@@ -16,24 +16,32 @@ button.on{background:#2962ff;border-color:#2962ff}
    font stack is TradingView's. */
 #legend{position:absolute;left:8px;top:5px;right:8px;z-index:3;pointer-events:none;font:400 13px/20px -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif;--logo:#222;--logo-fg:#787878}
 #legend button{pointer-events:auto;font:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-#legend .lg-head{display:flex;align-items:center;width:max-content;max-width:100%;height:24px;border-radius:3px;background:var(--lbg,transparent)}
+#legend .lg-head{display:flex;align-items:center;width:max-content;max-width:100%;height:24px;border-radius:3px;background:var(--lbg,transparent);font-size:16px;line-height:24px;white-space:nowrap}
+#legend .lg-b{position:relative;display:flex;align-items:center;flex:none;height:24px;padding:0 1px;border:0;border-radius:4px;background:none;color:inherit;cursor:pointer}
+#legend .lg-b::before{content:'';position:absolute;inset:-7px -3px -5px} /* a thumb-sized hit area around the text */
+@media (hover:hover){#legend .lg-b:hover{background:#80808026}}#legend .lg-b:active{background:#80808040}
+#legend #symbtn{flex:0 1 auto;min-width:0}#legend #tfbtn{z-index:1;min-width:16px;justify-content:center}#legend #tfbtn::before{inset:-7px -8px -5px}
+.lg-sep{flex:none;padding:0 3px}
 .lg-logo{flex:none;width:18px;height:18px;border-radius:50%;background:var(--logo);color:var(--logo-fg);font-size:11px;font-weight:700;line-height:18px;text-align:center}
-.lg-title{min-width:0;margin-left:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;line-height:24px}
+.lg-title{min-width:0;margin-left:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lg-pill{flex:none;display:flex;height:22px;margin-left:8px;border-radius:11px;overflow:hidden}
 #legend .lg-pill button{position:relative;display:grid;place-items:center;width:25px;height:22px;padding:0;border:0;border-radius:0;cursor:pointer}
 #l-mk{background:#313131}#l-mk::after{content:'';width:11px;height:4px;border-radius:2px;background:#b8b8b8}
 #l-mk[data-s=open]{background:#08998133}#l-mk[data-s=open]::after{width:8px;height:8px;border-radius:50%;background:#089981}
+#l-mk[data-s=off]{background:#f2364533}#l-mk[data-s=off]::after{width:8px;height:8px;border-radius:50%;background:#f23645}
 #l-dq{background:#f23c7a33;color:#f23c7a}#l-dq svg{display:block}
 #legend .lg-vals{display:flex;gap:8px;width:max-content;max-width:100%;border-radius:3px;background:var(--lbg,transparent);white-space:nowrap;font-variant-numeric:tabular-nums}
 #l-ch:empty{display:none}
-#l-main{max-width:calc(100% - var(--psw,60px) + 4px)} /* the header stops at the price axis */
+#l-main{max-width:calc(100% - var(--psw,60px) - 112px)} /* the header stops before the tools */
+@media (max-width:480px){#l-main{max-width:calc(100% - var(--psw,60px) - 40px)}}
 @media (min-width:721px){#l-main{display:flex;align-items:center;gap:8px}} /* room for one line, as on TradingView's web chart */
 #l-pop{position:absolute;left:8px;z-index:8;width:max-content;max-width:min(280px,calc(100% - 16px));padding:10px 12px;border-radius:6px;background:#1f1f1f;color:#dbdbdb;box-shadow:0 2px 8px #0008;font-size:12px;line-height:17px}
 #l-pop b{display:block;margin-bottom:2px;font-size:13px}
 #legend,#sc,#chart .pl{color:var(--fg)}
+#tools{--fg:#dbdbdb;--ln:#2e2e2e}
 #legend{--fg:#dbdbdb}
 /* a light chart background: everything drawn over the chart switches to dark ink (the toolbar stays as it is) */
-#wrap.light #legend,#wrap.light #sc,#wrap.light #chart .pl{--fg:#131722;--mut:#6a6d78;--ln:#d1d4dc}
+#wrap.light #legend,#wrap.light #tools,#wrap.light #sc,#wrap.light #chart .pl{--fg:#131722;--mut:#6a6d78;--ln:#d1d4dc}
 #wrap.light #legend{--logo:#f0f3fa;--logo-fg:#6a6d78}#wrap.light #l-mk{background:#f0f3fa}#wrap.light #l-mk[data-s=open]{background:#08998126}
 #wrap.light .scb:hover{background:#0000000f}#wrap.light .scb[aria-pressed=true]{background:#4b4b4b;color:#fff}
 /* price-scale buttons: the corner under the price axis, beside the time axis. Sizes and colours measured from TradingView
@@ -44,6 +52,7 @@ button.on{background:#2962ff;border-color:#2962ff}
 @media (hover:hover){.scb:hover{background:#1b1f27}.scb[aria-pressed=true]:hover{background:#585858}} /* a touch leaves :hover stuck on the button */
 .scb[aria-pressed=true]{background:#4b4b4b;border-color:#4b4b4b;color:#fff}
 .scb:focus-visible{outline:2px solid #2962ff;outline-offset:1px}
+#sc-s{display:grid;place-items:center}
 #sc-tip{display:none;position:absolute;right:4px;bottom:calc(100% + 6px);padding:3px 11px;border-radius:4px;background:#323232;color:#fff;font:13px/14px system-ui,sans-serif;white-space:nowrap;pointer-events:none}
 #sc-tip.show{display:block}
 #sc-tip::after{content:'';position:absolute;top:100%;right:calc(var(--psw,60px) - 25px);border:4px solid transparent;border-top-color:#323232;border-bottom:0}
@@ -59,25 +68,20 @@ button.on{background:#2962ff;border-color:#2962ff}
 @keyframes tip{from{visibility:hidden}}
 @media (hover:none){#jl:hover~#jl-tip{display:none!important}} /* a touch leaves :hover stuck */
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2a2e39;padding:10px 14px;border-radius:8px;display:none;z-index:9;width:max-content;max-width:92vw}#toast button{margin-left:12px}
-/* toolbar: instrument | interval ... alerts */
-#bar{display:flex;align-items:center;gap:2px;height:48px;padding:0 6px;border-bottom:1px solid var(--ln);flex:none}
-.tb{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--fg);cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.tb:hover{background:#1b1f27}.tb:active{background:#232834}
-.tb:focus-visible,.tile:focus-visible,.tab:focus-visible,.x:focus-visible,.st:focus-visible{outline:2px solid #2962ff;outline-offset:-2px}
-.chev{width:12px;height:12px;flex:none;color:var(--mut)}
-.tb-sym{min-width:0}
-.tb-two{display:flex;flex-direction:column;align-items:flex-start;gap:1px;line-height:1.1;min-width:0;text-align:left}
-.tb-two b{font-size:15px;font-weight:650;letter-spacing:.2px}
-.tb-two small{font-size:11px;color:var(--mut);max-width:44vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tb-tf b{font-size:14px;font-weight:650;min-width:2.2ch;text-align:left}
-.sep{width:1px;height:22px;margin:0 4px;background:var(--ln);flex:none}.grow{flex:1}
-#dot{width:8px;height:8px;border-radius:50%;background:#ef5350;flex:none}#dot.up{background:#26a69a;box-shadow:0 0 0 3px #26a69a26}
-#al,#indbtn,#drawbtn,#setbtn{position:relative;width:40px;padding:0;justify-content:center}
-/* narrow screens: the gear sits under the price axis beside A (TradingView's other place for it), so the toolbar keeps its room */
-#sc-s{display:none;place-items:center}
-@media (max-width:480px){#setbtn{display:none}#sc-s{display:grid}}
-#al-n{position:absolute;top:3px;right:1px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#2962ff;color:#fff;font-size:10px;line-height:16px;font-weight:650;text-align:center}
-button.tb.on{background:#1a2540;color:#8ab4ff}
+/* There is no toolbar row: the chart has the whole screen. The header's symbol, interval and source open the pickers, the
+   tools float at the top right beside the price axis, and Settings is the gear under that axis. */
+.tb{position:relative;display:grid;place-items:center;width:36px;height:34px;padding:0;border:0;border-radius:6px;background:none;color:var(--fg);cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+@media (hover:hover){.tb:hover{background:#80808026}}.tb:active{background:#80808040}
+.tb:focus-visible,.lg-b:focus-visible,.tile:focus-visible,.tab:focus-visible,.x:focus-visible,.st:focus-visible{outline:2px solid #2962ff;outline-offset:-2px}
+#tools{position:absolute;top:5px;right:calc(var(--psw,60px) + 4px);z-index:7;display:flex;gap:1px;padding:1px;border:1px solid var(--ln);border-radius:8px;background:var(--chart-bg,var(--bg));color:var(--fg)}
+#tools-l{display:flex;gap:1px}#more{display:none}
+@media (max-width:480px){ /* narrow phones: one button, the tools drop down from it */
+  #tools{flex-direction:column}#more{display:grid}#tools-l{display:none;flex-direction:column}#tools.open #tools-l{display:flex}
+  #tools:not(.open):has(#al-n:not([hidden])) #more::after{content:'';position:absolute;top:5px;right:6px;width:7px;height:7px;border-radius:50%;background:#2962ff}
+}
+.grow{flex:1}
+#al-n{position:absolute;top:1px;right:0;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#2962ff;color:#fff;font-size:10px;line-height:16px;font-weight:650;text-align:center}
+button.tb.on{background:#2962ff33;color:#5b8cff}
 
 /* sheets: one floating card, centred in the screen on every size (within thumb reach on a tall phone, clear of the browser bars) */
 dialog.sheet{padding:0;margin:auto;max-width:none;width:min(420px,calc(100vw - 24px));max-height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));border:1px solid var(--ln);border-radius:16px;background:#12161d;color:var(--fg);overflow:hidden}
@@ -129,43 +133,34 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 </style>
 </head>
 <body>
-<header id="bar" role="toolbar" aria-label="Chart controls">
-  <button id="symbtn" class="tb tb-sym" aria-haspopup="dialog" title="Symbol and source (/)">
-    <span id="dot" title="Connection"></span>
-    <span class="tb-two"><b id="sb-s"></b><small id="sb-x">&nbsp;</small></span>
-    <svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
-  </button>
-  <i class="sep"></i>
-  <button id="tfbtn" class="tb tb-tf" aria-haspopup="dialog" title="Interval">
-    <b id="tfb-v"></b>
-    <svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
-  </button>
-  <button id="indbtn" class="tb" aria-haspopup="dialog" title="Indicators (i)" aria-label="Indicators">
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16.5l4.5-5 3.5 3 4-6 2.5 3"/><path d="M17.5 5v6M14.5 8h6" transform="translate(1 -1) scale(.9)"/><path d="M3 20h18"/></svg>
-  </button>
-  <button id="drawbtn" class="tb" aria-haspopup="dialog" title="Drawing tools" aria-label="Drawing tools">
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19l2.8-.7L19 6.1a1.9 1.9 0 0 0-2.7-2.7L4.7 15.2z"/><path d="M14.5 5.2l4.3 4.3"/><path d="M3 21h8"/></svg>
-  </button>
-  <span class="grow"></span>
-  <button id="al" class="tb" title="Alerts" aria-label="Alerts">
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17h12l-1.5-2V10a4.5 4.5 0 0 0-9 0v5z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
-    <b id="al-n" hidden></b>
-  </button>
-  <button id="setbtn" class="tb" type="button" aria-haspopup="dialog" title="Settings" aria-label="Chart settings">
-    <svg viewBox="0 0 28 28" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M9 4.6h10L24 14l-5 9.4H9L4 14z"/><circle cx="14" cy="14" r="3.6"/></svg>
-  </button>
-</header>
 <div id="wrap">
   <div id="chart"></div>
   <div id="legend">
     <div id="l-main">
       <div class="lg-head">
-        <span id="l-logo" class="lg-logo" aria-hidden="true"></span><span id="l-title" class="lg-title"></span>
+        <button id="symbtn" class="lg-b" type="button" aria-haspopup="dialog" title="Symbol and source (/)"><span id="l-logo" class="lg-logo" aria-hidden="true"></span><span id="l-title" class="lg-title"></span></button>
+        <span class="lg-sep">·</span><button id="tfbtn" class="lg-b" type="button" aria-haspopup="dialog" title="Interval"><span id="tfb-v"></span></button>
+        <span class="lg-sep">·</span><button id="srcbtn" class="lg-b" type="button" aria-haspopup="dialog" title="Source"><span id="l-src"></span></button>
         <span id="l-pill" class="lg-pill" hidden><button id="l-mk" type="button" hidden></button><button id="l-dq" type="button" aria-label="Borrowed history" hidden><svg viewBox="0 0 14 12" width="14" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M1.5 4.2c1.8-2.4 3.6-1.6 5.5-.6s3.7 1.8 5.5-.6M1.5 9.8c1.8-2.4 3.6-1.6 5.5-.6s3.7 1.8 5.5-.6"/></svg></button></span>
       </div>
       <div id="l-vals" class="lg-vals"><span id="l-c"></span><span id="l-ch"></span><span id="l-vw">Vol <span id="l-v"></span></span></div>
     </div>
     <div id="ind-ov"></div>
+  </div>
+  <div id="tools" role="toolbar" aria-label="Chart tools">
+    <button id="more" class="tb" type="button" aria-label="Chart tools" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+    <div id="tools-l">
+      <button id="indbtn" class="tb" aria-haspopup="dialog" title="Indicators (i)" aria-label="Indicators">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16.5l4.5-5 3.5 3 4-6 2.5 3"/><path d="M17.5 5v6M14.5 8h6" transform="translate(1 -1) scale(.9)"/><path d="M3 20h18"/></svg>
+      </button>
+      <button id="drawbtn" class="tb" aria-haspopup="dialog" title="Drawing tools" aria-label="Drawing tools">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19l2.8-.7L19 6.1a1.9 1.9 0 0 0-2.7-2.7L4.7 15.2z"/><path d="M14.5 5.2l4.3 4.3"/><path d="M3 21h8"/></svg>
+      </button>
+      <button id="al" class="tb" title="Alerts" aria-label="Alerts">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17h12l-1.5-2V10a4.5 4.5 0 0 0-9 0v5z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+        <b id="al-n" hidden></b>
+      </button>
+    </div>
   </div>
   <div id="l-pop" role="status" hidden><b></b><span></span></div>
   <button id="jl" type="button" aria-label="Scroll to the most recent bar" hidden>
@@ -527,7 +522,7 @@ async function more() {
 chart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (r && r.from < MORE_AT) more(); });
 
 let sock;
-const dot = () => { $('dot').className = ups[st.src] ? 'up' : ''; App.onDots?.(); };
+const dot = () => { Legend.status(); App.onDots?.(); };
 const subscribe = () => st.src && sock && sock.readyState === 1 && sock.send(JSON.stringify({ sub: st.sym, src: st.src, tf: st.tf }));
 function connect() {
   sock = new WebSocket(`ws://${location.host}/ws`);
@@ -589,10 +584,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) catc
 
 /* ---------- controls ---------- */
 const cur = () => sources.find((x) => x.id === st.src);
-function bar() { // the toolbar's labels: a few text writes
-  $('sb-s').textContent = st.sym; $('sb-x').textContent = cur()?.label || '\u00a0'; $('tfb-v').textContent = st.tf;
+function bar() { // the header's buttons: their text (legend) and their names for screen readers
+  legend();
   $('symbtn').setAttribute('aria-label', `Symbol ${st.sym}${cur() ? ', ' + cur().label : ''}. Change symbol or source`);
   $('tfbtn').setAttribute('aria-label', `Interval ${st.tf}. Change interval`);
+  $('srcbtn').setAttribute('aria-label', `Source ${cur()?.label || ''}. Change symbol or source`);
 }
 const save = () => { localStorage.setItem('fx', JSON.stringify({ src: st.src, sym: st.sym, tf: st.tf })); bar(); };
 const tfList = () => (cur() ? cur().tfs.filter((k) => TFS[k]) : []);
@@ -649,7 +645,13 @@ async function loadSymbols(id, s) {
     candles = []; load(); subscribe();
   }
 }
-/* What the toolbar pickers (pickers.js) use */
+/* The tools' drop-down on narrow phones: any tool, or a touch elsewhere, closes it. */
+const toolsOpen = (on) => { $('tools').classList.toggle('open', on); $('more').setAttribute('aria-expanded', on); };
+$('more').onclick = () => toolsOpen(!$('tools').classList.contains('open'));
+$('tools-l').addEventListener('click', () => toolsOpen(false));
+addEventListener('pointerdown', (e) => { if (!e.target.closest('#tools')) toolsOpen(false); }, true);
+
+/* What the pickers (pickers.js) use */
 window.App = {
   st, sources: () => sources, tfs: tfList, setTf, symList, up: (id) => !!ups[id],
   choose(src, sym) { // symbol (and source) picked in the sheet: the chart starts loading at once

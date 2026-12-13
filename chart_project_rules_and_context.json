@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 28,
+    "revision": 29,
     "updated": "2026-12-13",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -181,7 +181,7 @@
       "since_revision": 20,
       "status": "active",
       "title": "Toolbar pickers add no work at start or on the chart's path",
-      "decision": "Symbol, source and interval are chosen in dialogs built on first tap (public/pickers.js); the toolbar is three buttons. The symbol list is requested once per source and page visit (App.symList) and shared by the chart's symbol check and the sheet, so opening the chart's own source costs no request; another source's tab fetches its list only when tapped. The sheet draws only the visible rows. A pick starts the chart load before the dialog closes. Favourites are source|symbol pairs in localStorage favs. No blur, shadow or animation beyond a 160 ms fade.",
+      "decision": "Symbol, source and interval are chosen in dialogs built on first tap (public/pickers.js); they open from the header (chart_layout). The symbol list is requested once per source and page visit (App.symList) and shared by the chart's symbol check and the sheet, so opening the chart's own source costs no request; another source's tab fetches its list only when tapped. The sheet draws only the visible rows. A pick starts the chart load before the dialog closes. Favourites are source|symbol pairs in localStorage favs. No blur, shadow or animation beyond a 160 ms fade.",
       "rationale": "Opening a chart must stay as fast as before. Measured at 4x CPU slowdown with 3000 symbols: sheet opens in about 85 ms, 24 row nodes, steady frames while scrolling. Tests: test/pickers.test.mjs."
     },
     "bar_clock_day_change": {
@@ -230,8 +230,15 @@
       "since_revision": 28,
       "status": "active",
       "title": "The chart header imitates TradingView and never shows open, high or low",
-      "decision": "Row 1: letter logo, title · interval · source, status pill (market, borrowed data). Row 2: close, change, percent (daily on the newest bar, the bar's own under the crosshair). Never show O, H or L. No quote in the toolbar. Logic in public/legend.js; sizes measured from TradingView's Android app. Market status is inferred (price moved or fresh intraday bar in 5 min), not a session calendar.",
+      "decision": "Row 1: letter logo, title · interval · source, status pill (market, borrowed data). Row 2: close, change, percent (daily on the newest bar, the bar's own under the crosshair). Never show O, H or L. Logic in public/legend.js; sizes measured from TradingView's Android app. Market status is inferred (price moved or fresh intraday bar in 5 min), not a session calendar.",
       "rationale": "User requirement: a professional header. Tests: test/legend.test.mjs."
+    },
+    "chart_layout": {
+      "since_revision": 29,
+      "status": "active",
+      "title": "No toolbar row: the chart gets the full height",
+      "decision": "Never add a fixed row above or below the chart for controls. Header symbol, interval and source open their pickers; other tools go in the floating #tools cluster (one drop-down button up to 480px); Settings is the gear under the price axis; connection state shows in the status pill.",
+      "rationale": "User requirement: as much chart as possible on a phone."
     }
   }
 }

@@ -1,5 +1,5 @@
-/* The chart's header (legend), after TradingView's mobile chart: letter logo, "title · interval · source", the market
-   and data status pill, then one row with the close, the change and the percent change. Open, high and low are never
+/* The chart's header (legend), after TradingView's mobile chart: letter logo, "title · interval · source" (each opens its
+   picker), the market, connection and data status pill, then one row with the close, the change and the percent change. Open, high and low are never
    shown. Loaded before the page script; the DOM part reads the page's globals (st, candles, S, A, prec, synced, ups,
    cur, key, colOf, dayRef) only when called. */
 (() => {
@@ -36,7 +36,7 @@
   /* There is no session calendar, so the status is read from the data: open while the price has moved in the last
      IDLE_S, or the newest intraday bar ended less than that ago; closed once WAIT_S pass with neither; else unknown.
      moved: ms of the last price change (0 = none seen); since: ms from which we have been listening. */
-  const IDLE_S = 300, WAIT_S = 15;
+  const IDLE_S = 300, WAIT_S = 15, OFF_MS = 3000;
   function market({ moved, since, barStart, span, now }) {
     if (moved && now - moved < IDLE_S * 1000) return 'open';
     if (span < 86400 && barStart && now / 1000 - (barStart + span) < IDLE_S) return 'open';
@@ -61,23 +61,26 @@
   };
 
   /* The status pill; also called once a second. */
-  let mk = null, borrowed = 0;
+  let mk = null, borrowed = 0, downAt = 0; // downAt: when the live stream was first seen down
   api.status = () => {
     const k = `${st.src}|${st.sym}`;
     if (k !== q.k) q = { k, p: '', moved: 0, since: Date.now() };
-    if (!synced || !ups[st.src]) { mk = null; q.since = Date.now(); }
+    if (ups[st.src]) downAt = 0; else downAt ||= Date.now();
+    if (downAt) { mk = Date.now() - downAt > OFF_MS ? 'off' : null; q.since = Date.now(); } // not at once: a start or a reconnect takes a moment
+    else if (!synced) { mk = null; q.since = Date.now(); }
     else mk = market({ moved: q.moved, since: q.since, barStart: candles[candles.length - 1]?.time, span: TFS[st.tf], now: Date.now() });
-    const b = $('l-mk'), shown = S.marketStatus && mk;
+    const b = $('l-mk'), shown = mk === 'off' || (S.marketStatus && mk); // a lost connection is always shown
     b.hidden = !shown; $('l-dq').hidden = !borrowed; $('l-pill').hidden = !shown && !borrowed;
-    if (b.dataset.s !== (mk || '')) { b.dataset.s = mk || ''; b.setAttribute('aria-label', mk === 'open' ? 'Market open' : 'Market closed'); }
+    if (b.dataset.s !== (mk || '')) { b.dataset.s = mk || ''; b.setAttribute('aria-label', mk ? INFO['l-mk']()[0] : ''); }
   };
 
   api.render = () => {
-    const tick = st.sym, name = S.titleMode !== 'ticker' && window.describeSym?.(key(st.sym)); // a readable name where one is certain
+    const tick = st.sym, narrow = matchMedia('(max-width:480px)').matches; // no room for a long name there
+    const name = !narrow && S.titleMode !== 'ticker' && window.describeSym?.(key(st.sym)); // a readable name where one is certain
     const title = !name ? tick : S.titleMode === 'both' ? `${tick} · ${name}` : name;
     const src = cur() ? cur().label.split(' + ')[0] : ''; // "Exness + cTrader" is Exness; the borrowed part is flagged by ≈
     put($('l-logo'), key(st.sym).slice(0, 1));
-    put($('l-title'), [title, tfLabel(st.tf), src].filter(Boolean).join(' · '));
+    put($('l-title'), title); put($('tfb-v'), tfLabel(st.tf)); put($('l-src'), src);
 
     const i = indexAt(candles, hover);
     const r = row({ bars: candles, i, ref: synced ? dayRef()?.close ?? null : null, lastDay: S.lastDay, barChange: S.barChange && synced });
@@ -96,7 +99,7 @@
 
   /* A tap on a status icon explains it, as TradingView's pop-up does. */
   const INFO = {
-    'l-mk': () => (mk === 'open' ? ['Market open', 'Prices are coming in.'] : ['Market closed', 'No price change for over 5 minutes.']),
+    'l-mk': () => (mk === 'off' ? ['No live connection', 'Reconnecting. Bars are still re-read from the broker.'] : mk === 'open' ? ['Market open', 'Prices are coming in.'] : ['Market closed', 'No price change for over 5 minutes.']),
     'l-dq': () => ['Borrowed history', borrowed === 2
       ? `This bar is from ${cur()?.borrow || 'another source'} daily data, which uses another day boundary.`
       : `This bar is from ${cur()?.borrow || 'another source'}, adjusted to match Exness.`],

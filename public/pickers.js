@@ -244,7 +244,7 @@
     dlg.close();
   }
 
-  $('symbtn').onclick = openSym;
+  $('symbtn').onclick = $('srcbtn').onclick = openSym;
   $('tfbtn').onclick = openTf;
   addEventListener('keydown', (e) => { // desktop: "/" or Ctrl/Cmd+K opens the symbol search, like most chart tools
     if (e.target.closest?.('input,textarea,select,dialog[open]') && !(e.key === 'k' && (e.ctrlKey || e.metaKey))) return;

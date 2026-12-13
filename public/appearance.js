@@ -10,7 +10,7 @@
     wick: true, wickUp: '#089981', wickDown: '#f23645',
     precision: 'default', timezone: 'local',
     /* Status line */
-    logo: true, title: true, titleMode: 'description', marketStatus: true, lastDay: true, barChange: true, statusVolume: false,
+    logo: true, titleMode: 'description', marketStatus: true, lastDay: true, barChange: true, statusVolume: false,
     indTitles: true, indArgs: true, indValues: true,
     statusBg: true, statusBgTransparency: 50,
     /* Scales and lines */
