@@ -10,9 +10,9 @@ const list = (...s) => s.map((x) => entry(x));
 const names = (r) => r.map((e) => e.s);
 
 test('describe names only certain pairs', () => {
-  assert.equal(describe('EURUSD'), 'Euro / US Dollar');
-  assert.equal(describe('XAUUSD'), 'Gold / US Dollar');
-  assert.equal(describe('BTCUSD'), 'Bitcoin / US Dollar');
+  assert.equal(describe('EURUSD'), 'Euro / U.S. Dollar');
+  assert.equal(describe('XAUUSD'), 'Gold / U.S. Dollar');
+  assert.equal(describe('BTCUSD'), 'Bitcoin / U.S. Dollar');
   assert.equal(describe('USTEC'), '');
   assert.equal(describe('ABCDEF'), '');
   assert.equal(describe('BTCFOO'), '');

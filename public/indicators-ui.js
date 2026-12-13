@@ -224,11 +224,11 @@ window.Ind = (() => {
   /* ---------- legend ---------- */
   const css = el('style'); css.textContent = `
 #ind-ov{display:flex;flex-direction:column;align-items:flex-start}
-.ir{display:flex;align-items:center;gap:2px;min-height:22px;max-width:100%;white-space:nowrap;font-size:12px;line-height:22px}
+.ir{display:flex;align-items:center;gap:2px;min-height:22px;max-width:100%;white-space:nowrap;font-size:13px;line-height:22px}
 .ir button{pointer-events:auto;background:none;border:0;border-radius:4px;padding:0;color:inherit;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.ir .in{font-weight:600;color:var(--fg);padding:0 4px 0 0;overflow:hidden;text-overflow:ellipsis}
+.ir .in{font-weight:400;color:var(--fg);padding:0 4px 0 0;overflow:hidden;text-overflow:ellipsis}
 .ir .in:hover{color:#8ab4ff}
-.ir .iv{display:inline-flex;gap:7px;font-variant-numeric:tabular-nums;font-weight:550}
+.ir .iv{display:inline-flex;gap:7px;font-variant-numeric:tabular-nums;font-weight:400}
 .ir .no{color:var(--mut)}
 .ir .ia{display:inline-flex;margin-left:4px;opacity:0;transition:opacity .12s}
 .ir:hover .ia,.ir:focus-within .ia{opacity:1}
@@ -239,7 +239,7 @@ window.Ind = (() => {
 .ig{pointer-events:auto;display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 4px;border:0;background:none;color:var(--mut);font-size:12px}
 .ig svg{transition:transform .12s}.ig.col svg{transform:rotate(-90deg)}
 #ind-ov.col .ir{display:none}
-.pl{position:absolute;left:8px;top:3px;z-index:3;pointer-events:none;text-shadow:0 0 4px var(--bg)}
+.pl{position:absolute;left:8px;top:3px;z-index:3;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif}
 `;
   document.head.append(css);
 

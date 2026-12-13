@@ -166,7 +166,7 @@ window.Draw = (() => {
   function onDown(e) {
     if (e.type === 'mousedown' && e.button !== 0) return;
     if (e.touches && e.touches.length > 1) { if (g) endGesture(true); return; } // a second finger is the chart's pinch
-    if (e.target.closest?.('.dw-ui, #jl')) return; // bars and the jump-to-latest button keep their own taps
+    if (e.target.closest?.('.dw-ui, #jl, #l-pill, #l-pop')) return; // bars and the jump-to-latest button keep their own taps
     const p = pos(e);
     if (!inPane(p)) return;
     if (tool) { stop(e); down(p); return; }

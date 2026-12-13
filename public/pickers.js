@@ -5,7 +5,7 @@
    The search helpers at the top are pure functions, so test/pickers.test.mjs can run them in Node. */
 (() => {
   /* ---------- pure helpers ---------- */
-  const CUR = { USD: 'US Dollar', EUR: 'Euro', GBP: 'British Pound', JPY: 'Japanese Yen', CHF: 'Swiss Franc', AUD: 'Australian Dollar', CAD: 'Canadian Dollar', NZD: 'New Zealand Dollar', SEK: 'Swedish Krona', NOK: 'Norwegian Krone', DKK: 'Danish Krone', PLN: 'Polish Zloty', CZK: 'Czech Koruna', HUF: 'Hungarian Forint', TRY: 'Turkish Lira', MXN: 'Mexican Peso', ZAR: 'South African Rand', SGD: 'Singapore Dollar', HKD: 'Hong Kong Dollar', CNH: 'Chinese Yuan', CNY: 'Chinese Yuan', THB: 'Thai Baht', ILS: 'Israeli Shekel', XAU: 'Gold', XAG: 'Silver', XPT: 'Platinum', XPD: 'Palladium' };
+  const CUR = { USD: 'U.S. Dollar', EUR: 'Euro', GBP: 'British Pound', JPY: 'Japanese Yen', CHF: 'Swiss Franc', AUD: 'Australian Dollar', CAD: 'Canadian Dollar', NZD: 'New Zealand Dollar', SEK: 'Swedish Krona', NOK: 'Norwegian Krone', DKK: 'Danish Krone', PLN: 'Polish Zloty', CZK: 'Czech Koruna', HUF: 'Hungarian Forint', TRY: 'Turkish Lira', MXN: 'Mexican Peso', ZAR: 'South African Rand', SGD: 'Singapore Dollar', HKD: 'Hong Kong Dollar', CNH: 'Chinese Yuan', CNY: 'Chinese Yuan', THB: 'Thai Baht', ILS: 'Israeli Shekel', XAU: 'Gold', XAG: 'Silver', XPT: 'Platinum', XPD: 'Palladium' };
   const CRYPTO = { BTC: 'Bitcoin', ETH: 'Ethereum', LTC: 'Litecoin', XRP: 'Ripple', BCH: 'Bitcoin Cash', SOL: 'Solana', ADA: 'Cardano', DOGE: 'Dogecoin', DOT: 'Polkadot', LINK: 'Chainlink', BNB: 'BNB', AVAX: 'Avalanche' };
   /* A readable name only where it is certain: a pair of known currencies / metals, or a known coin against one. */
   function describe(s) {

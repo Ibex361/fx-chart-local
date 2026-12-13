@@ -12,12 +12,29 @@ button,input{background:#1b1f27;color:var(--fg);border:1px solid var(--ln);borde
 button.on{background:#2962ff;border-color:#2962ff}
 [hidden]{display:none!important}
 #wrap{position:relative;flex:1;min-height:0}#chart{position:absolute;inset:0}
-#legend{position:absolute;left:8px;top:6px;z-index:3;pointer-events:none;line-height:1.55;text-shadow:0 0 4px var(--bg)}
-#legend button{pointer-events:auto;padding:0 5px;border:0;background:none;font-size:14px}#legend .m{color:var(--mut)}
-#l-main{display:inline-block;padding:0 3px;margin-left:-3px;border-radius:3px;background:var(--lbg,transparent)}
+/* header / legend: sizes and colours measured from TradingView's Android chart (16px title, 13px values, 18px logo, 22px pill);
+   font stack is TradingView's. */
+#legend{position:absolute;left:8px;top:5px;right:8px;z-index:3;pointer-events:none;font:400 13px/20px -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif;--logo:#222;--logo-fg:#787878}
+#legend button{pointer-events:auto;font:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+#legend .lg-head{display:flex;align-items:center;width:max-content;max-width:100%;height:24px;border-radius:3px;background:var(--lbg,transparent)}
+.lg-logo{flex:none;width:18px;height:18px;border-radius:50%;background:var(--logo);color:var(--logo-fg);font-size:11px;font-weight:700;line-height:18px;text-align:center}
+.lg-title{min-width:0;margin-left:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;line-height:24px}
+.lg-pill{flex:none;display:flex;height:22px;margin-left:8px;border-radius:11px;overflow:hidden}
+#legend .lg-pill button{position:relative;display:grid;place-items:center;width:25px;height:22px;padding:0;border:0;border-radius:0;cursor:pointer}
+#l-mk{background:#313131}#l-mk::after{content:'';width:11px;height:4px;border-radius:2px;background:#b8b8b8}
+#l-mk[data-s=open]{background:#08998133}#l-mk[data-s=open]::after{width:8px;height:8px;border-radius:50%;background:#089981}
+#l-dq{background:#f23c7a33;color:#f23c7a}#l-dq svg{display:block}
+#legend .lg-vals{display:flex;gap:8px;width:max-content;max-width:100%;border-radius:3px;background:var(--lbg,transparent);white-space:nowrap;font-variant-numeric:tabular-nums}
+#l-ch:empty{display:none}
+#l-main{max-width:calc(100% - var(--psw,60px) + 4px)} /* the header stops at the price axis */
+@media (min-width:721px){#l-main{display:flex;align-items:center;gap:8px}} /* room for one line, as on TradingView's web chart */
+#l-pop{position:absolute;left:8px;z-index:8;width:max-content;max-width:min(280px,calc(100% - 16px));padding:10px 12px;border-radius:6px;background:#1f1f1f;color:#dbdbdb;box-shadow:0 2px 8px #0008;font-size:12px;line-height:17px}
+#l-pop b{display:block;margin-bottom:2px;font-size:13px}
 #legend,#sc,#chart .pl{color:var(--fg)}
+#legend{--fg:#dbdbdb}
 /* a light chart background: everything drawn over the chart switches to dark ink (the toolbar stays as it is) */
 #wrap.light #legend,#wrap.light #sc,#wrap.light #chart .pl{--fg:#131722;--mut:#6a6d78;--ln:#d1d4dc}
+#wrap.light #legend{--logo:#f0f3fa;--logo-fg:#6a6d78}#wrap.light #l-mk{background:#f0f3fa}#wrap.light #l-mk[data-s=open]{background:#08998126}
 #wrap.light .scb:hover{background:#0000000f}#wrap.light .scb[aria-pressed=true]{background:#4b4b4b;color:#fff}
 /* price-scale buttons: the corner under the price axis, beside the time axis. Sizes and colours measured from TradingView
    (20x22, 4px radius, 4px gap, 7px in from the axis; on = #4b4b4b with white text; tooltip #323232). --psw / --tah follow the axis. */
@@ -53,9 +70,6 @@ button.on{background:#2962ff;border-color:#2962ff}
 .tb-two b{font-size:15px;font-weight:650;letter-spacing:.2px}
 .tb-two small{font-size:11px;color:var(--mut);max-width:44vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tb-tf b{font-size:14px;font-weight:650;min-width:2.2ch;text-align:left}
-.quote{display:flex;flex-direction:column;align-items:flex-end;gap:2px;min-width:0;margin:0 6px 0 8px;line-height:1.1;white-space:nowrap;font-variant-numeric:tabular-nums;cursor:default}
-.quote b{font-size:15px;font-weight:650;letter-spacing:.2px}.quote small{font-size:11px;font-weight:600}.quote .qa{margin-right:5px;opacity:.9}
-@media (max-width:420px){.quote .qa{display:none}.tb-two small{max-width:30vw}}
 .sep{width:1px;height:22px;margin:0 4px;background:var(--ln);flex:none}.grow{flex:1}
 #dot{width:8px;height:8px;border-radius:50%;background:#ef5350;flex:none}#dot.up{background:#26a69a;box-shadow:0 0 0 3px #26a69a26}
 #al,#indbtn,#drawbtn,#setbtn{position:relative;width:40px;padding:0;justify-content:center}
@@ -133,7 +147,6 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19l2.8-.7L19 6.1a1.9 1.9 0 0 0-2.7-2.7L4.7 15.2z"/><path d="M14.5 5.2l4.3 4.3"/><path d="M3 21h8"/></svg>
   </button>
   <span class="grow"></span>
-  <div id="quote" class="quote" hidden title="Last price and change since the previous daily close"><b id="q-p"></b><small><span id="q-a" class="qa"></span><span id="q-c"></span></small></div>
   <button id="al" class="tb" title="Alerts" aria-label="Alerts">
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17h12l-1.5-2V10a4.5 4.5 0 0 0-9 0v5z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
     <b id="al-n" hidden></b>
@@ -145,9 +158,16 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 <div id="wrap">
   <div id="chart"></div>
   <div id="legend">
-    <div id="l-main"><span id="l-title"><b id="l-s"></b> </span><span class="m" id="l-t"></span> <span id="l-ohlc">&nbsp;O<span id="l-o"></span> H<span id="l-h"></span> L<span id="l-l"></span> C<span id="l-c"></span></span> <span id="l-ch"></span> <span class="m" id="l-x"></span> <span id="l-vw">&nbsp;<span class="m">Vol</span> <span id="l-v"></span></span></div>
+    <div id="l-main">
+      <div class="lg-head">
+        <span id="l-logo" class="lg-logo" aria-hidden="true"></span><span id="l-title" class="lg-title"></span>
+        <span id="l-pill" class="lg-pill" hidden><button id="l-mk" type="button" hidden></button><button id="l-dq" type="button" aria-label="Borrowed history" hidden><svg viewBox="0 0 14 12" width="14" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M1.5 4.2c1.8-2.4 3.6-1.6 5.5-.6s3.7 1.8 5.5-.6M1.5 9.8c1.8-2.4 3.6-1.6 5.5-.6s3.7 1.8 5.5-.6"/></svg></button></span>
+      </div>
+      <div id="l-vals" class="lg-vals"><span id="l-c"></span><span id="l-ch"></span><span id="l-vw">Vol <span id="l-v"></span></span></div>
+    </div>
     <div id="ind-ov"></div>
   </div>
+  <div id="l-pop" role="status" hidden><b></b><span></span></div>
   <button id="jl" type="button" aria-label="Scroll to the most recent bar" hidden>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8.5l3.5 3.5L7 15.5M11.5 6.5L17 12l-5.5 5.5"/></svg>
   </button>
@@ -165,6 +185,7 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 <script src="/drawings.js"></script>
 <script src="/colorpicker.js"></script>
 <script src="/appearance.js"></script>
+<script src="/legend.js"></script>
 <script>
 'use strict';
 const { createChart, CandlestickSeries, HistogramSeries, CrosshairMode, createSeriesMarkers } = LightweightCharts;
@@ -226,7 +247,7 @@ function cdTick() { // once a second, on the second: redraw the axis only when t
   cdCalc();
   const k = CD.on ? CD.text : '';
   if (k !== cdKey) { cdKey = k; cdPrim.req?.(); }
-  scLayout(); dayEnsure();
+  scLayout(); dayEnsure(); Legend.status();
 }
 function cdLoop() { cdTick(); setTimeout(cdLoop, 1000 - (Date.now() % 1000) + 5); }
 setTimeout(cdLoop, 0); // after the whole script has run, so every binding it uses exists
@@ -294,7 +315,7 @@ const paintBars = () => { // the candles and volume only (also used when a colou
 };
 function paint() {
   paintBars();
-  window.Ind?.reset(); window.Draw?.reset(); legend(); quote(); window.Appear?.bars(); // indicators: computed once for the whole series
+  window.Ind?.reset(); window.Draw?.reset(); quote(); window.Appear?.bars(); // indicators: computed once for the whole series
   requestAnimationFrame(scLayout); // the price labels may have changed width
 }
 function digits(bars) {
@@ -334,7 +355,7 @@ function flush() {
   dirty = false;
   const L = candles.length - 1, c = candles[L];
   cs.update(candlePt(L)); vs.update(volPt(L));
-  window.Ind?.flush(); legend(); quote(); window.Appear?.tick();
+  window.Ind?.flush(); quote(); window.Appear?.tick();
 }
 
 /* ---------- daily change ----------
@@ -345,19 +366,16 @@ function flush() {
    The last price is the forming bar's close, so the figure moves with every tick. */
 let dref = null, dkey = '', dwait = 0, dbusy = false, dgen = 0, qKey = '';
 const dayKey = () => `${st.src}|${key(st.sym)}`;
-const dayRef = () => (st.tf === 'D1' ? Candles.dayRef(candles.slice(-2)) : dref);
+const dayRef = () => (st.tf === 'D1' ? Candles.dayRef(candles.slice(-2)) : dkey === dayKey() ? dref : null); // never another symbol's
 const sgn = (v, d) => (v > 0 ? '+' : v < 0 ? '\u2212' : '') + Math.abs(v).toFixed(d);
-function quote() {
-  const L = candles.length - 1, el = $('quote');
-  if (L < 0 || !synced) { if (!el.hidden) { el.hidden = true; document.title = 'FX Chart'; } qKey = ''; return; }
+function quote() { // the header and the tab title
+  legend();
+  const L = candles.length - 1;
+  if (L < 0 || !synced) { if (qKey) { qKey = ''; document.title = 'FX Chart'; } return; }
   const last = candles[L].close, r = dayRef(), ch = r && Candles.dayChange(r.close, last);
-  const col = !ch || !ch.abs ? 'var(--mut)' : A.split(colOf(ch.abs > 0)).hex;
   const k = `${st.sym}|${f(last)}|${ch ? ch.pct.toFixed(2) + f(ch.abs) : ''}`;
   if (k === qKey) return;
   qKey = k; window.Appear?.lines();
-  $('q-p').textContent = f(last); $('q-p').style.color = col;
-  $('q-a').textContent = ch ? sgn(ch.abs, prec) : ''; $('q-c').textContent = ch ? sgn(ch.pct, 2) + '%' : '';
-  $('quote').style.color = col; el.hidden = false;
   document.title = `${f(last)} ${ch ? (ch.abs > 0 ? '\u25b2' : ch.abs < 0 ? '\u25bc' : '') + sgn(ch.pct, 2) + '% ' : ''}${st.sym}`;
 }
 async function dayEnsure() {
@@ -377,23 +395,10 @@ async function dayEnsure() {
   } catch { if (g === dgen) dwait = Date.now() + 60000; } finally { dbusy = false; if (g === dgen) quote(); }
 }
 
-/* ---------- legend ---------- */
+/* ---------- legend (legend.js) ---------- */
 const f = (v) => v.toFixed(prec);
-function legend(i = candles.length - 1) {
-  const c = candles[i];
-  if (!c) return;
-  const prev = i ? candles[i - 1].close : c.open, ch = c.close - prev, col = A.split(colOf(ch >= 0)).hex;
-  const name = S.titleMode !== 'ticker' && window.describeSym?.(key(st.sym)); // a readable name where one is certain
-  $('l-s').textContent = !name ? st.sym : S.titleMode === 'both' ? `${st.sym} ${name}` : name; $('l-t').textContent = st.tf;
-  const vc = A.split(colOf(upAt(i))).hex; for (const k of 'ohlc') $(`l-${k}`).style.color = vc;
-  $('l-o').textContent = f(c.open); $('l-h').textContent = f(c.high); $('l-l').textContent = f(c.low); $('l-c').textContent = f(c.close);
-  const e = $('l-ch'); e.textContent = `${ch >= 0 ? '+' : ''}${f(ch)} (${((ch / prev) * 100).toFixed(2)}%)`; e.style.color = col;
-  $('l-v').textContent = c.volume;
-  const from = cur()?.borrow || 'other source';
-  $('l-x').textContent = c.x === 2 ? `· borrowed: ${from} daily, other day boundary` : c.x ? `· borrowed: ${from}` : '';
-  window.Ind?.legend(i);
-}
-chart.subscribeCrosshairMove((p) => legend(p.time !== undefined && p.logical !== undefined ? Math.min(candles.length - 1, Math.max(0, Math.round(p.logical))) : undefined));
+const legend = () => Legend.render();
+chart.subscribeCrosshairMove((p) => { Legend.hover(p.time); legend(); });
 
 /* ---------- saved bars ----------
    The last SAVE_MAX bars of every source/symbol/timeframe (KEEP of them, newest used first) live in IndexedDB. Opening a
@@ -468,7 +473,7 @@ function setPrecision() {
 }
 async function load() {
   const g = ++gen;
-  synced = false; quote();
+  synced = false; Legend.hover(null); quote();
   const newSym = !autoScale && fitFor !== st.sym;
   window.Alerts?.refresh(); // does not depend on the bars: runs alongside them
   try {
@@ -529,7 +534,7 @@ function connect() {
   sock.onopen = () => { subscribe(); catchUp(); };
   sock.onmessage = (e) => {
     const m = JSON.parse(e.data);
-    if (m.b !== undefined) { if (m.src === st.src && m.s === st.sym) { apply(m); window.Appear?.quote(m); } }
+    if (m.b !== undefined) { if (m.src === st.src && m.s === st.sym) { Legend.quoted(m); apply(m); window.Appear?.quote(m); } }
     else if (m.bar) { if (m.src === st.src && m.s === st.sym && m.tf === st.tf) applyBar(m.bar); }
     else if (m.alert) { toast('🔔 ' + m.text); window.Alerts?.refresh(); }
     else if (m.alerts) window.Alerts?.refresh();
@@ -603,7 +608,7 @@ function volume() {
   hasVol = cur().volume;
   countTicks = hasVol && cur().tickVolume; // otherwise the forming bar shows the broker's last synced volume
   vs.applyOptions({ visible: hasVol });
-  $('l-vw').style.display = hasVol && S.volume ? '' : 'none';
+  $('l-vw').style.display = hasVol && S.statusVolume ? '' : 'none';
 }
 
 /* Switch data source: rebuild timeframes, then load the chart and the symbol list at the same time (the bars do not

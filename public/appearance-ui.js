@@ -71,7 +71,7 @@ window.Appear = (() => {
   function statusLine() {
     const bg = S.statusBg ? A.join(S.bg, 1 - S.statusBgTransparency / 100) : 'transparent';
     css.textContent = `#wrap{--lbg:${bg}}#chart .pl,#ind-ov .ir{background:var(--lbg)}#ind-ov .ir,#chart .pl .ir{border-radius:3px}`
-      + (S.title ? '' : '#l-title,#l-t{display:none}') + (S.values ? '' : '#l-ohlc{display:none}') + (S.barChange ? '' : '#l-ch{display:none}')
+      + (S.title ? '' : '#l-title{display:none}') + (S.logo ? '' : '#l-logo{display:none}')
       + (S.indTitles ? '' : '.ir .in{display:none}') + (S.indValues ? '' : '.ir .iv{display:none}')
       + (S.navButtons === 'never' ? '#jl,#jl-tip{display:none!important}' : '')
       + (S.navButtons === 'hover' ? '@media (hover:hover){#wrap:not(:hover) #jl{opacity:0}}' : '');
@@ -132,10 +132,12 @@ window.Appear = (() => {
     ] },
     { id: 'status', name: 'Status line', icon: svg('<path d="M5 8h18M5 14h18M5 20h11"/>'), rows: () => [
       ['h', 'Symbol'],
+      ['check', 'logo', 'Logo'],
       ['row', 'Title', [select('titleMode', 'Title', [['description', 'Description'], ['ticker', 'Ticker'], ['both', 'Ticker and description']])], 'title'],
-      ['check', 'values', 'Chart values'],
+      ['check', 'marketStatus', 'Open market status'],
       ['check', 'barChange', 'Bar change values'],
-      ['check', 'volume', 'Volume'],
+      ['check', 'statusVolume', 'Volume'],
+      ['check', 'lastDay', 'Last day change values'],
       ['h', 'Indicators'],
       ['check', 'indTitles', 'Titles'],
       ['check', 'indArgs', 'Inputs', { sub: true }],

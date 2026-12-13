@@ -154,6 +154,7 @@ const drawingsUi = readFileSync(here('./public/drawings-ui.js'));
 const colorPickerJs = readFileSync(here('./public/colorpicker.js'));
 const appearanceJs = readFileSync(here('./public/appearance.js'));
 const appearanceUi = readFileSync(here('./public/appearance-ui.js'));
+const legendJs = readFileSync(here('./public/legend.js'));
 const lib = readFileSync(here('./node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js'));
 const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
 const readBody = (req) => new Promise((ok, no) => {
@@ -205,6 +206,8 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(appearanceJs);
       case '/appearance-ui.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(appearanceUi);
+      case '/legend.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(legendJs);
       case '/lw.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'max-age=86400' }); return res.end(lib);
       case '/api/sources':

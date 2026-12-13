@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 27,
+    "revision": 28,
     "updated": "2026-12-13",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -188,7 +188,7 @@
       "since_revision": 21,
       "status": "active",
       "title": "Bar countdown and daily change follow the broker",
-      "decision": "The countdown is a price-axis tag under the last price: newest broker bar start + timeframe length, minus the page clock; hidden when unsynced, off screen, or past its end with no new bar. Daily change is last price against the previous close of the broker's D1 bars: read from the chart on D1, else 3 D1 bars once per source and symbol (pri=low), re-read only after the day's nominal end, at most once a minute (ten when nothing newer). Never derived from intraday bars. Shown in the toolbar and the tab title.",
+      "decision": "The countdown is a price-axis tag under the last price: newest broker bar start + timeframe length, minus the page clock; hidden when unsynced, off screen, or past its end with no new bar. Daily change is last price against the previous close of the broker's D1 bars: read from the chart on D1, else 3 D1 bars once per source and symbol (pri=low), re-read only after the day's nominal end, at most once a minute (ten when nothing newer). Never derived from intraday bars. Shown in the chart legend and the tab title.",
       "rationale": "Day boundaries differ per source (candle_accuracy). One small low-priority request keeps the live path free. Helpers and tests: Candles.closesIn, clock, dayChange, dayRef."
     },
     "indicator_registry": {
@@ -225,6 +225,13 @@
       "title": "Appearance settings follow TradingView",
       "decision": "All chart appearance lives in one object: defaults and validation in public/appearance.js (pure), dialog and applying in public/appearance-ui.js. Tabs, names and default candle colours follow TradingView's web dialog and override properties. New chart colours or visibility options go there, never hard-coded, and only with a working effect. Changes preview live; only Ok saves (localStorage ap). Precision changes what is shown, never the stored or alert prices (dataPrec). Dialog layout and dark-theme values are approximations: no screenshots of TradingView were available.",
       "rationale": "One place to copy TradingView closely and correct it when screenshots are available. Tests: test/appearance.test.mjs."
+    },
+    "chart_legend": {
+      "since_revision": 28,
+      "status": "active",
+      "title": "The chart header imitates TradingView and never shows open, high or low",
+      "decision": "Row 1: letter logo, title · interval · source, status pill (market, borrowed data). Row 2: close, change, percent (daily on the newest bar, the bar's own under the crosshair). Never show O, H or L. No quote in the toolbar. Logic in public/legend.js; sizes measured from TradingView's Android app. Market status is inferred (price moved or fresh intraday bar in 5 min), not a session calendar.",
+      "rationale": "User requirement: a professional header. Tests: test/legend.test.mjs."
     }
   }
 }
