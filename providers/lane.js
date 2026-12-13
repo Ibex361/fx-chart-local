@@ -37,6 +37,9 @@ export function createLane({ gap = 400, age = 5000, streak = 3, now = Date.now, 
         const job = take();
         nextAt = now() + gap;
         try { job.ok(await job.task()); } catch (e) { job.no(e); }
+        /* Let the caller react before the next choice: a multi-page job queues its next page only now (and a 429 sets
+           its hold). Without this, a request slower than `gap` leaves no wait, and a low page slips in between. */
+        await sleep(0);
       }
     } finally { busy = false; }
   }

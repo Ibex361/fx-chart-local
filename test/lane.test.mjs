@@ -100,3 +100,11 @@ test('priority(): high unless a request says low; it survives awaits and nested 
   assert.equal(await withPriority(null, async () => priority()), 'high');
   assert.equal(priority(), 'high');
 });
+
+test('a multi-page job keeps its turn when a request outlasts the gap', async () => {
+  const c = clock(), lane = createLane({ gap: 30, now: c.now, sleep: c.sleep }), log = [];
+  // like fetchBars: the next page is queued only after the previous one has answered
+  const pages = async (name, ticket) => { for (let i = 1; i <= 3; i++) await lane.run(job(c, log, name + i, 100), ticket); };
+  await Promise.all([pages('bg', { prio: 'low' }), pages('live', { prio: 'high' })]);
+  assert.deepEqual(names(log), ['bg1', 'live1', 'live2', 'live3', 'bg2', 'bg3']);
+});
