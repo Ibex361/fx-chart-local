@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 23,
+    "revision": 24,
     "updated": "2026-12-13",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -204,6 +204,13 @@
       "title": "Drawing tools are a registry; points are time and price",
       "decision": "Each tool is one reg() call in public/drawings.js: points, style defaults, settings rows and shape(), which returns plain pixel geometry (lines, polys, texts, handles, price tags). Drawing, hit testing and handles all read that shape. Points are {t, p}, never bar numbers, so drawings survive timeframe changes; bars past the data continue at the timeframe step. Saved per symbol (localStorage dr:SYMBOL), style values validated on load. One series primitive paints everything and is attached only once a drawing exists or a tool is chosen. Gestures are capture-phase listeners on the chart's parent that take a touch only for an armed tool or a drawing under the finger; all else reaches the chart. Fib bands are never hit targets, so panning over them works. Defaults follow TradingView's published drawing overrides.",
       "rationale": "Same pattern as the indicator registry: a new tool needs no UI code. No work at startup beyond the favourites bar. Phone touch is the primary input."
+    },
+    "price_autoscale": {
+      "since_revision": 24,
+      "status": "active",
+      "title": "Price autoscale is switched only by the A button",
+      "decision": "The A button (bottom-right corner, TradingView's Auto) is the only way to turn autoscale on or off. State is saved in localStorage asc and kept across symbol, source, timeframe and reload. The library's own switches are closed: the price axis scales by drag only while off, and a double-click on it never resets. No keyboard shortcut. Off freezes the range even when a new symbol trades at another price; on fits the visible bars and restores autoscale on indicator panes. Saved off: the first bars are fitted once, then frozen. Code is inline in index.html.",
+      "rationale": "Dragging the axis or double-clicking it flipped autoscale unnoticed. A scale that never had a range draws nothing."
     }
   }
 }

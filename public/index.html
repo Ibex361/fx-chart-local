@@ -14,6 +14,17 @@ button.on{background:#2962ff;border-color:#2962ff}
 #wrap{position:relative;flex:1;min-height:0}#chart{position:absolute;inset:0}
 #legend{position:absolute;left:8px;top:6px;z-index:3;pointer-events:none;line-height:1.55;text-shadow:0 0 4px var(--bg)}
 #legend button{pointer-events:auto;padding:0 5px;border:0;background:none;font-size:14px}#legend .m{color:var(--mut)}
+/* price-scale buttons: the corner under the price axis, beside the time axis. Sizes and colours measured from TradingView
+   (20x22, 4px radius, 4px gap, 7px in from the axis; on = #4b4b4b with white text; tooltip #323232). --psw / --tah follow the axis. */
+#sc{position:absolute;right:0;bottom:0;z-index:5;display:flex;align-items:center;gap:4px;width:var(--psw,60px);height:var(--tah,28px);padding-left:7px;pointer-events:none}
+.scb{position:relative;flex:none;width:20px;height:22px;padding:0;border:1px solid var(--ln);border-radius:4px;background:none;color:var(--fg);font:500 14px/1 system-ui,sans-serif;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.scb::before{content:'';position:absolute;inset:-6px -2px} /* a thumb-sized hit area around the 20x22 box */
+@media (hover:hover){.scb:hover{background:#1b1f27}.scb[aria-pressed=true]:hover{background:#585858}} /* a touch leaves :hover stuck on the button */
+.scb[aria-pressed=true]{background:#4b4b4b;border-color:#4b4b4b;color:#fff}
+.scb:focus-visible{outline:2px solid #2962ff;outline-offset:1px}
+#sc-tip{display:none;position:absolute;right:4px;bottom:calc(100% + 6px);padding:3px 11px;border-radius:4px;background:#323232;color:#fff;font:13px/14px system-ui,sans-serif;white-space:nowrap;pointer-events:none}
+#sc-tip.show{display:block}
+#sc-tip::after{content:'';position:absolute;top:100%;right:calc(var(--psw,60px) - 25px);border:4px solid transparent;border-top-color:#323232;border-bottom:0}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2a2e39;padding:10px 14px;border-radius:8px;display:none;z-index:9;width:max-content;max-width:92vw}#toast button{margin-left:12px}
 /* toolbar: instrument | interval ... alerts */
 #bar{display:flex;align-items:center;gap:2px;height:48px;padding:0 6px;border-bottom:1px solid var(--ln);flex:none}
@@ -115,6 +126,10 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
     <div><b id="l-s"></b> <span class="m" id="l-t"></span> &nbsp;O<span id="l-o"></span> H<span id="l-h"></span> L<span id="l-l"></span> C<span id="l-c"></span> <span id="l-ch"></span> <span class="m" id="l-x"></span> <span id="l-vw">&nbsp;<span class="m">Vol</span> <span id="l-v"></span></span></div>
     <div id="ind-ov"></div>
   </div>
+  <div id="sc">
+    <button id="sc-a" class="scb" type="button" aria-label="Auto (fits data to screen)" aria-pressed="true">A</button>
+    <span id="sc-tip" role="tooltip">Auto (fits data to screen)</span>
+  </div>
 </div>
 <div id="toast"></div>
 <script src="/lw.js"></script>
@@ -185,10 +200,47 @@ function cdTick() { // once a second, on the second: redraw the axis only when t
   cdCalc();
   const k = CD.on ? CD.text : '';
   if (k !== cdKey) { cdKey = k; cdPrim.req?.(); }
-  dayEnsure();
+  scLayout(); dayEnsure();
 }
 function cdLoop() { cdTick(); setTimeout(cdLoop, 1000 - (Date.now() % 1000) + 5); }
 setTimeout(cdLoop, 0); // after the whole script has run, so every binding it uses exists
+
+/* ---------- price autoscale: the A button ----------
+   While autoscale is on the price scale fits the visible bars. Only the A button turns it on or off (TradingView's Auto
+   button; its API is isAutoScale / setAutoScale). The choice is kept in localStorage 'asc' and is the same for every
+   symbol, timeframe and source. Lightweight Charts would also flip it by itself: dragging the price axis turns it off and
+   a double-click on the axis turns it on. Both are closed here: the axis scales by drag only while autoscale is off, and
+   a double-click never resets it. A vertical drag in the pane moves the price only while it is off (the library ignores
+   it while on). Off freezes the range as it is; on fits the visible bars again. There is no keyboard shortcut for it. */
+let autoScale = read('asc', true) !== false;
+let fitted = autoScale; // saved off: a scale that never had a range draws nothing, so the first bars are fitted once, then frozen (firstFit)
+function firstFit() {
+  fitted = true;
+  cs.priceScale().applyOptions({ autoScale: true }); // the fit happens on the next frame, so the freeze waits for it
+  requestAnimationFrame(() => requestAnimationFrame(() => cs.priceScale().applyOptions({ autoScale })));
+}
+function setAuto(on, keep = true) {
+  autoScale = on; if (on) fitted = true;
+  cs.priceScale().applyOptions({ autoScale: on });
+  if (on) for (let i = 1; i < chart.panes().length; i++) chart.priceScale('right', i).applyOptions({ autoScale: true }); // an indicator pane's axis dragged while off
+  chart.applyOptions({ handleScale: { axisPressedMouseMove: { price: !on }, axisDoubleClickReset: { price: false } } });
+  $('sc-a').setAttribute('aria-pressed', String(on));
+  if (keep) try { localStorage.setItem('asc', JSON.stringify(on)); } catch {}
+}
+$('sc-a').onclick = () => setAuto(!autoScale);
+setAuto(autoScale, false);
+let scW = 0, scH = 0; // the buttons sit in the corner under the price axis: follow its width and the time axis' height
+function scLayout() {
+  const w = chart.priceScale('right').width(), h = chart.timeScale().height();
+  if (w === scW && h === scH) return;
+  scW = w; scH = h; $('sc').style.setProperty('--psw', w + 'px'); $('sc').style.setProperty('--tah', h + 'px');
+}
+new ResizeObserver(scLayout).observe($('chart'));
+chart.timeScale().subscribeVisibleLogicalRangeChange(scLayout);
+let tipT = 0; // the tooltip is for a mouse pointer only; a touch has no hover
+const tip = (on) => { clearTimeout(tipT); if (on) tipT = setTimeout(() => $('sc-tip').classList.add('show'), 300); else $('sc-tip').classList.remove('show'); };
+$('sc-a').addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && tip(true));
+for (const ev of ['pointerleave', 'pointerdown', 'blur']) $('sc-a').addEventListener(ev, () => tip(false));
 
 /* ---------- data model ---------- */
 const volPt = (c) => ({ time: c.time, value: c.volume, color: c.close >= c.open ? UP + '66' : DN + '66' });
@@ -213,6 +265,7 @@ function paint() {
   cs.setData(candles.map(tint)); seamMarks();
   vs.setData(candles.map(volPt));
   window.Ind?.reset(); window.Draw?.reset(); legend(); quote(); // indicators: computed once for the whole series
+  requestAnimationFrame(scLayout); // the price labels may have changed width
 }
 function digits(bars) {
   let d = 0;
@@ -374,6 +427,7 @@ function show(bars) { // a full set of bars replaces the chart
   cs.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 1 / 10 ** prec } });
   paint();
   chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 150), to: candles.length + 8 });
+  if (!fitted) firstFit();
 }
 async function load() {
   const g = ++gen;
