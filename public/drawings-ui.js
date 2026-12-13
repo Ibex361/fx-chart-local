@@ -290,7 +290,7 @@ window.Draw = (() => {
 .dw-ui .sp{width:1px;height:22px;margin:0 3px;background:var(--ln)}
 .dw-ui .sw2{width:22px;height:22px;border-radius:6px;border:1px solid #ffffff3a;background:var(--c)}
 #dfav .chv svg{transition:transform .12s}#dfav.c .chv svg{transform:rotate(-90deg)}
-#dsel{left:50%;bottom:42px;transform:translateX(-50%)}
+#dsel{flex-wrap:wrap}#dsel button{width:36px}@media (max-width:420px){#dsel button{width:34px}#dsel .tx{min-width:30px;padding:0 4px}}#dsel .tx{width:auto;min-width:34px;padding:0 6px}#dsel .gr{width:20px}
 #dhint{left:50%;bottom:42px;transform:translateX(-50%);padding:5px 6px 5px 12px;gap:6px;font-size:13px;white-space:nowrap}
 #dhint button{width:auto;height:32px;padding:0 10px;font-size:13px}
 dialog.dwd{width:min(460px,calc(100vw - 24px));height:min(640px,86dvh)}
@@ -326,25 +326,30 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
 
   let favEl = null;
   const bar = read('dbar', { x: null, y: 64, c: false });
+  /* A bar that moves by its grip (".gr"), with the mouse or a finger, stays inside the chart and remembers where it was left. */
+  function draggable(elm, pos, key) {
+    let drag = null;
+    const mv = (e) => {
+      if (!drag) return;
+      const t = e.touches?.[0] || e, r = wrap.getBoundingClientRect(), maxX = Math.min(r.width, chart.paneSize().width || r.width) - elm.offsetWidth;
+      if (e.cancelable) e.preventDefault();
+      pos.x = Math.min(Math.max(0, t.clientX - r.left - drag.dx), Math.max(0, maxX)); pos.y = Math.min(Math.max(0, t.clientY - r.top - drag.dy), Math.max(0, r.height - elm.offsetHeight));
+      elm.style.left = pos.x + 'px'; elm.style.top = pos.y + 'px';
+    };
+    const end = () => { drag = null; removeEventListener('mousemove', mv); removeEventListener('mouseup', end); removeEventListener('touchmove', mv); removeEventListener('touchend', end); write(key, pos); };
+    const start = (e) => {
+      if (!e.target.closest('.gr')) return;
+      const t = e.touches?.[0] || e, r = elm.getBoundingClientRect(); drag = { dx: t.clientX - r.left, dy: t.clientY - r.top }; if (e.cancelable) e.preventDefault();
+      addEventListener('mousemove', mv); addEventListener('mouseup', end); addEventListener('touchmove', mv, { passive: false }); addEventListener('touchend', end);
+    };
+    elm.addEventListener('mousedown', start); elm.addEventListener('touchstart', start, { passive: false });
+  }
   function favs_() { // the favourites bar: starred tools, draggable, can fold away
     if (!favs.length || !opts.fav) { if (favEl) favEl.hidden = true; return; }
     css();
     if (!favEl) {
       favEl = el('div', 'dw-ui'); favEl.id = 'dfav'; wrap.append(favEl);
-      let drag = null;
-      const mv = (e) => {
-        if (!drag) return; const t = e.touches?.[0] || e; if (e.cancelable) e.preventDefault();
-        const r = wrap.getBoundingClientRect();
-        bar.x = Math.min(Math.max(0, t.clientX - r.left - drag.dx), r.width - favEl.offsetWidth); bar.y = Math.min(Math.max(0, t.clientY - r.top - drag.dy), r.height - favEl.offsetHeight);
-        favEl.style.left = bar.x + 'px'; favEl.style.top = bar.y + 'px';
-      };
-      const end = () => { drag = null; removeEventListener('mousemove', mv); removeEventListener('mouseup', end); removeEventListener('touchmove', mv); removeEventListener('touchend', end); write('dbar', bar); };
-      favEl.addEventListener('mousedown', (e) => start(e)); favEl.addEventListener('touchstart', (e) => start(e), { passive: false });
-      function start(e) {
-        if (!e.target.closest('.gr')) return;
-        const t = e.touches?.[0] || e, r = favEl.getBoundingClientRect(); drag = { dx: t.clientX - r.left, dy: t.clientY - r.top }; if (e.cancelable) e.preventDefault();
-        addEventListener('mousemove', mv); addEventListener('mouseup', end); addEventListener('touchmove', mv, { passive: false }); addEventListener('touchend', end);
-      }
+      draggable(favEl, bar, 'dbar');
     }
     favEl.hidden = false; favEl.classList.toggle('c', !!bar.c);
     favEl.replaceChildren(ibtn('gr', ICON.grip, 'Move the favourites bar', () => {}));
@@ -398,13 +403,30 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
     const what = tl.n === 1 ? 'tap to place' : k === 0 ? 'tap the first point, or drag' : k === 1 ? 'tap the second point' : 'tap the third point';
     h.hidden = false; h.replaceChildren(el('span', '', `${tl.name}: ${what}`), ibtn('tx', 'Cancel', 'Cancel drawing', () => setTool(null)));
   }
+  /* Where the selection bar sits, as TradingView's floating panel: in the top band of the chart, centred, below the legend (and
+     the favourites bar when they would meet) until it is dragged; after that where it was left, kept inside the pane. */
+  const selPos = read('dsb', { x: null, y: null });
+  function placeSel(b) {
+    if (b.hidden) return;
+    const r = wrap.getBoundingClientRect(), pw = Math.min(r.width, chart.paneSize().width || r.width);
+    b.style.maxWidth = Math.max(120, pw - 8) + 'px'; // on a narrow screen the buttons wrap onto a second row
+    const w = b.offsetWidth, h = b.offsetHeight;
+    let x, y;
+    if (selPos.x == null) {
+      x = (pw - w) / 2;
+      y = ($('legend') ? $('legend').getBoundingClientRect().bottom - r.top : 0) + 8;
+      if (favEl && !favEl.hidden) { const f = favEl.getBoundingClientRect(); if (f.right - r.left > x && f.left - r.left < x + w && f.bottom - r.top > y - 4 && f.top - r.top < y + h + 4) y = f.bottom - r.top + 6; }
+    } else { x = selPos.x; y = selPos.y; }
+    b.style.left = Math.min(Math.max(0, x), Math.max(0, pw - w)) + 'px'; b.style.top = Math.min(Math.max(0, y), Math.max(0, r.height - h)) + 'px';
+  }
+  addEventListener('resize', () => { const b = $('dsel'); if (b) placeSel(b); });
   function syncBar() { // the bar for the selected drawing
     let b = $('dsel');
     const d = sel && byId(sel);
     if (!d || d.temp || d.draft) { if (b) b.hidden = true; return; }
     css();
-    if (!b) { b = el('div', 'dw-ui'); b.id = 'dsel'; wrap.append(b); }
-    const tl = D.TOOLS[d.type], kids = [];
+    if (!b) { b = el('div', 'dw-ui'); b.id = 'dsel'; wrap.append(b); draggable(b, selPos, 'dsb'); }
+    const tl = D.TOOLS[d.type], kids = [ibtn('gr', ICON.grip, 'Move this toolbar', () => {})];
     if (tl.main && !d.lock) {
       kids.push(swatchBtn(d.s[tl.main], `${tl.name} colour`, (c) => { d.s[tl.main] = c; if (d.s.tc && tl.text && d.s.tc === prev) d.s.tc = c; change(d); }));
       if (tl.fillKey) kids.push(swatchBtn(D.rgba(d.s[tl.fillKey], d.s.op), 'Background colour', (c, o) => { d.s[tl.fillKey] = c; if (o != null) d.s.op = o; change(d); }, () => d.s.op, d.s[tl.fillKey]));
@@ -413,7 +435,7 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
       kids.push(w, ds, el('i', 'sp'));
     }
     kids.push(ibtn('', ICON.gear, 'Settings', () => openSettings(d)), ibtn(d.lock ? 'on' : '', d.lock ? ICON.lock : ICON.unlock, d.lock ? 'Unlock' : 'Lock', () => { d.lock = !d.lock; save(); syncBar(); redraw(); }), ibtn('', ICON.copy, 'Clone', () => clone(d)), ibtn('dg', ICON.trash, 'Delete', () => ask(d)));
-    b.hidden = false; b.replaceChildren(...kids);
+    b.hidden = false; b.replaceChildren(...kids); placeSel(b);
   }
   let prev = '';
   function swatchBtn(color, label, set, opacity, base) {

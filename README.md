@@ -157,7 +157,8 @@ tool adds it to the floating favourites bar (drag the grip to move it, the arrow
 key does the same from the keyboard). The dialog also holds
 magnet (off, weak, strong: snaps to the bar's open, high, low or close), stay in drawing mode, lock all, hide all and
 remove all.
-Tap a drawing to select it: drag a handle to reshape it or its body to move it; the bar at the bottom changes colour,
+Tap a drawing to select it: drag a handle to reshape it or its body to move it; the bar in the top band of the chart (below the
+legend, as TradingView's floating panel; drag its grip to move it, the place is remembered) changes colour,
 width and style, opens the settings (style, text, coordinates, per-interval visibility; "Save as default" keeps a
 tool's settings for new ones), locks, clones or deletes. Text above or below a shape (Top, Bottom) sits outside it, Middle inside, as on TradingView.
 Deleting a locked drawing asks first ("Don't show again" remembers the answer; the dialog's "Remove locked" switches
