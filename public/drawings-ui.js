@@ -68,7 +68,7 @@ window.Draw = (() => {
   function mkCtx() {
     const ts = chart.timeScale(), span = TFS[st.tf], ps = chart.paneSize();
     const idx = (t) => D.idxOf(candles, t, span), at = (i) => D.timeAt(candles, i, span);
-    return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** prec, idx, at, fmt: (p) => p.toFixed(prec), X: (t) => ts.logicalToCoordinate(idx(t)), Y: (p) => cs.priceToCoordinate(p) };
+    return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** dataPrec, idx, at, fmt: (p) => p.toFixed(prec), X: (t) => ts.logicalToCoordinate(idx(t)), Y: (p) => cs.priceToCoordinate(p) };
   }
   const shapeOf = (d, c) => { try { return candles.length ? D.TOOLS[d.type].shape(d, c) : null; } catch (e) { console.error('drawing', e); return null; } };
 
@@ -108,7 +108,7 @@ window.Draw = (() => {
     const d = sel && byId(sel);
     if (d && shown(d) && !d.lock && !d.temp) {
       const o = shapeOf(d, c);
-      if (o) for (const h of o.handles) { g.beginPath(); g.arc(h.x, h.y, 6, 0, 7); g.fillStyle = '#0e1116'; g.fill(); g.lineWidth = 2; g.strokeStyle = d.s.color || '#2962FF'; g.setLineDash([]); g.stroke(); }
+      if (o) for (const h of o.handles) { g.beginPath(); g.arc(h.x, h.y, 6, 0, 7); g.fillStyle = S.bg; g.fill(); g.lineWidth = 2; g.strokeStyle = d.s.color || '#2962FF'; g.setLineDash([]); g.stroke(); }
     }
     g.restore();
   }
@@ -569,7 +569,7 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
       const c = mkCtx(), ax = tl.move || 'xy';
       d.pts.forEach((p, i) => {
         const ct = [];
-        if (ax.includes('y')) { const n = el('input'); n.type = 'number'; n.step = String(1 / 10 ** prec); n.value = +p.p.toFixed(prec + 2); n.setAttribute('aria-label', `Point ${i + 1} price`); n.onchange = () => { const v = n.valueAsNumber; if (Number.isFinite(v)) { p.p = v; change(d); } }; ct.push(n); }
+        if (ax.includes('y')) { const n = el('input'); n.type = 'number'; n.step = String(1 / 10 ** dataPrec); n.value = +p.p.toFixed(dataPrec + 2); n.setAttribute('aria-label', `Point ${i + 1} price`); n.onchange = () => { const v = n.valueAsNumber; if (Number.isFinite(v)) { p.p = v; change(d); } }; ct.push(n); }
         if (ax.includes('x')) { const n = el('input'); n.type = 'number'; n.step = '1'; n.value = Math.round(c.idx(p.t)); n.setAttribute('aria-label', `Point ${i + 1} bar`); n.onchange = () => { const v = n.valueAsNumber; if (Number.isFinite(v)) { p.t = c.at(Math.round(v)); change(d); } }; ct.push(n); }
         body.push(row(d.pts.length > 1 ? `Point ${i + 1}${ax.includes('y') ? ' (price, bar)' : ' (bar)'}` : ax.includes('y') ? 'Price' : 'Bar', ...ct));
       });

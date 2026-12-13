@@ -33,6 +33,7 @@
   if (typeof module !== 'undefined' && module.exports) { module.exports = { describe, entry, rank, TF_GROUPS }; return; }
 
   /* ---------- browser part ---------- */
+  window.describeSym = describe; // the legend's title (Settings > Status line)
   const A = window.App; // bridge from index.html: st, sources, tfs(), setTf, choose, symList, dots, key
   const $ = (id) => document.getElementById(id);
   const ICON = {

@@ -275,7 +275,7 @@ window.Ind = (() => {
     row.classList.toggle('off', !inst.on);
     inst.eyeEl.innerHTML = inst.on ? ICON.eye : ICON.eyeOff;
     const lb = inst.on ? 'Hide' : 'Show'; inst.eyeEl.title = lb; inst.eyeEl.setAttribute('aria-label', `${lb} ${I.titleOf(inst.def, inst.p)}`);
-    inst.nameEl.textContent = I.titleOf(inst.def, inst.p);
+    inst.nameEl.textContent = S.indArgs ? I.titleOf(inst.def, inst.p) : inst.def.short;
     inst.nameEl.setAttribute('aria-label', `${I.titleOf(inst.def, inst.p)}: settings`);
     values(inst); head();
   }
@@ -577,5 +577,6 @@ dialog.is{width:min(480px,calc(100vw - 24px));max-height:min(80dvh,720px)}
     e.preventDefault(); openAdd();
   });
 
-  return { reset, tick, flush, legend, open: openAdd, count: () => items.length, items };
+  const relabel = () => { for (const o of items) if (o.row) place(o); }; // the status-line settings changed
+  return { relabel, reset, tick, flush, legend, open: openAdd, count: () => items.length, items };
 })();

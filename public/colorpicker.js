@@ -6,7 +6,8 @@
    a "+" that unfolds a saturation/brightness area with a hue slider and a hex field, and opacity when the caller has one.
    Changes apply live (the chart behind updates as you pick); tapping outside or the cross closes the card.
 
-   ColorPicker.open({ title, color: '#rrggbb', opacity?: 0..1, onChange(color, opacity) }) */
+   ColorPicker.open({ title, color: '#rrggbb', opacity?: 0..1, onChange(color, opacity),
+                      width?: 1..4, onWidth(w), lineStyle?: 0 solid | 1 dotted | 2 dashed, onLineStyle(n) }) */
 globalThis.ColorPicker = (() => {
   /* ---------- pure maths ---------- */
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -74,7 +75,11 @@ dialog.cp::backdrop{background:#0000008c}
 .cp-hx input[type=text]:focus{outline:none;border-color:#2962ff}.cp-hx input[aria-invalid=true]{border-color:#ef5350}
 .cp-hx button{flex:none;width:40px;height:40px;display:grid;place-items:center;padding:0;border-radius:9px}
 .cp-o{display:flex;align-items:center;gap:12px}.cp-o label{flex:none;font-size:14px}.cp-o .cp-s{flex:1;min-width:0}
-.cp-o output{flex:none;width:44px;text-align:right;font-size:14px;font-variant-numeric:tabular-nums;color:var(--mut)}`;
+.cp-o output{flex:none;width:44px;text-align:right;font-size:14px;font-variant-numeric:tabular-nums;color:var(--mut)}
+.cp-l[hidden]{display:none}.cp-seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--ln);border-radius:8px;overflow:hidden}
+.cp-seg button{height:36px;padding:0 10px;border:0;border-radius:0;background:none;color:var(--fg);display:grid;place-items:center}
+.cp-seg button+button{border-left:1px solid var(--ln)}.cp-seg button[aria-pressed=true]{background:#f2f2f2;color:#0f0f0f}
+.cp-seg i{display:block;width:100%;border-top:2px solid currentColor}`;
 
   const RK = 'cpRecent';
   const recentGet = () => { try { const a = JSON.parse(localStorage.getItem(RK)); return Array.isArray(a) ? a.map(parseHex).filter(Boolean).slice(0, 9) : []; } catch { return []; } };
@@ -96,12 +101,14 @@ dialog.cp::backdrop{background:#0000008c}
     <div class="cp-hx"><div class="cp-pv" id="cp-pv"></div><input type="text" id="cp-hex" maxlength="7" spellcheck="false" autocomplete="off" autocapitalize="off" inputmode="text" aria-label="Hex colour"><button type="button" id="cp-eye" aria-label="Pick from screen" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l4 4M5 19l1-4 8-8 3 3-8 8-4 1zM16 4l4 4"/></svg></button></div>
   </div>
   <div class="cp-o" id="cp-o" hidden><label for="cp-op">Opacity</label><input type="range" class="cp-s" id="cp-op" min="0" max="100" step="1"><output id="cp-ov"></output></div>
+  <div class="cp-l" id="cp-w" hidden><p class="cp-t">Thickness</p><div class="cp-seg" id="cp-wb" role="group" aria-label="Thickness">${[1, 2, 3, 4].map((w) => `<button type="button" data-v="${w}" aria-label="${w} px"><i style="border-top-width:${w}px"></i></button>`).join('')}</div></div>
+  <div class="cp-l" id="cp-y" hidden><p class="cp-t">Line style</p><div class="cp-seg" id="cp-yb" role="group" aria-label="Line style">${['solid', 'dashed', 'dotted'].map((n) => `<button type="button" data-v="${{ solid: 0, dotted: 1, dashed: 2 }[n]}" aria-label="${n}"><i style="border-top-style:${n}"></i></button>`).join('')}</div></div>
 </div>`;
     d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
     d.querySelector('[data-x]').onclick = () => d.close();
     document.body.append(d);
     const $ = (id) => d.querySelector('#' + id);
-    ui = { d, title: $('cp-ti'), grid: $('cp-g'), rec: $('cp-r'), plus: $('cp-plus'), adv: $('cp-a'), sv: $('cp-sv'), th: $('cp-th'), hue: $('cp-hue'), pv: $('cp-pv'), hex: $('cp-hex'), eye: $('cp-eye'), o: $('cp-o'), op: $('cp-op'), ov: $('cp-ov') };
+    ui = { d, title: $('cp-ti'), grid: $('cp-g'), rec: $('cp-r'), plus: $('cp-plus'), adv: $('cp-a'), sv: $('cp-sv'), th: $('cp-th'), hue: $('cp-hue'), pv: $('cp-pv'), hex: $('cp-hex'), eye: $('cp-eye'), o: $('cp-o'), op: $('cp-op'), ov: $('cp-ov'), w: $('cp-w'), wb: $('cp-wb'), y: $('cp-y'), yb: $('cp-yb') };
 
     for (const row of palette()) for (const c of row) {
       const b = el('button', 'cp-c'); b.type = 'button'; b.dataset.c = c; b.style.background = c; b.setAttribute('aria-label', c); b.setAttribute('aria-pressed', 'false');
@@ -130,6 +137,7 @@ dialog.cp::backdrop{background:#0000008c}
     if ('EyeDropper' in window) { ui.eye.hidden = false; ui.eye.onclick = async () => { try { const r = await new EyeDropper().open(); const h = parseHex(r.sRGBHex); if (h) { pick(h, false); commit(); } } catch {} }; }
 
     ui.op.oninput = () => { op = ui.op.value / 100; paintOp(); emit(); };
+    for (const [box, fn] of [[ui.wb, 'onWidth'], [ui.yb, 'onLineStyle']]) box.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; press(box, +b.dataset.v); line[fn]?.(+b.dataset.v); };
   }
 
   /* ---------- state -> screen ---------- */
@@ -167,6 +175,8 @@ dialog.cp::backdrop{background:#0000008c}
     emit(); if (doCommit) commit();
   }
 
+  const press = (box, v) => { for (const b of box.children) b.setAttribute('aria-pressed', String(+b.dataset.v === v)); };
+  let line = {};
   function open(o) {
     if (!ui) build();
     cb = null; // nothing is sent while the card is being set up
@@ -175,6 +185,9 @@ dialog.cp::backdrop{background:#0000008c}
     const hex = parseHex(o.color) || '#2962ff', [h, s, v] = rgbToHsv(...toRgb(hex));
     cur.hex = hex; cur.h = s > 0.001 ? h : cur.h; cur.s = s; cur.v = v;
     ui.adv.hidden = true; ui.plus.setAttribute('aria-expanded', 'false');
+    line = o;
+    ui.w.hidden = o.width === undefined; if (!ui.w.hidden) press(ui.wb, o.width);
+    ui.y.hidden = o.lineStyle === undefined; if (!ui.y.hidden) press(ui.yb, o.lineStyle);
     renderRecent(); paint();
     cb = o.onChange;
     if (!ui.d.open) ui.d.showModal();

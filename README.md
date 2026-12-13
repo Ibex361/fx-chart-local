@@ -56,7 +56,7 @@ Two layers, both optional in the sense that the chart works without them:
 - **On the page:** the last 3000 bars of each source, symbol and timeframe are saved in the browser (IndexedDB).
   Opening a chart paints them at once, then asks the broker only for the bars since the newest one and merges them,
   so the broker's bars still win. Saved bars are dropped after 7 days, or when they do not overlap what the broker
-  returns. Settings (gear) -> *Clear saved bars* empties them.
+  returns. Indicators dialog -> *Clear saved bars* empties them.
 - **In Cloudflare R2:** closed bars of every source are stored in a private R2 bucket in 500-bar chunks, so history
   (scrolling back, a new device, a fresh browser) costs no broker call that was already paid for. Nothing is kept in
   Termux memory or on disk. The newest bars and every request under 50 bars always go to the broker.
@@ -168,6 +168,14 @@ between ask, always and never); Remove all skips locked drawings unless that is 
 symbol in this browser (localStorage `dr:SYMBOL`) and follow the symbol across timeframes and sources. A new tool is
 one `reg()` call in `public/drawings.js`.
 
+## Chart settings
+Tap the gear (toolbar; on a phone, under the price axis beside **A**) or double-click a candle. The dialog follows
+TradingView's: **Symbol** (body, borders and wick colours, colour by previous close, precision, timezone), **Status
+line** (what the legend shows), **Scales and lines** (last price, countdown, previous day close, high/low, bid/ask,
+date and time formats) and **Canvas** (background, grid, crosshair, separators, watermark, scale text, margins).
+Changes preview at once; **Ok** keeps them, **Cancel** takes them back. **Template** applies the defaults or saves and
+loads your own. Settings stay in this browser (localStorage `ap`, templates `apt`).
+
 ## Layout
 ```
 server.js              HTTP + browser WebSocket, alerts, subscriptions
@@ -181,6 +189,8 @@ r2.js                  minimal Cloudflare R2 client (S3 API, Signature V4, no SD
 barcache.js            closed-bar cache on top of r2.js, wraps each source's bars()
 providers/*.js         one file per source: ctrader, deriv, oanda, capital, exness, exness-ext (+ util.js)
 public/index.html      chart UI
+public/appearance.js   appearance settings: defaults, validation, time formats: pure functions, shared with the tests
+public/appearance-ui.js  the Settings dialog and everything that puts the settings on the chart
 public/candles.js      candle engine: pure functions shared by the page and the tests
 public/indicators.js   indicator registry and maths (EMA, SMA, RSI, VWAP, EMA cloud): pure functions, shared with the tests
 public/indicators-ui.js  add dialog, per-indicator settings, legend rows, series and panes

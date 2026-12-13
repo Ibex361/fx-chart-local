@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <title>FX Chart</title>
 <style>
-:root{color-scheme:dark;--bg:#0e1116;--fg:#d1d4dc;--mut:#787b86;--ln:#2a2e39}
+:root{color-scheme:dark;--bg:#0f0f0f;--fg:#d1d4dc;--mut:#787b86;--ln:#2a2e39}
 *{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:13px system-ui,sans-serif}
 body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 button,input{background:#1b1f27;color:var(--fg);border:1px solid var(--ln);border-radius:6px;padding:6px 9px;font:inherit}
@@ -14,6 +14,11 @@ button.on{background:#2962ff;border-color:#2962ff}
 #wrap{position:relative;flex:1;min-height:0}#chart{position:absolute;inset:0}
 #legend{position:absolute;left:8px;top:6px;z-index:3;pointer-events:none;line-height:1.55;text-shadow:0 0 4px var(--bg)}
 #legend button{pointer-events:auto;padding:0 5px;border:0;background:none;font-size:14px}#legend .m{color:var(--mut)}
+#l-main{display:inline-block;padding:0 3px;margin-left:-3px;border-radius:3px;background:var(--lbg,transparent)}
+#legend,#sc,#chart .pl{color:var(--fg)}
+/* a light chart background: everything drawn over the chart switches to dark ink (the toolbar stays as it is) */
+#wrap.light #legend,#wrap.light #sc,#wrap.light #chart .pl{--fg:#131722;--mut:#6a6d78;--ln:#d1d4dc}
+#wrap.light .scb:hover{background:#0000000f}#wrap.light .scb[aria-pressed=true]{background:#4b4b4b;color:#fff}
 /* price-scale buttons: the corner under the price axis, beside the time axis. Sizes and colours measured from TradingView
    (20x22, 4px radius, 4px gap, 7px in from the axis; on = #4b4b4b with white text; tooltip #323232). --psw / --tah follow the axis. */
 #sc{position:absolute;right:0;bottom:0;z-index:5;display:flex;align-items:center;gap:4px;width:var(--psw,60px);height:var(--tah,28px);padding-left:7px;pointer-events:none}
@@ -53,7 +58,10 @@ button.on{background:#2962ff;border-color:#2962ff}
 @media (max-width:420px){.quote .qa{display:none}.tb-two small{max-width:30vw}}
 .sep{width:1px;height:22px;margin:0 4px;background:var(--ln);flex:none}.grow{flex:1}
 #dot{width:8px;height:8px;border-radius:50%;background:#ef5350;flex:none}#dot.up{background:#26a69a;box-shadow:0 0 0 3px #26a69a26}
-#al,#indbtn,#drawbtn{position:relative;width:40px;padding:0;justify-content:center}
+#al,#indbtn,#drawbtn,#setbtn{position:relative;width:40px;padding:0;justify-content:center}
+/* narrow screens: the gear sits under the price axis beside A (TradingView's other place for it), so the toolbar keeps its room */
+#sc-s{display:none;place-items:center}
+@media (max-width:480px){#setbtn{display:none}#sc-s{display:grid}}
 #al-n{position:absolute;top:3px;right:1px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#2962ff;color:#fff;font-size:10px;line-height:16px;font-weight:650;text-align:center}
 button.tb.on{background:#1a2540;color:#8ab4ff}
 
@@ -130,11 +138,14 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17h12l-1.5-2V10a4.5 4.5 0 0 0-9 0v5z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
     <b id="al-n" hidden></b>
   </button>
+  <button id="setbtn" class="tb" type="button" aria-haspopup="dialog" title="Settings" aria-label="Chart settings">
+    <svg viewBox="0 0 28 28" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M9 4.6h10L24 14l-5 9.4H9L4 14z"/><circle cx="14" cy="14" r="3.6"/></svg>
+  </button>
 </header>
 <div id="wrap">
   <div id="chart"></div>
   <div id="legend">
-    <div><b id="l-s"></b> <span class="m" id="l-t"></span> &nbsp;O<span id="l-o"></span> H<span id="l-h"></span> L<span id="l-l"></span> C<span id="l-c"></span> <span id="l-ch"></span> <span class="m" id="l-x"></span> <span id="l-vw">&nbsp;<span class="m">Vol</span> <span id="l-v"></span></span></div>
+    <div id="l-main"><span id="l-title"><b id="l-s"></b> </span><span class="m" id="l-t"></span> <span id="l-ohlc">&nbsp;O<span id="l-o"></span> H<span id="l-h"></span> L<span id="l-l"></span> C<span id="l-c"></span></span> <span id="l-ch"></span> <span class="m" id="l-x"></span> <span id="l-vw">&nbsp;<span class="m">Vol</span> <span id="l-v"></span></span></div>
     <div id="ind-ov"></div>
   </div>
   <button id="jl" type="button" aria-label="Scroll to the most recent bar" hidden>
@@ -143,6 +154,7 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
   <span id="jl-tip" role="tooltip">Scroll to the most recent bar</span>
   <div id="sc">
     <button id="sc-a" class="scb" type="button" aria-label="Auto (fits data to screen)" aria-pressed="true">A</button>
+    <button id="sc-s" class="scb" type="button" aria-haspopup="dialog" aria-label="Chart settings"><svg viewBox="0 0 28 28" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M9 4.6h10L24 14l-5 9.4H9L4 14z"/><circle cx="14" cy="14" r="3.6"/></svg></button>
     <span id="sc-tip" role="tooltip">Auto (fits data to screen)</span>
   </div>
 </div>
@@ -152,6 +164,7 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 <script src="/indicators.js"></script>
 <script src="/drawings.js"></script>
 <script src="/colorpicker.js"></script>
+<script src="/appearance.js"></script>
 <script>
 'use strict';
 const { createChart, CandlestickSeries, HistogramSeries, CrosshairMode, createSeriesMarkers } = LightweightCharts;
@@ -161,31 +174,29 @@ const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const st = { src: '', sym: 'EURUSD', tf: 'M5', ...read('fx', {}) };
 const ups = {}; let sources = [], hasVol = true, countTicks = true; // countTicks: the source's volume is its tick count
 const key = (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
-const UP = '#26a69a', DN = '#ef5350';
+const A = Appearance;
+let S = A.sanitize(read('ap', {})); // appearance settings (the Settings dialog, appearance-ui.js)
+const colOf = (up) => A.barColor(S, up);
+const upAt = (i) => A.isUp(S, candles[i], candles[i - 1]);
 
-let candles = [], prec = 5;
+let candles = [], prec = 5, dataPrec = 5; // prec: decimals shown (Settings can override); dataPrec: the symbol's own
 let synced = false; // false while saved bars are on screen and the broker's newest bars have not been merged yet
 let gen = 0, loadingMore = false, exhausted = false, dirty = false, raf = 0;
 
 /* ---------- chart ---------- */
-const hm = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hour12: false });
-const dt = new Intl.DateTimeFormat([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+/* Colours, grid, crosshair and scales come from the appearance settings; appearance-ui.js applies the rest. */
+const base = A.chartOptions(S);
 const chart = createChart($('chart'), {
+  ...base,
   autoSize: true,
-  layout: { background: { color: '#0e1116' }, textColor: '#d1d4dc' },
-  grid: { vertLines: { color: '#1b1f27' }, horzLines: { color: '#1b1f27' } },
-  crosshair: { mode: CrosshairMode.Normal },
-  rightPriceScale: { borderColor: '#2a2e39' },
+  crosshair: { ...base.crosshair, mode: CrosshairMode.Normal },
   timeScale: {
-    borderColor: '#2a2e39', timeVisible: true, secondsVisible: false, rightOffset: 8,
-    tickMarkFormatter: (t, type) => {
-      const d = new Date(t * 1000);
-      return type === 0 ? String(d.getFullYear()) : type === 1 ? d.toLocaleString([], { month: 'short' }) : type === 2 ? String(d.getDate()) : hm.format(d);
-    },
+    ...base.timeScale, timeVisible: true, secondsVisible: false, rightOffset: S.rightBars,
+    tickMarkFormatter: (t, type) => A.tickLabel(S, t, type, TFS[st.tf]),
   },
-  localization: { timeFormatter: (t) => dt.format(t * 1000) },
+  localization: { timeFormatter: (t) => A.timeLabel(S, t, TFS[st.tf]) },
 });
-const cs = chart.addSeries(CandlestickSeries, { upColor: UP, downColor: DN, borderVisible: false, wickUpColor: UP, wickDownColor: DN });
+const cs = chart.addSeries(CandlestickSeries, A.seriesOptions(S));
 const sm = createSeriesMarkers ? createSeriesMarkers(cs, []) : null; // seam markers for borrowed history
 const vs = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: '', lastValueVisible: false, priceLineVisible: false });
 vs.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
@@ -194,18 +205,18 @@ vs.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
    as in the pro charting apps. Drawn by the chart itself, so it follows every pan, zoom and price-scale change.
    Hidden while the bars are not synced, when the last price is off screen, and when the newest bar is past its end
    with no tick to open the next one (market closed). The clock is the page's own; the bar start is the broker's. */
-const CD = { on: false, text: '', y: 0, col: UP };
+const CD = { on: false, text: '', y: 0, col: S.up };
 const CD_GRACE = 5; // s past the end that still read 00:00, while the next tick opens the new bar
 function cdCalc() {
   const L = candles.length - 1;
   CD.on = false;
-  if (L < 0 || !synced || document.hidden) return;
+  if (L < 0 || !synced || document.hidden || !S.countdown || !S.symbolLabel) return;
   const left = Candles.closesIn(candles, TFS[st.tf], Date.now() / 1000);
   if (left === null || left < -CD_GRACE) return;
   const fs = chart.options().layout.fontSize || 12, off = Math.round((fs * 17) / 12); // a tag is fontSize + 2 x 2.5/12 fontSize high
   const y = cs.priceToCoordinate(candles[L].close);
   if (y === null || y < 0 || y + off > chart.paneSize().height) return;
-  CD.on = true; CD.text = Candles.clock(left); CD.y = y + off; CD.col = candles[L].close >= candles[L].open ? UP : DN;
+  CD.on = true; CD.text = Candles.clock(left); CD.y = y + off; CD.col = A.split(colOf(upAt(L))).hex;
 }
 const cdViews = [{ coordinate: () => -1e5, fixedCoordinate: () => CD.y, text: () => CD.text, textColor: () => '#fff', backColor: () => CD.col, visible: () => CD.on, tickVisible: () => false }];
 const cdPrim = { attached(p) { this.req = p.requestUpdate; }, detached() { this.req = null; }, updateAllViews: cdCalc, priceAxisViews: () => cdViews };
@@ -263,14 +274,10 @@ $('sc-a').addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && t
 for (const ev of ['pointerleave', 'pointerdown', 'blur']) $('sc-a').addEventListener(ev, () => tip(false));
 
 /* ---------- data model ---------- */
-const volPt = (c) => ({ time: c.time, value: c.volume, color: c.close >= c.open ? UP + '66' : DN + '66' });
-/* Borrowed history (x: 1 = from the other source's intraday bars, 2 = from its daily bars only) is drawn muted, with a
-   marker where Exness's own bars start (and where the daily-only stretch ends). */
-function tint(c) {
-  if (!c.x) return c;
-  const col = (c.close >= c.open ? UP : DN) + (c.x === 2 ? '55' : '99');
-  return { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close, color: col, wickColor: col, borderColor: col };
-}
+const volPt = (i) => ({ time: candles[i].time, value: candles[i].volume, color: A.fade(colOf(upAt(i)), 0.4) });
+const candlePt = (i) => A.point(S, candles[i], candles[i - 1]);
+/* Borrowed history (x: 1 = from the other source's intraday bars, 2 = from its daily bars only) is drawn muted (see
+   Appearance.point), with a marker where Exness's own bars start (and where the daily-only stretch ends). */
 function seamMarks() {
   if (!sm) return;
   const m = [];
@@ -281,10 +288,13 @@ function seamMarks() {
   }
   sm.setMarkers(m);
 }
+const paintBars = () => { // the candles and volume only (also used when a colour setting changes)
+  cs.setData(candles.map((_, i) => candlePt(i))); seamMarks();
+  vs.setData(candles.map((_, i) => volPt(i)));
+};
 function paint() {
-  cs.setData(candles.map(tint)); seamMarks();
-  vs.setData(candles.map(volPt));
-  window.Ind?.reset(); window.Draw?.reset(); legend(); quote(); // indicators: computed once for the whole series
+  paintBars();
+  window.Ind?.reset(); window.Draw?.reset(); legend(); quote(); window.Appear?.bars(); // indicators: computed once for the whole series
   requestAnimationFrame(scLayout); // the price labels may have changed width
 }
 function digits(bars) {
@@ -314,7 +324,7 @@ function apply(m) { // live tick -> forming bar (cheap); drawing is batched per 
 function applyBar(b) {
   if (!candles.length || !synced || Candles.liveBar(candles, b) === Candles.NONE) return; // saved bars stay untouched until the broker's newest are merged
   const L = candles.length - 1, prev = candles[L].time !== b.time;
-  if (prev) cs.update(candles[L - 1]); // the closed bar before the forming one changed
+  if (prev) cs.update(candlePt(L - 1), true); // the closed bar before the forming one changed (true: not the newest point)
   window.Ind?.tick(prev ? L - 1 : L);
   dirty = true; raf ||= requestAnimationFrame(flush);
 }
@@ -323,8 +333,8 @@ function flush() {
   if (!dirty) return;
   dirty = false;
   const L = candles.length - 1, c = candles[L];
-  cs.update(c); vs.update(volPt(c));
-  window.Ind?.flush(); legend(); quote();
+  cs.update(candlePt(L)); vs.update(volPt(L));
+  window.Ind?.flush(); legend(); quote(); window.Appear?.tick();
 }
 
 /* ---------- daily change ----------
@@ -341,10 +351,10 @@ function quote() {
   const L = candles.length - 1, el = $('quote');
   if (L < 0 || !synced) { if (!el.hidden) { el.hidden = true; document.title = 'FX Chart'; } qKey = ''; return; }
   const last = candles[L].close, r = dayRef(), ch = r && Candles.dayChange(r.close, last);
-  const col = !ch || !ch.abs ? 'var(--mut)' : ch.abs > 0 ? UP : DN;
+  const col = !ch || !ch.abs ? 'var(--mut)' : A.split(colOf(ch.abs > 0)).hex;
   const k = `${st.sym}|${f(last)}|${ch ? ch.pct.toFixed(2) + f(ch.abs) : ''}`;
   if (k === qKey) return;
-  qKey = k;
+  qKey = k; window.Appear?.lines();
   $('q-p').textContent = f(last); $('q-p').style.color = col;
   $('q-a').textContent = ch ? sgn(ch.abs, prec) : ''; $('q-c').textContent = ch ? sgn(ch.pct, 2) + '%' : '';
   $('quote').style.color = col; el.hidden = false;
@@ -372,8 +382,10 @@ const f = (v) => v.toFixed(prec);
 function legend(i = candles.length - 1) {
   const c = candles[i];
   if (!c) return;
-  const prev = i ? candles[i - 1].close : c.open, ch = c.close - prev, col = ch >= 0 ? UP : DN;
-  $('l-s').textContent = st.sym; $('l-t').textContent = st.tf;
+  const prev = i ? candles[i - 1].close : c.open, ch = c.close - prev, col = A.split(colOf(ch >= 0)).hex;
+  const name = S.titleMode !== 'ticker' && window.describeSym?.(key(st.sym)); // a readable name where one is certain
+  $('l-s').textContent = !name ? st.sym : S.titleMode === 'both' ? `${st.sym} ${name}` : name; $('l-t').textContent = st.tf;
+  const vc = A.split(colOf(upAt(i))).hex; for (const k of 'ohlc') $(`l-${k}`).style.color = vc;
   $('l-o').textContent = f(c.open); $('l-h').textContent = f(c.high); $('l-l').textContent = f(c.low); $('l-c').textContent = f(c.close);
   const e = $('l-ch'); e.textContent = `${ch >= 0 ? '+' : ''}${f(ch)} (${((ch / prev) * 100).toFixed(2)}%)`; e.style.color = col;
   $('l-v').textContent = c.volume;
@@ -443,12 +455,16 @@ function toast(msg, label, act) {
 const q = () => `src=${st.src}&symbol=${encodeURIComponent(st.sym)}&tf=${st.tf}`;
 
 function show(bars) { // a full set of bars replaces the chart
-  candles = bars; exhausted = false; prec = digits(bars);
-  cs.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 1 / 10 ** prec } });
+  candles = bars; exhausted = false; dataPrec = digits(bars);
+  setPrecision();
   paint();
-  chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 150), to: candles.length + 8 });
+  chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 150), to: candles.length - 1 + S.rightBars });
   if (autoScale) fitFor = st.sym;
   else if (fitFor !== st.sym) fitOnce(); // the old symbol's range would leave the new one's prices off screen
+}
+function setPrecision() {
+  prec = S.precision === 'default' ? dataPrec : +S.precision;
+  cs.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 1 / 10 ** prec } });
 }
 async function load() {
   const g = ++gen;
@@ -513,7 +529,7 @@ function connect() {
   sock.onopen = () => { subscribe(); catchUp(); };
   sock.onmessage = (e) => {
     const m = JSON.parse(e.data);
-    if (m.b !== undefined) { if (m.src === st.src && m.s === st.sym) apply(m); }
+    if (m.b !== undefined) { if (m.src === st.src && m.s === st.sym) { apply(m); window.Appear?.quote(m); } }
     else if (m.bar) { if (m.src === st.src && m.s === st.sym && m.tf === st.tf) applyBar(m.bar); }
     else if (m.alert) { toast('🔔 ' + m.text); window.Alerts?.refresh(); }
     else if (m.alerts) window.Alerts?.refresh();
@@ -587,7 +603,7 @@ function volume() {
   hasVol = cur().volume;
   countTicks = hasVol && cur().tickVolume; // otherwise the forming bar shows the broker's last synced volume
   vs.applyOptions({ visible: hasVol });
-  $('l-vw').style.display = hasVol ? '' : 'none';
+  $('l-vw').style.display = hasVol && S.volume ? '' : 'none';
 }
 
 /* Switch data source: rebuild timeframes, then load the chart and the symbol list at the same time (the bars do not
@@ -651,6 +667,7 @@ connect();
   setSource(ok(st.src) ? st.src : sources.find((x) => x.configured).id);
 })();
 </script>
+<script src="/appearance-ui.js"></script>
 <script src="/alerts-ui.js"></script>
 <script src="/indicators-ui.js"></script>
 <script src="/drawings-ui.js"></script>

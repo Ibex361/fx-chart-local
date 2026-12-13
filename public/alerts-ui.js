@@ -85,7 +85,7 @@ window.Alerts = (() => {
     if (!price) return toast('Wait for the chart to load');
     const t = a || { src: st.src, symbol: key(st.sym), cond: 'cross', repeat: false, note: '' };
     dlg.querySelector('b').textContent = `${a ? 'Edit' : 'New'} alert · ${t.symbol}`;
-    field('cond').value = t.cond; field('price').value = a ? price : price.toFixed(prec);
+    field('cond').value = t.cond; field('price').value = a ? price : price.toFixed(dataPrec);
     field('repeat').value = t.repeat ? '1' : ''; field('note').value = t.note;
     dlg.querySelector('[data-a=no]').onclick = () => dlg.close();
     dlg.querySelector('[data-a=ok]').onclick = () => {
@@ -186,7 +186,7 @@ window.Alerts = (() => {
       if (!drag.moved && Math.abs(dy) < 5) return;
       drag.moved = true; pick(null); g.classList.add('drag'); plus.style.display = 'none';
       const p = cs.coordinateToPrice(Math.max(0, Math.min(chart.paneSize().height, drag.from + dy)));
-      if (p > 0) { drag.price = +p.toFixed(prec); t.line.applyOptions({ price: drag.price }); place(); }
+      if (p > 0) { drag.price = +p.toFixed(dataPrec); t.line.applyOptions({ price: drag.price }); place(); }
     };
     const end = (cancel) => () => {
       if (drag?.t !== t) return;
@@ -208,7 +208,7 @@ window.Alerts = (() => {
     if (!p.point || drag || !candles.length) return;
     const price = cs.coordinateToPrice(p.point.y);
     if (!(price > 0) || p.paneIndex > 0) return;
-    plus.dataset.price = price.toFixed(prec); plus.style.top = `${p.point.y}px`; plus.style.display = 'block';
+    plus.dataset.price = price.toFixed(dataPrec); plus.style.top = `${p.point.y}px`; plus.style.display = 'block';
     clearTimeout(hide); hide = setTimeout(() => (plus.style.display = 'none'), 4000);
   };
   chart.subscribeCrosshairMove(showPlus); chart.subscribeClick(showPlus);

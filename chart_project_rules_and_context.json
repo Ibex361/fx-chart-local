@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 26,
+    "revision": 27,
     "updated": "2026-12-13",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -218,6 +218,13 @@
       "title": "Exness signatures survive slow connections and clock error",
       "decision": "Sign as late as possible: the WebSocket after its connection is up; a 1001 answer is signed again, at most twice. The clock difference is measured from the Date header and applied to timestamps.",
       "rationale": "Signatures live about 10 s; connection setup on a phone can use much of that. Tests: test/exness-sign.test.mjs."
+    },
+    "appearance_settings": {
+      "since_revision": 27,
+      "status": "active",
+      "title": "Appearance settings follow TradingView",
+      "decision": "All chart appearance lives in one object: defaults and validation in public/appearance.js (pure), dialog and applying in public/appearance-ui.js. Tabs, names and default candle colours follow TradingView's web dialog and override properties. New chart colours or visibility options go there, never hard-coded, and only with a working effect. Changes preview live; only Ok saves (localStorage ap). Precision changes what is shown, never the stored or alert prices (dataPrec). Dialog layout and dark-theme values are approximations: no screenshots of TradingView were available.",
+      "rationale": "One place to copy TradingView closely and correct it when screenshots are available. Tests: test/appearance.test.mjs."
     }
   }
 }
