@@ -102,12 +102,14 @@ globalThis.Drawings = (() => {
   const LINE = () => ({ color: '#2962FF', width: 2, dash: 0 });
   const stroke = (s) => ({ color: s.color, width: s.width, dash: s.dash });
 
+  /* A text belongs to its shape: it is shown only while some part of the shape (the box xl..xr, yt..yb) is on the pane, so a label
+     can never float on its own once its drawing has scrolled away. */
+  const onPane = (c, xl, xr, yt, yb) => xr > 0 && xl < c.W && yb >= 0 && yt <= c.H;
   /* a text label placed on a span [xa, xb] of the line at height y (horizontal / vertical alignment as in TradingView) */
-  function label(o, s, xa, xb, y, inside) {
-    if (!s.text) return;
+  function label(o, s, xa, xb, y, c) {
+    if (!s.text || !onPane(c, xa, xb, y, y)) return;
     const x = s.ha === 'left' ? xa + 6 : s.ha === 'right' ? xb - 6 : (xa + xb) / 2;
-    const gap = inside ? 6 : 4;
-    const ty = s.va === 'top' ? y - gap : s.va === 'bottom' ? y + gap : y;
+    const ty = s.va === 'top' ? y - 4 : s.va === 'bottom' ? y + 4 : y;
     o.texts.push({ x, y: ty, text: [s.text], color: s.tc, size: s.ts, bold: s.tb, italic: s.ti, align: s.ha, base: s.va === 'top' ? 'bottom' : s.va === 'bottom' ? 'top' : 'middle' });
   }
   const P = (c, p) => { const x = c.X(p.t), y = c.Y(p.p); return x == null || y == null ? null : [x, y]; };
@@ -137,7 +139,7 @@ globalThis.Drawings = (() => {
       if (y == null) return null;
       const o = O();
       o.lines.push({ x1: 0, y1: y, x2: c.W, y2: y, ...stroke(d.s) });
-      label(o, d.s, 0, c.W, y);
+      label(o, d.s, 0, c.W, y, c);
       if (d.s.showPrice) o.axis.push({ y, text: c.fmt(d.pts[0].p), color: d.s.color });
       o.handles.push({ k: 0, x: c.W / 2, y });
       return o;
@@ -153,7 +155,7 @@ globalThis.Drawings = (() => {
       if (x == null || y == null) return null;
       const o = O();
       o.lines.push({ x1: x, y1: y, x2: c.W + 10, y2: y, ...stroke(d.s) });
-      label(o, d.s, x, c.W, y);
+      label(o, d.s, x, c.W, y, c);
       if (d.s.showPrice) o.axis.push({ y, text: c.fmt(d.pts[0].p), color: d.s.color });
       o.handles.push({ k: 0, x, y });
       return o;
@@ -208,7 +210,7 @@ globalThis.Drawings = (() => {
       const xl = s.extL ? -10 : Math.min(a[0], b[0]), xr = s.extR ? c.W + 10 : Math.max(a[0], b[0]);
       o.polys.push({ pts: [[xl, yt], [xr, yt], [xr, yb], [xl, yb]], fill: s.fill ? rgba(s.bg, s.op) : null, stroke: s.border ? stroke(s) : null });
       if (s.mid) o.lines.push({ x1: xl, y1: (yt + yb) / 2, x2: xr, y2: (yt + yb) / 2, color: s.color, width: 1, dash: 2 });
-      if (s.text) { // as on TradingView: Top sits above the shape, Bottom below it, only Middle is inside
+      if (s.text && onPane(c, xl, xr, yt, yb)) { // as on TradingView: Top sits above the shape, Bottom below it, only Middle is inside
         const lx = Math.max(xl, 0), rx = Math.min(xr, c.W), inset = s.va === 'middle' ? 6 : 0;
         o.texts.push({ x: s.ha === 'left' ? lx + inset : s.ha === 'right' ? rx - inset : (lx + rx) / 2, y: s.va === 'top' ? yt - 4 : s.va === 'bottom' ? yb + 4 : (yt + yb) / 2, text: [s.text], color: s.tc, size: s.ts, bold: s.tb, italic: s.ti, align: s.ha, base: s.va === 'top' ? 'bottom' : s.va === 'bottom' ? 'top' : 'middle' });
       }
@@ -246,7 +248,7 @@ globalThis.Drawings = (() => {
         const parts = [];
         if (s.coeffs) parts.push(s.pct ? `${+(r.l.c * 100).toFixed(1)}%` : String(+r.l.c.toFixed(3)));
         if (s.prices) parts.push(s.coeffs ? `(${c.fmt(r.price)})` : c.fmt(r.price));
-        if (!parts.length) continue;
+        if (!parts.length || !onPane(c, xl, xr, r.y, r.y)) continue;
         const left = s.ha === 'left', right = s.ha === 'right';
         o.texts.push({ x: left ? xl - 6 : right ? xr + 6 : (xl + xr) / 2, y: s.va === 'top' ? r.y - 4 : s.va === 'bottom' ? r.y + 4 : r.y, text: [parts.join(' ')], color: r.l.col, size: s.ts, bold: s.tb, italic: s.ti, align: left ? 'right' : right ? 'left' : 'center', base: s.va === 'top' ? 'bottom' : s.va === 'bottom' ? 'top' : 'middle' });
       }
@@ -265,7 +267,7 @@ globalThis.Drawings = (() => {
       o.polys.push({ pts: [[xl, yt], [xr, yt], [xr, yb], [xl, yb]], fill: rgba(col, s.op), stroke: keep ? { color: col, width: 1, dash: 0 } : null });
       if (Math.abs(b[0] - a[0]) > 12) o.lines.push(...arrow(a[0], ym, b[0], ym, col, 1));
       if (Math.abs(b[1] - a[1]) > 12) o.lines.push(...arrow(xm, a[1], xm, b[1], col, 1));
-      o.texts.push({ x: xm, y: up ? yt - 8 : yb + 8, text: measureStats(A, B, c).lines, color: '#ffffff', size: 12, bold: false, italic: false, align: 'center', base: up ? 'bottom' : 'top', bg: col, pad: 6 });
+      if (onPane(c, xl, xr, yt, yb)) o.texts.push({ x: xm, y: up ? yt - 8 : yb + 8, text: measureStats(A, B, c).lines, color: '#ffffff', size: 12, bold: false, italic: false, align: 'center', base: up ? 'bottom' : 'top', bg: col, pad: 6 });
       if (keep) o.handles.push({ k: 0, x: a[0], y: a[1] }, { k: 1, x: b[0], y: b[1] });
       return o;
     };

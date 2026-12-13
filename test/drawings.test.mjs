@@ -7,7 +7,7 @@ const SPAN = 60;
 const bars = Array.from({ length: 10 }, (_, i) => ({ time: 1000 + i * SPAN }));
 /* a fake chart: 10 px per bar, price 1.0000 at y = 500, 1000 px per 1.0 of price (upwards) */
 const ctx = (over = {}) => ({
-  W: 400, H: 300, prec: 5, tick: 0.00001,
+  W: 400, H: 600, prec: 5, tick: 0.00001,
   idx: (t) => D.idxOf(bars, t, SPAN), at: (i) => D.timeAt(bars, i, SPAN),
   X(t) { return this.idx(t) * 10; }, Y: (p) => Math.round((500 - (p - 1) * 1000) * 1e6) / 1e6, fmt: (p) => p.toFixed(5), ...over,
 });
@@ -47,7 +47,7 @@ test('fib shape: one line and one label per visible level, bands between them, h
   const o = D.TOOLS.fib.shape(d, ctx());
   assert.equal(o.lines.length, 11 + 1); // levels + the trend line
   assert.equal(o.polys.length, 10);
-  assert.equal(o.texts.length, 11);
+  assert.equal(o.texts.length, 9); // 3.618 and 4.236 fall below the pane: no label for a level that is not on screen
   const t618 = o.texts.find((t) => t.text[0].startsWith('0.618'));
   assert.equal(t618.text[0], `0.618 (${(1.2 - 0.0618).toFixed(5)})`);
   assert.equal(t618.align, 'right'); // labels sit left of the levels
@@ -136,6 +136,36 @@ test('rectangle text: Top is above the shape, Bottom below it, Middle inside; le
   d.s.extR = false; d.s.extL = false;
   const tiny = D.make('rect', pts([2, 1.1], [2.2, 1.1004])); tiny.s.text = 'Zone'; tiny.s.va = 'top';
   assert.ok(D.TOOLS.rect.shape(tiny, ctx()).texts[0].y < 400 - 0.4 * 1); // above even a tiny rectangle
+});
+
+test('a text is shown only while its shape is on the pane (W 400, H 600)', () => {
+  const shapes = (type, p0, over, c = ctx()) => { const d = D.make(type, p0); Object.assign(d.s, over); return D.TOOLS[type].shape(d, c); };
+  const txt = { text: 'T' };
+  for (const ha of ['left', 'center', 'right']) {
+    // rectangle extended right, scrolled so its left edge is past the right side of the pane (x 500..): nothing of it is visible
+    const far = (i) => pts([i, 1.1], [i + 4, 1.2]);
+    assert.equal(shapes('rect', far(50), { ...txt, ha, va: 'top', extR: true }).texts.length, 0, `extR off right ${ha}`);
+    assert.equal(shapes('rect', far(50), { ...txt, ha, va: 'middle' }).texts.length, 0, `off right ${ha}`);
+    assert.equal(shapes('rect', far(-20), { ...txt, ha, va: 'middle' }).texts.length, 0, `off left ${ha}`);
+    // above / below the pane
+    assert.equal(shapes('rect', pts([2, 1.7], [6, 1.8]), { ...txt, ha, va: 'bottom' }).texts.length, 0, `above ${ha}`);
+    assert.equal(shapes('rect', pts([2, 0.5], [6, 0.6]), { ...txt, ha, va: 'top' }).texts.length, 0, `below ${ha}`);
+    // visible, or partly visible (extended right from a left edge that is on the pane or off to the left)
+    assert.equal(shapes('rect', pts([2, 1.1], [6, 1.2]), { ...txt, ha }).texts.length, 1);
+    assert.equal(shapes('rect', pts([-30, 1.1], [-20, 1.2]), { ...txt, ha, extR: true }).texts.length, 1, `extR from the left ${ha}`);
+    // horizontal ray starting past the right edge, line off the top / bottom
+    assert.equal(shapes('hray', pts([50, 1.1]), { ...txt, ha }).texts.length, 0, `hray off right ${ha}`);
+    assert.equal(shapes('hray', pts([5, 1.1]), { ...txt, ha }).texts.length, 1);
+    assert.equal(shapes('hline', pts([5, 1.6]), { ...txt, ha, va: 'bottom' }).texts.length, 0, `hline above ${ha}`);
+    assert.equal(shapes('hline', pts([5, 0.4]), { ...txt, ha, va: 'top' }).texts.length, 0, `hline below ${ha}`);
+    assert.equal(shapes('hline', pts([5, 1.1]), { ...txt, ha }).texts.length, 1);
+  }
+  const ff = (i, over) => shapes('fib', pts([i, 1.1], [i + 4, 1.2]), over);
+  assert.equal(ff(50, { ha: 'right' }).texts.length, 0); assert.equal(ff(-30, { ha: 'right' }).texts.length, 0);
+  assert.equal(ff(-30, { ha: 'right', ext: true }).texts.length > 0, true); // extended: the lines cross the pane
+  assert.ok(ff(2, {}).texts.length > 0);
+  assert.equal(shapes('measure', pts([50, 1.1], [54, 1.2]), {}).texts.length, 0);
+  assert.equal(shapes('measure', pts([2, 1.1], [6, 1.2]), {}).texts.length, 1);
 });
 
 test('rectangle handles move only what they should', () => {
