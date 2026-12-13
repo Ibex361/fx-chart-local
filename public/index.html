@@ -223,19 +223,19 @@ setTimeout(cdLoop, 0); // after the whole script has run, so every binding it us
 /* ---------- price autoscale: the A button ----------
    While autoscale is on the price scale fits the visible bars. Only the A button turns it on or off (TradingView's Auto
    button; its API is isAutoScale / setAutoScale). The choice is kept in localStorage 'asc' and is the same for every
-   symbol, timeframe and source. Lightweight Charts would also flip it by itself: dragging the price axis turns it off and
+   symbol, timeframe and source, except that a new symbol is fitted once while off. Lightweight Charts would also flip it by itself: dragging the price axis turns it off and
    a double-click on the axis turns it on. Both are closed here: the axis scales by drag only while autoscale is off, and
    a double-click never resets it. A vertical drag in the pane moves the price only while it is off (the library ignores
-   it while on). Off freezes the range as it is; on fits the visible bars again. There is no keyboard shortcut for it. */
+   it while on). Off freezes the range as it is (until the symbol changes); on fits the visible bars again. There is no keyboard shortcut for it. */
 let autoScale = read('asc', true) !== false;
-let fitted = autoScale; // saved off: a scale that never had a range draws nothing, so the first bars are fitted once, then frozen (firstFit)
-function firstFit() {
-  fitted = true;
+let fitFor = ''; // the symbol the frozen range belongs to. While off, another symbol (or the first bars) is fitted once, then frozen
+function fitOnce() {
+  fitFor = st.sym;
   cs.priceScale().applyOptions({ autoScale: true }); // the fit happens on the next frame, so the freeze waits for it
   requestAnimationFrame(() => requestAnimationFrame(() => cs.priceScale().applyOptions({ autoScale })));
 }
 function setAuto(on, keep = true) {
-  autoScale = on; if (on) fitted = true;
+  autoScale = on;
   cs.priceScale().applyOptions({ autoScale: on });
   if (on) for (let i = 1; i < chart.panes().length; i++) chart.priceScale('right', i).applyOptions({ autoScale: true }); // an indicator pane's axis dragged while off
   chart.applyOptions({ handleScale: { axisPressedMouseMove: { price: !on }, axisDoubleClickReset: { price: false } } });
@@ -447,11 +447,13 @@ function show(bars) { // a full set of bars replaces the chart
   cs.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 1 / 10 ** prec } });
   paint();
   chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 150), to: candles.length + 8 });
-  if (!fitted) firstFit();
+  if (autoScale) fitFor = st.sym;
+  else if (fitFor !== st.sym) fitOnce(); // the old symbol's range would leave the new one's prices off screen
 }
 async function load() {
   const g = ++gen;
   synced = false; quote();
+  const newSym = !autoScale && fitFor !== st.sym;
   window.Alerts?.refresh(); // does not depend on the bars: runs alongside them
   try {
     const saved = await Saved.get(ckey());
@@ -471,6 +473,7 @@ async function load() {
       if (g !== gen) return;
       show(bars); synced = true;
     }
+    if (newSym) fitOnce(); // saved bars may be old: fit again on the broker's newest
     saveDirty = true; persist(); quote(); dayEnsure();
     subscribe(); // already sent at the start; sent again so a source that was still connecting then is sure to get it
   } catch (e) {
