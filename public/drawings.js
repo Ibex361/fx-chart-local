@@ -327,5 +327,14 @@ globalThis.Drawings = (() => {
     return null;
   }
 
-  return { TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
+  /* A copy of the list with the item at `from` moved to `to` (both clamped to the list). */
+  function moveItem(list, from, to) {
+    const out = list.slice();
+    if (!out.length) return out;
+    from = clamp(from, 0, out.length - 1); to = clamp(to, 0, out.length - 1);
+    out.splice(to, 0, out.splice(from, 1)[0]);
+    return out;
+  }
+
+  return { moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
 })();

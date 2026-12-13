@@ -271,3 +271,14 @@ test('a shape is null while the chart cannot place a point (no data yet)', () =>
     assert.equal(t.shape(d, c), null, id);
   }
 });
+
+test('moveItem: reorders without touching the original, clamps, tolerates an empty list', () => {
+  const l = ['rect', 'hline', 'fib', 'trend'];
+  assert.deepEqual(D.moveItem(l, 0, 2), ['hline', 'fib', 'rect', 'trend']);
+  assert.deepEqual(D.moveItem(l, 3, 0), ['trend', 'rect', 'hline', 'fib']);
+  assert.deepEqual(D.moveItem(l, 1, 1), l);
+  assert.deepEqual(D.moveItem(l, 0, 99), ['hline', 'fib', 'trend', 'rect']);
+  assert.deepEqual(D.moveItem(l, -5, 1), ['hline', 'rect', 'fib', 'trend']);
+  assert.deepEqual(l, ['rect', 'hline', 'fib', 'trend']);
+  assert.deepEqual(D.moveItem([], 0, 1), []);
+});

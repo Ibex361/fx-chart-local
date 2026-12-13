@@ -307,6 +307,7 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
 .dwr .dwi:hover,.dwr .dwi:focus-visible{background:#171c26}.dwr .dwi.on{color:#8ab4ff}
 .dwr .dwi svg{flex:none;color:#b2b5be}
 .dwr .st{width:48px;height:54px}
+#dfav .fv.mv{transition:transform .12s}#dfav .fv.lift{position:relative;z-index:2;background:#232834;box-shadow:0 4px 14px #000a;cursor:grabbing}
 .dwb{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .dwf{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--ln)}.dwf .grow{flex:1}.dwf .dg{color:#ef5350}.dwf button{height:38px;padding:0 14px}
 .dwp{display:flex;align-items:center;gap:12px;min-height:54px;padding:6px 16px;border-bottom:1px solid #1a1e26}
@@ -319,7 +320,7 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
 .dwk[aria-checked=true]{background:#2962ff}.dwk[aria-checked=true]::after{transform:translateX(16px)}
 .dwc{position:relative;flex:none;width:36px;height:36px;padding:0;border:1px solid #ffffff2e;border-radius:9px;overflow:hidden;background:repeating-conic-gradient(#8a8d97 0 25%,#c9ccd3 0 50%) 0 0/10px 10px}
 .dwc span{position:absolute;inset:0}
-@media (prefers-reduced-motion:reduce){.dwk::after,#dfav .chv svg{transition:none}}`;
+@media (prefers-reduced-motion:reduce){.dwk::after,#dfav .chv svg,#dfav .fv.mv{transition:none}}`;
   function css() { if (!$('dw-css')) { const s = el('style'); s.id = 'dw-css'; s.textContent = CSS; document.head.append(s); } }
   const ibtn = (cls, html, label, on) => { const b = el('button', cls); b.type = 'button'; b.innerHTML = html; b.title = label; b.setAttribute('aria-label', label); b.onclick = on; return b; };
 
@@ -347,11 +348,46 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
     }
     favEl.hidden = false; favEl.classList.toggle('c', !!bar.c);
     favEl.replaceChildren(ibtn('gr', ICON.grip, 'Move the favourites bar', () => {}));
-    if (!bar.c) for (const id of favs) { const b = ibtn(tool === id ? 'on' : '', ICON[id], D.TOOLS[id].name, () => setTool(id)); favEl.append(b); }
+    if (!bar.c) favs.forEach((id, i) => {
+      const b = ibtn((tool === id ? 'on ' : '') + 'fv', ICON[id], D.TOOLS[id].name, () => { if (performance.now() - dragEnd > 300) setTool(id); });
+      b.onpointerdown = (e) => favPress(e, b, i);
+      b.onkeydown = (e) => { // Alt + arrow keys move the focused tool
+        const to = e.altKey && e.key === 'ArrowLeft' ? i - 1 : e.altKey && e.key === 'ArrowRight' ? i + 1 : null;
+        if (to == null || to < 0 || to >= favs.length) return;
+        e.preventDefault(); reorder(i, to); favEl.querySelectorAll('button.fv')[to]?.focus();
+      };
+      favEl.append(b);
+    });
     favEl.append(el('i', 'sp'), ibtn('chv', ICON.chev, bar.c ? 'Show favourite tools' : 'Hide favourite tools', () => { bar.c = !bar.c; write('dbar', bar); favs_(); }));
     const r = wrap.getBoundingClientRect(), w = favEl.offsetWidth || 160;
     const x = bar.x == null ? Math.max(8, (r.width - w) / 2) : Math.min(bar.x, Math.max(0, r.width - w));
     favEl.style.left = x + 'px'; favEl.style.top = Math.min(bar.y, Math.max(0, r.height - 50)) + 'px';
+  }
+  /* Reordering, as on TradingView: drag a tool along the bar. The button lifts and follows the pointer, the ones it passes step
+     aside, and on release the bar takes the new order (and keeps it). A tap, with no drag, still arms the tool. */
+  let dragEnd = 0;
+  function reorder(from, to) { favs = D.moveItem(favs, from, to); write('dfav', favs); favs_(); }
+  function favPress(e, b, from) {
+    if (e.button) return;
+    const btns = [...favEl.querySelectorAll('button.fv')], last = btns.length - 1;
+    if (last < 1) return;
+    const r = btns.map((x) => x.getBoundingClientRect()), step = r[1].left - r[0].left, x0 = e.clientX;
+    let on = false, to = from;
+    b.setPointerCapture(e.pointerId);
+    b.onpointermove = (ev) => {
+      const d0 = ev.clientX - x0;
+      if (!on) { if (Math.abs(d0) < 6) return; on = true; b.classList.add('lift'); btns.forEach((x) => x !== b && x.classList.add('mv')); }
+      const dx = Math.min(Math.max(d0, -from * step), (last - from) * step);
+      b.style.transform = `translateX(${dx}px) scale(1.08)`;
+      to = Math.min(Math.max(Math.round(from + dx / step), 0), last);
+      btns.forEach((x, i) => { if (x !== b) x.style.transform = from < to && i > from && i <= to ? `translateX(${-step}px)` : from > to && i >= to && i < from ? `translateX(${step}px)` : ''; });
+    };
+    b.onpointerup = b.onpointercancel = (ev) => {
+      b.onpointermove = b.onpointerup = b.onpointercancel = null;
+      if (!on) return;
+      dragEnd = performance.now();
+      if (ev.type !== 'pointercancel' && to !== from) reorder(from, to); else btns.forEach((x) => { x.style.transform = ''; x.classList.remove('lift', 'mv'); });
+    };
   }
   function hint() {
     let h = $('dhint');
