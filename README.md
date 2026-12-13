@@ -149,6 +149,19 @@ call in `public/indicators.js`: the dialogs, legend, panes and saving read its d
 - VWAP restarts every day, week or month (setting) and has optional standard-deviation bands. Bars without volume add nothing.
 - A live tick recalculates only the newest bar of each visible indicator; hidden ones cost nothing.
 
+## Drawing tools
+Tap the pencil button in the toolbar for the tools dialog: trend line, ray, extended line, horizontal line and ray,
+vertical line, parallel channel, fib retracement, rectangle, measure, date and price range. Tap a tool, then tap its
+points one after another or press, drag and release; a single-point tool is placed where you lift. The star beside a
+tool adds it to the floating favourites bar (drag the grip to move it, the arrow folds it). The dialog also holds
+magnet (off, weak, strong: snaps to the bar's open, high, low or close), stay in drawing mode, lock all, hide all and
+remove all.
+Tap a drawing to select it: drag a handle to reshape it or its body to move it; the bar at the bottom changes colour,
+width and style, opens the settings (style, text, coordinates, per-interval visibility; "Save as default" keeps a
+tool's settings for new ones), locks, clones or deletes. Measure disappears with the next tap. Drawings are kept per
+symbol in this browser (localStorage `dr:SYMBOL`) and follow the symbol across timeframes and sources. A new tool is
+one `reg()` call in `public/drawings.js`.
+
 ## Layout
 ```
 server.js              HTTP + browser WebSocket, alerts, subscriptions
@@ -165,6 +178,8 @@ public/index.html      chart UI
 public/candles.js      candle engine: pure functions shared by the page and the tests
 public/indicators.js   indicator registry and maths (EMA, SMA, RSI, VWAP, EMA cloud): pure functions, shared with the tests
 public/indicators-ui.js  add dialog, per-indicator settings, legend rows, series and panes
+public/drawings.js     drawing tool registry and maths (fib, measure, geometry, hit testing): pure functions, shared with the tests
+public/drawings-ui.js  chart layer, gestures, tools dialog, favourites and selection bars, settings sheet
 public/compare.html    /compare page: Exness bars next to the rebuilt borrowed history of the same window
 feed-offsets.json      per-symbol price offsets for the borrowed-history sources
 tools/*.mjs            measuring and diagnostic tools (npm run compare, audit, rebuild-check, ...)

@@ -2,8 +2,8 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 22,
-    "updated": "2026-12-11",
+    "revision": 23,
+    "updated": "2026-12-13",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
   "environment": {
@@ -197,6 +197,13 @@
       "title": "Indicators are a registry; the UI reads their descriptions",
       "decision": "Indicators live in public/indicators.js (pure maths, no DOM; globalThis.Indicators) as register() descriptions: inputs, plots, fills, pane. public/indicators-ui.js builds the add dialog, settings sheet, legend and series from them, so a new indicator needs no UI code. EMA, SMA and RSI seed with the SMA of the first length values (nothing drawn earlier); RSI is Wilder's; VWAP resets per session with weighted standard-deviation bands. compute(bars, p, st, from) is incremental: a live tick recalculates only the newest bar. Hidden indicators own no series and are never computed. RSI-type indicators get their own Lightweight Charts pane. Settings persist in localStorage ind.",
       "rationale": "Accuracy must match TradingView and live ticks must stay O(1). Tests: test/indicators.test.mjs."
+    },
+    "drawing_registry": {
+      "since_revision": 23,
+      "status": "active",
+      "title": "Drawing tools are a registry; points are time and price",
+      "decision": "Each tool is one reg() call in public/drawings.js: points, style defaults, settings rows and shape(), which returns plain pixel geometry (lines, polys, texts, handles, price tags). Drawing, hit testing and handles all read that shape. Points are {t, p}, never bar numbers, so drawings survive timeframe changes; bars past the data continue at the timeframe step. Saved per symbol (localStorage dr:SYMBOL), style values validated on load. One series primitive paints everything and is attached only once a drawing exists or a tool is chosen. Gestures are capture-phase listeners on the chart's parent that take a touch only for an armed tool or a drawing under the finger; all else reaches the chart. Fib bands are never hit targets, so panning over them works. Defaults follow TradingView's published drawing overrides.",
+      "rationale": "Same pattern as the indicator registry: a new tool needs no UI code. No work at startup beyond the favourites bar. Phone touch is the primary input."
     }
   }
 }

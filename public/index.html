@@ -31,7 +31,7 @@ button.on{background:#2962ff;border-color:#2962ff}
 @media (max-width:420px){.quote .qa{display:none}.tb-two small{max-width:30vw}}
 .sep{width:1px;height:22px;margin:0 4px;background:var(--ln);flex:none}.grow{flex:1}
 #dot{width:8px;height:8px;border-radius:50%;background:#ef5350;flex:none}#dot.up{background:#26a69a;box-shadow:0 0 0 3px #26a69a26}
-#al,#indbtn{position:relative;width:40px;padding:0;justify-content:center}
+#al,#indbtn,#drawbtn{position:relative;width:40px;padding:0;justify-content:center}
 #al-n{position:absolute;top:3px;right:1px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#2962ff;color:#fff;font-size:10px;line-height:16px;font-weight:650;text-align:center}
 button.tb.on{background:#1a2540;color:#8ab4ff}
 
@@ -99,6 +99,9 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
   <button id="indbtn" class="tb" aria-haspopup="dialog" title="Indicators (i)" aria-label="Indicators">
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16.5l4.5-5 3.5 3 4-6 2.5 3"/><path d="M17.5 5v6M14.5 8h6" transform="translate(1 -1) scale(.9)"/><path d="M3 20h18"/></svg>
   </button>
+  <button id="drawbtn" class="tb" aria-haspopup="dialog" title="Drawing tools" aria-label="Drawing tools">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19l2.8-.7L19 6.1a1.9 1.9 0 0 0-2.7-2.7L4.7 15.2z"/><path d="M14.5 5.2l4.3 4.3"/><path d="M3 21h8"/></svg>
+  </button>
   <span class="grow"></span>
   <div id="quote" class="quote" hidden title="Last price and change since the previous daily close"><b id="q-p"></b><small><span id="q-a" class="qa"></span><span id="q-c"></span></small></div>
   <button id="al" class="tb" title="Alerts" aria-label="Alerts">
@@ -117,6 +120,7 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 <script src="/lw.js"></script>
 <script src="/candles.js"></script>
 <script src="/indicators.js"></script>
+<script src="/drawings.js"></script>
 <script src="/colorpicker.js"></script>
 <script>
 'use strict';
@@ -208,7 +212,7 @@ function seamMarks() {
 function paint() {
   cs.setData(candles.map(tint)); seamMarks();
   vs.setData(candles.map(volPt));
-  window.Ind?.reset(); legend(); quote(); // indicators: computed once for the whole series
+  window.Ind?.reset(); window.Draw?.reset(); legend(); quote(); // indicators: computed once for the whole series
 }
 function digits(bars) {
   let d = 0;
@@ -572,6 +576,7 @@ connect();
 </script>
 <script src="/alerts-ui.js"></script>
 <script src="/indicators-ui.js"></script>
+<script src="/drawings-ui.js"></script>
 <script src="/pickers.js"></script>
 </body>
 </html>

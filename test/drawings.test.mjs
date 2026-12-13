@@ -1,0 +1,225 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import '../public/drawings.js';
+
+const D = globalThis.Drawings;
+const SPAN = 60;
+const bars = Array.from({ length: 10 }, (_, i) => ({ time: 1000 + i * SPAN }));
+/* a fake chart: 10 px per bar, price 1.0000 at y = 500, 1000 px per 1.0 of price (upwards) */
+const ctx = (over = {}) => ({
+  W: 400, H: 300, prec: 5, tick: 0.00001,
+  idx: (t) => D.idxOf(bars, t, SPAN), at: (i) => D.timeAt(bars, i, SPAN),
+  X(t) { return this.idx(t) * 10; }, Y: (p) => Math.round((500 - (p - 1) * 1000) * 1e6) / 1e6, fmt: (p) => p.toFixed(5), ...over,
+});
+const pts = (...a) => a.map(([i, p]) => ({ t: 1000 + i * SPAN, p }));
+const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) <= e, `${a} vs ${b}`);
+
+test('time <-> bar index: exact on bars, interpolated between, continued past both ends', () => {
+  near(D.idxOf(bars, 1000 + 3 * SPAN, SPAN), 3);
+  near(D.idxOf(bars, 1000 + 3.5 * SPAN, SPAN), 3.5);
+  near(D.idxOf(bars, 1000 + 12 * SPAN, SPAN), 12); // future
+  near(D.idxOf(bars, 1000 - 4 * SPAN, SPAN), -4); // before the first bar
+  for (const i of [-3, 0, 2.25, 9, 15]) near(D.idxOf(bars, D.timeAt(bars, i, SPAN), SPAN), i);
+});
+test('time <-> bar index across a gap keeps whole bars whole', () => {
+  const g = [{ time: 0 }, { time: 60 }, { time: 60 + 3 * 86400 }, { time: 120 + 3 * 86400 }];
+  near(D.idxOf(g, 60 + 3 * 86400, 60), 2);
+  near(D.idxOf(g, D.timeAt(g, 1.5, 60), 60), 1.5);
+});
+
+test('fib: level 0 on the second point, level 1 on the first; reverse swaps them', () => {
+  near(D.fibPrice(1.1, 1.2, 0, false), 1.2);
+  near(D.fibPrice(1.1, 1.2, 1, false), 1.1);
+  near(D.fibPrice(1.1, 1.2, 0.618, false), 1.2 - 0.0618);
+  near(D.fibPrice(1.1, 1.2, 0, true), 1.1);
+  near(D.fibPrice(1.1, 1.2, 1.618, false), 1.2 - 0.1618); // beyond the first point
+  near(D.fibPrice(1.2, 1.1, 0.5, false), 1.15); // a down move
+});
+test('fib: default levels are the 11 shown on TradingView, the rest hidden, 24 in all', () => {
+  const lv = D.FIB_LEVELS();
+  assert.equal(lv.length, 24);
+  assert.deepEqual(lv.filter((l) => l.on).map((l) => l.c), [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618, 3.618, 4.236]);
+  assert.deepEqual([lv[0].col, lv[9].col, lv[10].col], ['#808080', '#9C27B0', '#E91E63']); // documented defaults
+  assert.equal(lv.find((l) => l.c === 1.272).on, false);
+});
+test('fib shape: one line and one label per visible level, bands between them, handles on both points', () => {
+  const d = D.make('fib', pts([2, 1.1], [6, 1.2]));
+  const o = D.TOOLS.fib.shape(d, ctx());
+  assert.equal(o.lines.length, 11 + 1); // levels + the trend line
+  assert.equal(o.polys.length, 10);
+  assert.equal(o.texts.length, 11);
+  const t618 = o.texts.find((t) => t.text[0].startsWith('0.618'));
+  assert.equal(t618.text[0], `0.618 (${(1.2 - 0.0618).toFixed(5)})`);
+  assert.equal(t618.align, 'right'); // labels sit left of the levels
+  const lvl0 = o.lines.find((l) => l.color === '#808080' && l.dash === 0);
+  near(lvl0.y1, 500 - 0.2 * 1000); // level 0 on the second point
+  assert.deepEqual(o.handles.map((h) => [h.k, h.x]), [[0, 20], [1, 60]]);
+  near(lvl0.x1, 20); near(lvl0.x2, 60);
+});
+test('fib options: percents, prices off, extend, reverse', () => {
+  const d = D.make('fib', pts([2, 1.1], [6, 1.2]));
+  Object.assign(d.s, { pct: true, prices: false, ext: true, extL: true });
+  const o = D.TOOLS.fib.shape(d, ctx());
+  assert.ok(o.texts.some((t) => t.text[0] === '61.8%'));
+  const l = o.lines.find((x) => x.dash === 0);
+  assert.equal(l.x1, -10); assert.equal(l.x2, 410);
+  d.s.rev = true; d.s.lv.forEach((v) => (v.on = v.c === 0));
+  d.s.tl.on = false; d.s.fill = false;
+  const r = D.TOOLS.fib.shape(d, ctx());
+  near(r.lines[0].y1, 500 - 0.1 * 1000); // level 0 on the first point
+});
+
+test('measure: change, percent, ticks, bars and time', () => {
+  const c = ctx();
+  const s = D.measureStats(pts([1, 1.1])[0], pts([6, 1.1011])[0], c);
+  near(s.diff, 0.0011); assert.equal(s.bars, 5); assert.equal(s.ticks, 110);
+  assert.equal(s.lines[0], '+0.00110 (+0.10%) +110');
+  assert.equal(s.lines[1], '5 bars, 5m');
+  const down = D.measureStats(pts([6, 1.2])[0], pts([1, 1.1])[0], c);
+  assert.ok(down.lines[0].startsWith('\u22120.10000 (\u22128.33%)'));
+  assert.equal(down.lines[1], '\u22125 bars, 5m');
+});
+test('fmtDur uses the two largest units', () => {
+  assert.equal(D.fmtDur(45), '45s'); assert.equal(D.fmtDur(5 * 60), '5m'); assert.equal(D.fmtDur(3700), '1h 1m');
+  assert.equal(D.fmtDur(90000), '1d 1h'); assert.equal(D.fmtDur(86400 * 3 + 3600 * 5 + 60), '3d 5h');
+});
+test('measure shape: blue up, red down, a label, and no handles unless it is kept', () => {
+  const up = D.make('measure', pts([1, 1.0], [5, 1.05])), dn = D.make('measure', pts([1, 1.05], [5, 1.0]));
+  const a = D.TOOLS.measure.shape(up, ctx()), b = D.TOOLS.measure.shape(dn, ctx());
+  assert.equal(a.texts[0].bg, '#2962FF'); assert.equal(b.texts[0].bg, '#F23645');
+  assert.equal(a.texts[0].base, 'bottom'); assert.equal(b.texts[0].base, 'top');
+  assert.equal(a.handles.length, 0);
+  assert.equal(D.TOOLS.dpr.shape(D.make('dpr', pts([1, 1], [5, 1.05])), ctx()).handles.length, 2);
+});
+
+test('documented defaults: horizontal line, horizontal ray, rectangle', () => {
+  const h = D.defaults('hline'), r = D.defaults('hray'), q = D.defaults('rect');
+  assert.deepEqual([h.color, h.width, h.dash, h.showPrice, h.ts, h.ha, h.va, h.tc], ['#2962FF', 2, 0, true, 12, 'center', 'middle', '#2962FF']);
+  assert.deepEqual([r.color, r.width, r.showPrice, r.va], ['#2962FF', 2, true, 'top']);
+  assert.deepEqual([q.color, q.bg, q.op, q.fill, q.extL, q.extR, q.tc], ['#9C27B0', '#9C27B0', 0.2, true, false, false, '#9C27B0']);
+});
+test('horizontal line / ray: line, price tag, handle', () => {
+  const h = D.make('hline', pts([4, 1.05])), o = D.TOOLS.hline.shape(h, ctx());
+  assert.equal(o.lines[0].y1, 450); assert.equal(o.lines[0].x2, 400);
+  assert.deepEqual(o.axis, [{ y: 450, text: '1.05000', color: '#2962FF' }]);
+  h.s.showPrice = false; assert.equal(D.TOOLS.hline.shape(h, ctx()).axis.length, 0);
+  const r = D.make('hray', pts([4, 1.05])), p = D.TOOLS.hray.shape(r, ctx());
+  assert.equal(p.lines[0].x1, 40); assert.ok(p.lines[0].x2 >= 400);
+  h.s.text = 'Support'; h.s.ha = 'left'; h.s.va = 'top';
+  const t = D.TOOLS.hline.shape(h, ctx()).texts[0];
+  assert.deepEqual([t.text, t.x, t.align, t.base], [['Support'], 6, 'left', 'bottom']);
+});
+test('rectangle: fill and border from the style, extends, middle line, eight handles', () => {
+  const d = D.make('rect', pts([2, 1.1], [6, 1.2]));
+  let o = D.TOOLS.rect.shape(d, ctx());
+  assert.equal(o.polys[0].fill, 'rgba(156,39,176,0.2)');
+  assert.deepEqual(o.polys[0].pts[0], [20, 300]); assert.deepEqual(o.polys[0].pts[2], [60, 400]);
+  assert.equal(o.handles.length, 8);
+  Object.assign(d.s, { border: false, fill: false, extR: true, mid: true });
+  o = D.TOOLS.rect.shape(d, ctx());
+  assert.equal(o.polys[0].fill, null); assert.equal(o.polys[0].stroke, null);
+  assert.equal(o.polys[0].pts[1][0], 410); assert.equal(o.lines.length, 1);
+});
+test('rectangle handles move only what they should', () => {
+  const mk = () => D.make('rect', pts([2, 1.1], [6, 1.2]));
+  const pt = { t: 1000 + 8 * SPAN, p: 1.3 }, c = ctx();
+  const run = (k) => { const d = mk(); D.drag(d, k, pt, c); return d.pts.map((p) => [(p.t - 1000) / SPAN, p.p]); };
+  assert.deepEqual(run('c'), [[2, 1.1], [8, 1.3]]);
+  assert.deepEqual(run('b'), [[2, 1.3], [8, 1.2]]); // top-right corner: right edge and top edge
+  assert.deepEqual(run('da'), [[8, 1.1], [6, 1.2]]);
+  assert.deepEqual(run('cd'), [[2, 1.1], [6, 1.3]]);
+  assert.deepEqual(run('ab'), [[2, 1.3], [6, 1.2]]);
+});
+test('trend line extends only where asked; ray and extended line start extended', () => {
+  const d = D.make('trend', pts([2, 1.1], [6, 1.2]));
+  let l = D.TOOLS.trend.shape(d, ctx()).lines[0];
+  assert.deepEqual([l.x1, l.x2], [20, 60]);
+  l = D.TOOLS.ray.shape(D.make('ray', pts([2, 1.1], [6, 1.2])), ctx()).lines[0];
+  assert.equal(l.x1, 20); assert.ok(l.x2 > 1000); assert.ok(l.y2 < -1000);
+  l = D.TOOLS.extended.shape(D.make('extended', pts([2, 1.1], [6, 1.2])), ctx()).lines[0];
+  assert.ok(l.x1 < -1000 && l.x2 > 1000);
+});
+test('parallel channel: the second line passes through the third point, parallel to the first', () => {
+  const d = D.make('channel', pts([2, 1.1], [6, 1.2], [4, 1.05]));
+  const o = D.TOOLS.channel.shape(d, ctx());
+  const [a, b] = o.lines;
+  const slope = (l) => (l.y2 - l.y1) / (l.x2 - l.x1);
+  near(slope(a), slope(b), 1e-9);
+  const yAt = (l, x) => l.y1 + (x - l.x1) * slope(l);
+  near(yAt(b, 40), 500 - 0.05 * 1000, 1e-6); // through (bar 4, 1.05)
+  assert.equal(o.handles.length, 3);
+  const e = D.make('channel', pts([2, 1.1], [6, 1.2], [4, 1.05]));
+  D.drag(e, 2, { t: 1000, p: 1.0 }, ctx());
+  assert.equal(e.pts[2].t, 1000 + 4 * SPAN); // stays at the middle, only its height follows
+  assert.equal(e.pts[2].p, 1.0);
+});
+
+test('moving a drawing: whole bars along time, price as given, only on the axes the tool uses', () => {
+  const c = ctx(), base = pts([2, 1.1], [6, 1.2]);
+  const r = D.make('rect', base);
+  assert.deepEqual(D.moved(r, base, 3, 0.05, c).map((p) => [(p.t - 1000) / SPAN, +p.p.toFixed(4)]), [[5, 1.15], [9, 1.25]]);
+  const h = D.make('hline', pts([2, 1.1])), v = D.make('vline', pts([2, 1.1]));
+  assert.deepEqual(D.moved(h, h.pts, 3, 0.05, c).map((p) => [p.t, +p.p.toFixed(4)]), [[1000 + 2 * SPAN, 1.15]]);
+  assert.deepEqual(D.moved(v, v.pts, 3, 0.05, c).map((p) => [p.t, p.p]), [[1000 + 5 * SPAN, 1.1]]);
+  D.drag(h, 0, { t: 5, p: 1.3 }, c); assert.deepEqual(h.pts[0], { t: 1000 + 2 * SPAN, p: 1.3 });
+  D.drag(v, 0, { t: 5000, p: 9 }, c); assert.deepEqual(v.pts[0], { t: 5000, p: 1.1 });
+});
+
+test('hit testing: handles first, then lines and fills; outline of an unfilled shape; misses', () => {
+  const d = D.make('rect', pts([2, 1.1], [6, 1.2]));
+  const o = D.TOOLS.rect.shape(d, ctx());
+  assert.deepEqual(D.hit(o, 21, 399, 8, 12, true), { handle: true, k: 'a' });
+  assert.deepEqual(D.hit(o, 40, 350, 8, 12, true), { body: true }); // inside the fill
+  assert.equal(D.hit(o, 40, 350, 8, 12, false).body, true);
+  assert.equal(D.hit(o, 200, 200, 8, 12, true), null);
+  d.s.fill = false; const u = D.TOOLS.rect.shape(d, ctx());
+  assert.equal(D.hit(u, 40, 350, 8, 12, false), null);
+  assert.deepEqual(D.hit(u, 40, 303, 8, 12, false), { body: true }); // near the top edge
+  const h = D.TOOLS.hline.shape(D.make('hline', pts([4, 1.05])), ctx());
+  assert.ok(D.hit(h, 100, 455, 8, 12, false)); assert.equal(D.hit(h, 100, 480, 8, 12, false), null);
+});
+
+test('fib bands are drawn but never grabbed: only its lines select it, so a finger can pan across them', () => {
+  const o = D.TOOLS.fib.shape(D.make('fib', pts([2, 1.1], [6, 1.2])), ctx());
+  assert.equal(D.hit(o, 40, 330, 2, 12, false), null); // inside the bands, between two lines
+  assert.ok(D.hit(o, 40, 300 - 0.0, 8, 12, false)); // on the level 0 line
+});
+
+test('sanitize: keeps a valid item, drops broken ones, and cleans style values', () => {
+  const tfs = ['M5', 'H1'];
+  const good = D.make('rect', pts([1, 1.1], [3, 1.2]));
+  const back = D.sanitize(JSON.parse(JSON.stringify(good)), tfs);
+  assert.deepEqual(back.pts, good.pts); assert.deepEqual(back.s, good.s);
+  assert.equal(D.sanitize({ type: 'nope', pts: [] }, tfs), null);
+  assert.equal(D.sanitize({ type: 'rect', pts: [{ t: 1, p: 1 }] }, tfs), null); // wrong number of points
+  assert.equal(D.sanitize({ type: 'rect', pts: [{ t: 1, p: NaN }, { t: 1, p: 1 }] }, tfs), null);
+  assert.equal(D.sanitize(null, tfs), null);
+  const bad = D.sanitize({ type: 'rect', pts: pts([1, 1], [2, 2]), vis: ['H1', 'W9'], s: { color: 'javascript:1', width: 99, op: 7, fill: 'yes', text: 5, bg: '#00ff00' } }, tfs);
+  assert.equal(bad.s.color, '#9C27B0'); assert.equal(bad.s.width, 8); assert.equal(bad.s.op, 1);
+  assert.equal(bad.s.fill, true); assert.equal(bad.s.text, ''); assert.equal(bad.s.bg, '#00ff00');
+  assert.deepEqual(bad.vis, ['H1']);
+  const f = D.sanitize({ type: 'fib', pts: pts([1, 1], [2, 2]), s: { lv: [{ c: 0.5, col: '#112233', on: true }, { c: 'x', col: '#112233', on: true }, { c: 1, col: 'red', on: true }] } }, tfs);
+  assert.deepEqual(f.s.lv, [{ c: 0.5, col: '#112233', on: true }]);
+});
+test('defaults saved by the user are applied to new drawings, validated the same way', () => {
+  const d = D.make('hline', pts([1, 1]), { color: '#ff0000', width: 4, nope: 1 });
+  assert.equal(d.s.color, '#ff0000'); assert.equal(d.s.width, 4); assert.equal(d.s.nope, undefined);
+});
+test('every tool is described fully: name, category, points, defaults, settings, shape', () => {
+  for (const id of D.NAMES) {
+    const t = D.TOOLS[id];
+    assert.ok(t.name && D.CATS[t.cat] && t.n >= 1 && t.n <= 3, id);
+    assert.equal(typeof t.def, 'function'); assert.ok(Array.isArray(t.ui)); assert.equal(typeof t.shape, 'function');
+    const d = D.make(id, Array.from({ length: t.n }, (_, i) => ({ t: 1000 + (i + 2) * SPAN, p: 1.05 + i * 0.02 })));
+    const o = t.shape(d, ctx());
+    assert.ok(o.lines && o.polys && o.texts && o.handles && o.axis, id);
+    for (const l of o.lines) for (const k of ['x1', 'y1', 'x2', 'y2']) assert.ok(Number.isFinite(l[k]), `${id} ${k}`);
+  }
+});
+test('a shape is null while the chart cannot place a point (no data yet)', () => {
+  const c = ctx({ X: () => null });
+  for (const id of ['trend', 'rect', 'fib', 'measure', 'channel', 'hray', 'vline']) {
+    const t = D.TOOLS[id], d = D.make(id, Array.from({ length: t.n }, () => ({ t: 1000, p: 1 })));
+    assert.equal(t.shape(d, c), null, id);
+  }
+});
