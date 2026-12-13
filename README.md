@@ -48,8 +48,8 @@ Open http://localhost:3000 in Chrome or Samsung Internet.
   access (a demo account works). Set `EXNESS_API_KEY`, `EXNESS_PRIVATE_KEY`, `EXNESS_ACCOUNT_ID` and
   `EXNESS_GATEWAY_URL` (the Gateway host shown by the DNS widget on that page). Requests are signed
   with Ed25519 and the key never leaves the server. Symbols are your account's own instruments (e.g. `USTEC`).
-  Candles and the live chart use bid prices. Signatures are only valid for about 10 seconds, so keep the
-  phone clock automatic.
+  Candles and the live chart use bid prices. Signatures are only valid for about 10 seconds: a refused one is
+  signed again at once (up to twice), and a wrong phone clock is measured from Exness's answers and corrected.
 
 ## Bar cache (faster opens, fewer broker calls)
 Two layers, both optional in the sense that the chart works without them:

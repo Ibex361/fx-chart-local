@@ -6,7 +6,10 @@ import { createLane } from './lane.js';
 /* Exness Trading API (read-only use): signed REST for instruments + candles, signed WebSocket for ticks.
    Signing: EXN-DATA = base64url(JSON{api_key, idempotency_key, timestamp, sign_version, method, path, body_hash}),
    EXN-SIGN = base64url(Ed25519 signature of those JSON bytes). Signatures are only valid ~10 s, so every
-   request and every WebSocket handshake is signed fresh. */
+   request and every WebSocket handshake is signed fresh, and a phone on a slow network can still miss that window:
+   - a new connection (DNS, TCP, TLS) can take seconds, so a refused signature is signed again on the now open
+     connection, and the WebSocket is signed only once its connection is up;
+   - a phone clock that is off is measured from the answers' Date header and corrected. */
 
 const TF = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400, W1: 604800 };
 const EMPTY_BODY_HASH = createHash('sha256').update('').digest('base64url');
@@ -47,8 +50,22 @@ export default function exness({ env, emit, status, log }) {
   let key, host = baseUrl(env.EXNESS_ACCESS_POINT), ready = false, ws, wsTimer, hb, lastSeen = 0, retry = 0;
   const map = new Map(), rev = new Map(), want = new Set();
 
+  let skew = 0; // server clock minus phone clock, ms
+  /* The Date header has whole seconds and was written between sending (t0) and the answer (t1), which bounds the
+     difference to [lo, hi]. A slow reply makes that range wide, so its middle says nothing: only the end nearest to
+     zero is proven. Below 1 s the clock counts as right; past that, half a second more (the header drops fractions).
+     The value in use changes only when it falls outside the bounds. */
+  function syncClock(date, t0, t1) {
+    const d = Date.parse(date), lo = d - t1, hi = d + 1000 - t0;
+    if (!Number.isFinite(d) || (skew >= lo && skew <= hi)) return;
+    const proven = lo > 0 ? lo : hi < 0 ? hi : 0;
+    const next = Math.abs(proven) < 1000 ? 0 : proven + Math.sign(proven) * 500;
+    if (Math.abs(next - skew) > 1000) log(next ? `phone clock differs from Exness by about ${(next / 1000).toFixed(1)} s: corrected when signing` : 'phone clock agrees with Exness again');
+    skew = next;
+  }
+
   function headers(method, path) {
-    const timestamp = Date.now();
+    const timestamp = Date.now() + skew;
     const data = Buffer.from(JSON.stringify({
       api_key: apiKey, idempotency_key: '', timestamp, sign_version: 1,
       method, path, body_hash: EMPTY_BODY_HASH,
@@ -76,15 +93,29 @@ export default function exness({ env, emit, status, log }) {
   }
 
   async function get(base, path) {
+    for (let i = 0; ; i++) {
+      try { return await getOnce(base, path); } catch (e) {
+        if (!e.badSignature || i >= 2) throw e;
+        log(`signature refused (answered ${(e.took / 1000).toFixed(1)} s after signing), signing again`);
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+  }
+
+  async function getOnce(base, path) {
+    const t0 = Date.now();
     const r = await fetch(base + path, { headers: headers('GET', path), signal: AbortSignal.timeout(20000) });
+    const t1 = Date.now();
+    syncClock(r.headers.get('date'), t0, t1);
     const text = await r.text();
     let j; try { j = JSON.parse(text); } catch { /* non-JSON body */ }
     if (!r.ok || !j) {
       // An HTML page means we reached a website or firewall, not the API: show status + title, not the markup
       const title = text.match(/<title>([^<]*)/i)?.[1]?.trim();
       const body = title ? `got a web page ("${title}")` : (j?.error_message && j.error_message + (j.description ? ' - ' + j.description : '')) || text.replace(/\s+/g, ' ').slice(0, 160) || 'empty reply';
-      const hint = r.status === 401 || j?.code === 1001 ? ' (check the key, and that the phone clock is correct)' : '';
-      throw Object.assign(fail(`Exness: HTTP ${r.status} from ${new URL(base).host}${path.split('?')[0]}: ${body}${j?.code ? ' [' + j.code + ']' : ''}${hint}`, r.status === 429 ? 429 : 502), { retryAfter: (+r.headers.get('retry-after') || 0) * 1000 });
+      const auth = r.status === 401 || j?.code === 1001;
+      const hint = auth ? ` (answered ${((t1 - t0) / 1000).toFixed(1)} s after signing, clock correction ${(skew / 1000).toFixed(1)} s; if every try fails, check the key)` : '';
+      throw Object.assign(fail(`Exness: HTTP ${r.status} from ${new URL(base).host}${path.split('?')[0]}: ${body}${j?.code ? ' [' + j.code + ']' : ''}${hint}`, r.status === 429 ? 429 : 502), { retryAfter: (+r.headers.get('retry-after') || 0) * 1000, badSignature: j?.code === 1001, took: t1 - t0 });
     }
     return j;
   }
@@ -117,10 +148,15 @@ export default function exness({ env, emit, status, log }) {
   function connect() {
     clearTimeout(wsTimer);
     const path = `/v1/server-events/accounts/${account}/ws/ticks`;
-    const c = (ws = new WebSocket(host.replace(/^http/i, 'ws') + path, {
-      headers: headers('GET', path),
-      // Exness answers with a Sec-WebSocket-Protocol we never asked for, which ws rejects: drop it before ws checks
-      finishRequest: (req) => { req.prependListener('upgrade', (res) => { delete res.headers['sec-websocket-protocol']; }); req.end(); },
+    const url = host.replace(/^http/i, 'ws') + path;
+    const c = (ws = new WebSocket(url, {
+      finishRequest: (req) => {
+        // Exness answers with a Sec-WebSocket-Protocol we never asked for, which ws rejects: drop it before ws checks
+        req.prependListener('upgrade', (res) => { delete res.headers['sec-websocket-protocol']; });
+        // Sign after the connection is up, so its setup time does not age the signature
+        const sign = () => { for (const [k, v] of Object.entries(headers('GET', path))) req.setHeader(k, v); req.end(); };
+        req.once('socket', (s) => (s.connecting ? s.once(url.startsWith('wss') ? 'secureConnect' : 'connect', sign) : sign()));
+      },
     }));
     c.on('open', () => { lastSeen = Date.now(); retry = 0; status(true); send('subscribe', natives()); });
     c.on('message', (d) => {
