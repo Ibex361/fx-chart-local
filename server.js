@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, renameSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { norm, fail, withPriority } from './providers/util.js';
@@ -15,6 +15,8 @@ import { createGate, createLast } from './startup.js';
 import { createNotifier } from './notify.js';
 import { createThrottle } from './backpressure.js';
 import { createAlertBook, arm, fields } from './alerts.js';
+import { createWatchFeed } from './watchfeed.js';
+import './public/watchlist.js'; // the list model, shared with the page: what is saved is what it can read
 
 const env = process.env;
 const PORT = +env.PORT || 3000;
@@ -85,13 +87,21 @@ async function useReady(id) {
 /* ---------- Subscriptions (ref-counted per source+symbol) ---------- */
 const subs = new Map(); // "src:SYM" -> refcount
 const quotes = new Map(); // "src:SYM" -> { b, a }
-const retain = (src, sym) => {
+const full = new Map(); // "src:SYM" -> holders that also show its chart
+/* bars: a chart holds it, so a source that can also stream its live bars does (cTrader). Alerts and the watchlist
+   need prices only. */
+const retain = (src, sym, bars) => {
   const k = `${src}:${sym}`, c = (subs.get(k) || 0) + 1;
   subs.set(k, c);
   if (c === 1) providers.get(src).watch(sym);
+  if (bars) { const n = (full.get(k) || 0) + 1; full.set(k, n); if (n === 1) providers.get(src).liveBars?.(sym, true); }
 };
-const release = (src, sym) => {
+const release = (src, sym, bars) => {
   const k = `${src}:${sym}`, c = (subs.get(k) || 1) - 1;
+  if (bars) {
+    const n = (full.get(k) || 1) - 1;
+    if (n > 0) full.set(k, n); else { full.delete(k); providers.get(src)?.liveBars?.(sym, false); }
+  }
   if (c > 0) return void subs.set(k, c);
   subs.delete(k); quotes.delete(k);
   providers.get(src)?.unwatch(sym);
@@ -107,6 +117,7 @@ function onTick(src, sym, b, a, ts, n) {
   quotes.set(k, { b, a });
   const m = { src, s: sym, t: Math.abs(ts - now) < 120000 ? ts : now, b, a, n }, text = JSON.stringify(m);
   for (const c of wss.clients) if (c.src === src && c.sym === sym) throttle.tick(c, m, text);
+  feed.tick(src, sym, b);
   checkAlerts(src, sym, b, ts);
 }
 
@@ -141,6 +152,23 @@ function checkAlerts(src, sym, bid, ts) {
   saveAlerts(); // after notifying: disk writes never delay an alert
 }
 
+/* ---------- Watchlists (saved here, so every browser on the phone sees the same lists) ---------- */
+const WFILE = here('./watchlists.json');
+let lists = null; // null until the page saves some
+try { if (existsSync(WFILE)) lists = globalThis.Watchlist.sanitize(JSON.parse(readFileSync(WFILE, 'utf8'))); } catch { log('watchlists.json unreadable, starting empty'); }
+function saveLists(doc) {
+  lists = globalThis.Watchlist.sanitize(doc);
+  const tmp = here('./watchlists.json.tmp');
+  writeFileSync(tmp, JSON.stringify(lists)); renameSync(tmp, WFILE); // never a half-written file
+}
+const feed = createWatchFeed({
+  prepare: async (src, sym) => { const p = await useReady(src); return (await p.symbols()).includes(sym); },
+  retain: (src, sym) => retain(canon(src), sym),
+  release: (src, sym) => release(canon(src), sym),
+  quote: (src, sym) => quotes.get(`${canon(src)}:${sym}`),
+  send: (c, o) => c.readyState === WebSocket.OPEN && c.bufferedAmount < 16384 && (c.send(JSON.stringify(o)), true),
+});
+
 /* ---------- HTTP + browser WebSocket ---------- */
 const page = readFileSync(here('./public/index.html'));
 const comparePage = readFileSync(here('./public/compare.html'));
@@ -155,11 +183,13 @@ const colorPickerJs = readFileSync(here('./public/colorpicker.js'));
 const appearanceJs = readFileSync(here('./public/appearance.js'));
 const appearanceUi = readFileSync(here('./public/appearance-ui.js'));
 const legendJs = readFileSync(here('./public/legend.js'));
+const watchlistJs = readFileSync(here('./public/watchlist.js'));
+const watchlistUi = readFileSync(here('./public/watchlist-ui.js'));
 const lib = readFileSync(here('./node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js'));
 const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
-const readBody = (req) => new Promise((ok, no) => {
+const readBody = (req, max = 1e4) => new Promise((ok, no) => {
   let s = '';
-  req.on('data', (d) => { s += d; if (s.length > 1e4) { req.destroy(); no(fail('Body too large', 413)); } });
+  req.on('data', (d) => { s += d; if (s.length > max) { req.destroy(); no(fail('Body too large', 413)); } });
   req.on('end', () => { try { ok(JSON.parse(s || '{}')); } catch { no(fail('Bad JSON', 400)); } });
 });
 // Only accept requests addressed to localhost (blocks DNS-rebinding and cross-site abuse of the local API)
@@ -208,6 +238,19 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(appearanceUi);
       case '/legend.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(legendJs);
+      case '/watchlist.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(watchlistJs);
+      case '/watchlist-ui.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(watchlistUi);
+      case '/api/watchlists': {
+        if (req.method === 'PUT') {
+          const body = await readBody(req, 2e6);
+          if (!Array.isArray(body.doc?.lists)) throw fail('Bad watchlists', 400);
+          saveLists(body.doc);
+          broadcast({ watchlists: String(body.from || '') }); // other open tabs re-read them
+        }
+        return json(res, 200, { doc: lists });
+      }
       case '/lw.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'max-age=86400' }); return res.end(lib);
       case '/api/sources':
@@ -266,6 +309,7 @@ async function onSub(c, d) {
   let m;
   try { m = JSON.parse(d); } catch { return; }
   if (!m || typeof m !== 'object') return;
+  if (Array.isArray(m.watch)) return feed.set(c, m.watch.map((w) => [canon(w?.[0]), norm(w?.[1])]));
   const n = norm(m.sub), src = canon(m.src), seq = ++c.seq;
   if (!n || !providers.get(src)?.configured) return;
   const tf = providers.get(src).tfs.includes(m.tf) ? m.tf : null;
@@ -277,15 +321,15 @@ async function onSub(c, d) {
     if (!(await p.symbols()).includes(n)) return; // not a symbol of this source: nothing to watch
   } catch { return; }
   if (seq !== c.seq || c.readyState !== WebSocket.OPEN) return;
-  if (c.sym) release(c.src, c.sym);
+  if (c.sym) release(c.src, c.sym, true);
   throttle.drop(c); // anything held belongs to the previous symbol
-  c.src = src; c.sym = n; c.tf = tf; retain(src, n); last.set(src, n, tf);
+  c.src = src; c.sym = n; c.tf = tf; retain(src, n, true); last.set(src, n, tf);
 }
 wss.on('connection', (c) => {
   c.src = c.sym = c.tf = null; c.seq = 0;
   for (const [src, v] of up) c.send(JSON.stringify({ status: v ? 'up' : 'down', src }));
   c.on('message', (d) => onSub(c, d).catch((e) => log('subscribe failed:', e.message)));
-  c.on('close', () => { c.seq++; throttle.drop(c); if (c.sym) release(c.src, c.sym); c.sym = null; });
+  c.on('close', () => { c.seq++; throttle.drop(c); feed.drop(c); if (c.sym) release(c.src, c.sym, true); c.sym = null; });
 });
 
 /* Resume watching the symbols that still have alerts */
@@ -308,8 +352,8 @@ async function warmStart() {
     log(`warm start: connecting ${p.label}`);
     await gate.wait(p.id, () => p.ready(), p.label);
     if (!(await p.symbols()).includes(w.sym)) return;
-    retain(p.id, w.sym);
-    setTimeout(() => release(p.id, w.sym), WARM_HOLD_MS).unref();
+    retain(p.id, w.sym, true);
+    setTimeout(() => release(p.id, w.sym, true), WARM_HOLD_MS).unref();
     log(`warm start: ${p.label} ready, watching ${w.sym}`);
   } catch (e) { log(`warm start skipped: ${e.message}`); }
 }

@@ -23,7 +23,7 @@ async function run(events, subs = [], x = {}) { // x.bars: collect live bars; x.
     env: { CT_CLIENT_ID: 'a', CT_CLIENT_SECRET: 'b', CT_ACCESS_TOKEN: 'c', CT_ACCOUNT_ID: '1', CT_WS_URL: `ws://127.0.0.1:${wss.address().port}` },
     emit: (...a) => got.push(a), ...(x.bars ? { emitBar: (...a) => x.bars.push(a) } : {}), status() {}, log() {},
   });
-  p.watch('BTCUSD'); p.start();
+  p.watch('BTCUSD'); if (x.live) p.liveBars('BTCUSD', true); p.start(); // liveBars: as the server does for a chart
   for (let i = 0; i < 100 && (x.bars ? x.bars.length < (x.want ?? 1) : got.length < events.length); i++) await new Promise((r) => setTimeout(r, 20));
   if (x.live) await new Promise((r) => setTimeout(r, 100)); // let the 2135 requests arrive
   for (const c of wss.clients) c.terminate();

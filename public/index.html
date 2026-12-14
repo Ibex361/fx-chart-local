@@ -32,7 +32,7 @@ button.on{background:#2962ff;border-color:#2962ff}
 #l-dq{background:#f23c7a33;color:#f23c7a}#l-dq svg{display:block}
 #legend .lg-vals{display:flex;gap:8px;width:max-content;max-width:100%;border-radius:3px;background:var(--lbg,transparent);white-space:nowrap;font-variant-numeric:tabular-nums}
 #l-ch:empty{display:none}
-#l-main{max-width:calc(100% - var(--psw,60px) - 112px)} /* the header stops before the tools */
+#l-main{max-width:calc(100% - var(--psw,60px) - 150px)} /* the header stops before the tools */
 @media (max-width:480px){#l-main{max-width:calc(100% - var(--psw,60px) - 40px)}}
 @media (min-width:721px){#l-main{display:flex;align-items:center;gap:8px}} /* room for one line, as on TradingView's web chart */
 #l-pop{position:absolute;left:8px;z-index:8;width:max-content;max-width:min(280px,calc(100% - 16px));padding:10px 12px;border-radius:6px;background:#1f1f1f;color:#dbdbdb;box-shadow:0 2px 8px #0008;font-size:12px;line-height:17px}
@@ -120,6 +120,7 @@ dialog.sheet:focus{outline:none}
 .rt b{font-size:15px;font-weight:650;letter-spacing:.2px}
 .rt small{font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.r.nd .rt small{display:none}
 .rs{max-width:42%;padding:2px 7px;border:1px solid var(--ln);border-radius:6px;background:#1b1f27;color:var(--mut);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st.add{color:var(--mut)}.st.add.on{color:#2962ff}.st.add.on svg,.st.add svg{fill:none}
 .st{width:44px;height:44px;flex:none;display:grid;place-items:center;padding:0;border:0;border-radius:8px;background:none;color:#4a4f5c}
 .st svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}.st:hover{color:#8a8f9a}.st.on{background:none;color:#f5a623}.st.on svg{fill:currentColor}
 .sy-m{flex:1;display:grid;place-items:center;padding:24px}
@@ -181,6 +182,7 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 <script src="/colorpicker.js"></script>
 <script src="/appearance.js"></script>
 <script src="/legend.js"></script>
+<script src="/watchlist.js"></script>
 <script>
 'use strict';
 const { createChart, CandlestickSeries, HistogramSeries, CrosshairMode, createSeriesMarkers } = LightweightCharts;
@@ -522,17 +524,20 @@ async function more() {
 chart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (r && r.from < MORE_AT) more(); });
 
 let sock;
-const dot = () => { Legend.status(); App.onDots?.(); };
+const dot = () => { Legend.status(); App.onDots?.(); window.Watch?.current(); };
 const subscribe = () => st.src && sock && sock.readyState === 1 && sock.send(JSON.stringify({ sub: st.sym, src: st.src, tf: st.tf }));
 function connect() {
   sock = new WebSocket(`ws://${location.host}/ws`);
-  sock.onopen = () => { subscribe(); catchUp(); };
+  sock.onopen = () => { subscribe(); catchUp(); window.Watch?.online(); };
   sock.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.b !== undefined) { if (m.src === st.src && m.s === st.sym) { Legend.quoted(m); apply(m); window.Appear?.quote(m); } }
     else if (m.bar) { if (m.src === st.src && m.s === st.sym && m.tf === st.tf) applyBar(m.bar); }
     else if (m.alert) { toast('🔔 ' + m.text); window.Alerts?.refresh(); }
     else if (m.alerts) window.Alerts?.refresh();
+    else if (m.q) window.Watch?.quotes(m.q);
+    else if (m.watching) window.Watch?.watching(m.watching);
+    else if (m.watchlists !== undefined) window.Watch?.saved(m.watchlists);
     else if (m.status) { ups[m.src] = m.status === 'up'; dot(); }
   };
   sock.onclose = () => { for (const k in ups) ups[k] = false; dot(); setTimeout(connect, 1500); };
@@ -585,7 +590,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) catc
 /* ---------- controls ---------- */
 const cur = () => sources.find((x) => x.id === st.src);
 function bar() { // the header's buttons: their text (legend) and their names for screen readers
-  legend();
+  legend(); window.Watch?.current();
   $('symbtn').setAttribute('aria-label', `Symbol ${st.sym}${cur() ? ', ' + cur().label : ''}. Change symbol or source`);
   $('tfbtn').setAttribute('aria-label', `Interval ${st.tf}. Change interval`);
   $('srcbtn').setAttribute('aria-label', `Source ${cur()?.label || ''}. Change symbol or source`);
@@ -654,6 +659,7 @@ addEventListener('pointerdown', (e) => { if (!e.target.closest('#tools')) toolsO
 /* What the pickers (pickers.js) use */
 window.App = {
   st, sources: () => sources, tfs: tfList, setTf, symList, up: (id) => !!ups[id],
+  send: (o) => sock?.readyState === 1 && (sock.send(JSON.stringify(o)), true),
   choose(src, sym) { // symbol (and source) picked in the sheet: the chart starts loading at once
     sym = key(sym);
     if (!sources.some((x) => x.id === src && x.configured)) return toast('That source is not set up');
@@ -679,5 +685,6 @@ connect();
 <script src="/indicators-ui.js"></script>
 <script src="/drawings-ui.js"></script>
 <script src="/pickers.js"></script>
+<script src="/watchlist-ui.js"></script>
 </body>
 </html>

@@ -214,7 +214,7 @@ window.Alerts = (() => {
   chart.subscribeCrosshairMove(showPlus); chart.subscribeClick(showPlus);
   plus.onclick = () => { plus.style.display = 'none'; create({ src: st.src, symbol: key(st.sym), price: +plus.dataset.price }); };
 
-  const toggle = (open) => { panel.classList.toggle('open', open); $('al').classList.toggle('on', open); if (open) refresh(); };
+  const toggle = (open) => { if (open) window.Watch?.close(); panel.classList.toggle('open', open); $('al').classList.toggle('on', open); if (open) refresh(); };
   $('al').onclick = () => toggle(!panel.classList.contains('open'));
   $('al-x').onclick = () => toggle(false);
   $('al-new').onclick = () => edit();
@@ -222,5 +222,5 @@ window.Alerts = (() => {
   addEventListener('keydown', (e) => { if (e.altKey && e.code === 'KeyA') { e.preventDefault(); if (!dlg.open) edit(); } });
   setInterval(() => { if (panel.classList.contains('open') && !document.hidden && !drag) refresh(); }, 5000); // distances
   refresh();
-  return { refresh };
+  return { refresh, close: () => panel.classList.contains('open') && toggle(false) };
 })();

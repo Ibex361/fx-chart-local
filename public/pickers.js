@@ -39,6 +39,8 @@
   const ICON = {
     star: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 3.6l2.5 5.3 5.8.7-4.3 4 1.1 5.7L12 16.4 6.9 19.3 8 13.6 3.7 9.6l5.8-.7z"/></svg>',
     search: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    check: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     close: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   };
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -104,8 +106,11 @@
   const tpl = document.createElement('template');
   tpl.innerHTML = `<div class="r" role="option"><span class="rt"><b></b><small></small></span><span class="rs"></span><button class="st" tabindex="-1" aria-label="Favourite">${ICON.star}</button></div>`;
 
-  function openSym() {
+  let mode = null; // adding to a watchlist: { label, has(src, s), toggle(src, s) }; the sheet then stays open
+  function openSym(add) {
+    mode = add || null;
     if (!dlg) buildSym();
+    input.placeholder = mode ? `Add symbol to ${mode.label}` : 'Search symbol or name';
     input.value = ''; hiOn = false; hi = -1;
     tab = A.st.src; // opens on the chart's own source
     dlg.showModal(); // open first: the list needs its real height to centre the current symbol
@@ -128,7 +133,7 @@
         hiOn = true; hi = Math.max(0, Math.min(items.length - 1, hi + (e.key === 'ArrowDown' ? 1 : -1)));
         const top = hi * ROW; if (top < listEl.scrollTop) listEl.scrollTop = top; else if (top + ROW > listEl.scrollTop + listEl.clientHeight) listEl.scrollTop = top + ROW - listEl.clientHeight;
         draw();
-      } else if (e.key === 'Enter') { const it = items[hi >= 0 ? hi : 0]; if (it && (hiOn || input.value)) pick(it); }
+      } else if (e.key === 'Enter') { const it = items[hi >= 0 ? hi : 0]; if (it && (hiOn || input.value)) (mode ? toggleAdd : pick)(it); }
     };
     listEl.addEventListener('scroll', () => { frame ||= requestAnimationFrame(() => { frame = 0; draw(); }); }, { passive: true });
     new ResizeObserver(() => dlg.open && draw()).observe(listEl);
@@ -136,6 +141,7 @@
       const r = e.target.closest('.r'); if (!r) return;
       const it = items[r.idx];
       if (!it) return;
+      if (mode) return toggleAdd(it);
       if (e.target.closest('.st')) return toggleFav(it);
       pick(it);
     };
@@ -216,7 +222,7 @@
       const r = pool[k];
       if (k >= n) { if (r.idx !== -1) { r.style.display = 'none'; r.idx = -1; } continue; }
       const i = a + k, it = items[i];
-      const on = it.s === A.st.sym && (it.src || tab) === A.st.src, f = fav.has(favKey(it.src || tab, it.s)), h2 = hiOn && i === hi;
+      const on = !mode && it.s === A.st.sym && (it.src || tab) === A.st.src, f = mode ? mode.has(it.src || tab, it.s) : fav.has(favKey(it.src || tab, it.s)), h2 = hiOn && i === hi;
       if (r.idx !== i || r.ver !== ver || r.on !== on || r.f !== f || r.h !== h2) {
         if (r.idx !== i || r.ver !== ver) {
           r.style.display = ''; r.style.transform = `translateY(${i * ROW}px)`;
@@ -225,7 +231,9 @@
           r.ec.textContent = tab === FAVS ? labelOf(it.src) : ''; r.ec.hidden = tab !== FAVS;
         }
         r.classList.toggle('cur', on); r.classList.toggle('hi', h2); r.setAttribute('aria-selected', on);
-        r.ef.classList.toggle('on', f); r.ef.setAttribute('aria-pressed', f); r.ef.setAttribute('aria-label', f ? `Remove ${it.s} from favourites` : `Add ${it.s} to favourites`);
+        r.ef.classList.toggle('on', f); r.ef.setAttribute('aria-pressed', f); const icon = mode ? (f ? ICON.check : ICON.plus) : ICON.star;
+        if (r.icon !== icon) { r.ef.innerHTML = icon; r.icon = icon; r.ef.classList.toggle('add', !!mode); }
+        r.ef.setAttribute('aria-label', f ? `Remove ${it.s} from ${mode ? mode.label : 'favourites'}` : `Add ${it.s} to ${mode ? mode.label : 'favourites'}`);
         r.idx = i; r.ver = ver; r.on = on; r.f = f; r.h = h2;
       }
       if (h2) active = r.id;
@@ -239,12 +247,13 @@
     saveFav();
     if (tab === FAVS) { all = favEntries(); fill(false); } else draw(); // a removed favourite leaves the list where you are
   }
+  function toggleAdd(it) { mode.toggle(it.src || tab, it.s); draw(); }
   function pick(it) {
     A.choose(it.src || tab, it.s); // the chart starts loading before the sheet goes away
     dlg.close();
   }
 
-  $('symbtn').onclick = $('srcbtn').onclick = openSym;
+  $('symbtn').onclick = $('srcbtn').onclick = () => openSym();
   $('tfbtn').onclick = openTf;
   addEventListener('keydown', (e) => { // desktop: "/" or Ctrl/Cmd+K opens the symbol search, like most chart tools
     if (e.target.closest?.('input,textarea,select,dialog[open]') && !(e.key === 'k' && (e.ctrlKey || e.metaKey))) return;

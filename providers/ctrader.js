@@ -22,6 +22,7 @@ export default function ctrader({ env, emit, emitBar, status, log }) {
   const URL_WS = env.CT_WS_URL || `wss://${LIVE ? 'live' : 'demo'}.ctraderapi.com:5036`; // JSON endpoint (CT_WS_URL: for tests)
   let ct, ready = false, accountId = +env.CT_ACCOUNT_ID || 0, nextId = 1, retry = 0;
   const pending = new Map(), symbols = new Map(), names = new Map(), want = new Set();
+  const barsWant = new Set(), spots = new Map(); // symbols whose live bars are wanted; symbolId -> its spot subscription
 
   const send = (payloadType, payload = {}) =>
     new Promise((res, rej) => {
@@ -72,12 +73,22 @@ export default function ctrader({ env, emit, emitBar, status, log }) {
      closed one looked like it ended short of them, until the broker sync repaired it. */
   /* Live trendbars (2135) need the spot subscription first. They give the broker's own forming bar (its true open)
      for each timeframe the chart offers; if a subscription is refused the ticks still work on their own. */
-  const subscribe = async (ids) => {
-    try { await send(2127, { ctidTraderAccountId: accountId, symbolId: ids, subscribeToSpotTimestamp: true }); } catch (e) { return log(e.message); }
+  const bars = (symbolId, on) => {
     if (!emitBar) return;
-    for (const symbolId of ids) for (const period of Object.values(PERIOD)) {
-      send(2135, { ctidTraderAccountId: accountId, symbolId, period }).catch((e) => log(`live bars ${PERIOD_NAME[period]}: ${e.message}`));
+    for (const period of Object.values(PERIOD)) {
+      send(on ? 2135 : 2136, { ctidTraderAccountId: accountId, symbolId, period }).catch((e) => on && log(`live bars ${PERIOD_NAME[period]}: ${e.message}`));
     }
+  };
+  /* Prices only (alerts and the watchlist need no more); live bars are added for symbols a chart shows. */
+  const subscribe = (ids) => {
+    const p = send(2127, { ctidTraderAccountId: accountId, symbolId: ids, subscribeToSpotTimestamp: true }).then(() => true, (e) => (log(e.message), false));
+    for (const id of ids) spots.set(id, p);
+    return p;
+  };
+  const liveBarsFor = async (sym) => {
+    const id = symbols.get(sym);
+    if (!ready || !id) return;
+    if ((await spots.get(id)) && barsWant.has(sym)) bars(id, true); // live bars need the spot subscription first
   };
 
   function connect() {
@@ -106,9 +117,11 @@ export default function ctrader({ env, emit, emitBar, status, log }) {
           const n = norm(s.symbolName);
           symbols.set(n, +s.symbolId); names.set(+s.symbolId, n);
         }
+        spots.clear();
         const ids = [...want].map((n) => symbols.get(n)).filter(Boolean);
         if (ids.length) await subscribe(ids);
         ready = true; retry = 0; status(true);
+        for (const n of barsWant) liveBarsFor(n);
         log(`ready: ${symbols.size} symbols, account ${accountId}`);
       } catch (e) { console.error(`[ctrader] setup failed at ${step}:`, e.message); ct.close(); }
     });
@@ -136,14 +149,16 @@ export default function ctrader({ env, emit, emitBar, status, log }) {
       return (r.trendbar || []).map(toBar).sort((x, y) => x.time - y.time);
     },
     watch(sym) { want.add(sym); const id = symbols.get(sym); if (ready && id) subscribe([id]); },
+    liveBars(sym, on) {
+      if (on) { barsWant.add(sym); liveBarsFor(sym); return; }
+      const id = symbols.get(sym);
+      if (barsWant.delete(sym) && ready && id) bars(id, false);
+    },
     unwatch(sym) {
       want.delete(sym);
       const id = symbols.get(sym);
-      last.delete(id);
-      if (ready && id) {
-        if (emitBar) for (const period of Object.values(PERIOD)) send(2136, { ctidTraderAccountId: accountId, symbolId: id, period }).catch(() => {});
-        send(2129, { ctidTraderAccountId: accountId, symbolId: [id] }).catch(() => {});
-      }
+      last.delete(id); spots.delete(id);
+      if (ready && id) send(2129, { ctidTraderAccountId: accountId, symbolId: [id] }).catch(() => {});
     },
   };
 }

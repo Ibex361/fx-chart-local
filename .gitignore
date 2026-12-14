@@ -5,3 +5,5 @@ live-check.mjs
 capital-status.mjs
 reports/
 warm.json
+watchlists.json
+watchlists.json.tmp
