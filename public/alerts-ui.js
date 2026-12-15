@@ -1,7 +1,7 @@
 'use strict';
 /* Alerts UI, modelled on TradingView's Supercharts (research and decisions: alerts_ui in chart_project_rules_and_context.json).
-   - Ways in: the + that follows the cursor beside the price scale, right-click or long-press on the chart ("Add alert on
-     EURUSD at 1.10623"), Alt+A, the Alerts panel. All of them open the Create alert dialog (Settings, Message, Notifications).
+   - Ways in: the + that follows the cursor beside the price scale, right-click on the chart with a mouse ("Add alert on
+     EURUSD at 1.10623"; a long press on a phone does nothing), Alt+A, the Alerts panel. All of them open the Create alert dialog (Settings, Message, Notifications).
    - On the chart: a dashed line and a bell mark per active alert. Drag the mark to move the alert, double-click it to edit,
      right-click or tap it for the menu. A fired alert's mark blinks.
    - The panel is TradingView's manager: status text, stop / restart / edit / delete, sorting, and the Log of firings.
@@ -169,7 +169,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   }
 
   /* ---------- menus (TradingView's context menu look) ---------- */
-  let menuEl = null, echoAt = 0; // echoAt: when a touch long press opened the chart menu (the browser then fires its own contextmenu)
+  let menuEl = null, touchAt = 0; // touchAt: the last touch event (a phone's long press makes the browser fire a contextmenu, which is not a right-click)
   function closeMenu() { menuEl?.remove(); menuEl = null; }
   /* items: { label, hint, icon, danger, fn } | { head } | '-'; x, y in viewport pixels */
   /* The menu is TradingView's: its text is the size of the price scale's, everything else in em. Given an anchor (the +
@@ -465,35 +465,35 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   }, { capture: true, passive: true });
   wrap.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !e.relatedTarget?.closest?.('.al-ui')) hidePlus(); });
 
-  let tp = null; // the touch in progress: a tap shows the +, a long press opens the menu, a move is the chart's or a drawing's
+  let tp = null; // the touch in progress: a tap shows the +, a move is the chart's or a drawing's
   addEventListener('touchstart', (e) => {
-    if (tp) { clearTimeout(tp.lp); tp = null; }
+    touchAt = performance.now(); tp = null;
     if (e.touches.length !== 1) return hidePlus();
     if (skip(e.target) || busy() || drag) return;
     const t = e.touches[0], p = at(t.clientX, t.clientY);
     if (p.x < 0 || p.y < 0 || p.x >= p.w || p.y >= p.h) return;
-    tp = { cx: t.clientX, cy: t.clientY, x: p.x, y: p.y, moved: false, menu: false };
-    tp.lp = setTimeout(() => { if (tp && !tp.moved) { tp.menu = true; echoAt = performance.now(); chartMenu(tp.cx, tp.cy); } }, 500);
+    tp = { cx: t.clientX, cy: t.clientY, x: p.x, y: p.y, moved: false };
   }, { capture: true, passive: true });
   addEventListener('touchmove', (e) => {
     const t = e.touches[0];
     if (!tp || !t || tp.moved || Math.hypot(t.clientX - tp.cx, t.clientY - tp.cy) < 8) return;
-    tp.moved = true; clearTimeout(tp.lp); hidePlus();
+    tp.moved = true; hidePlus();
   }, { capture: true, passive: true });
   const touchEnd = (e) => {
+    touchAt = performance.now();
     if (!tp) return;
-    const k = tp; clearTimeout(k.lp); tp = null;
-    if (e.type === 'touchend' && !k.moved && !k.menu) showPlus(k.y, 6000, k.x);
+    const k = tp; tp = null;
+    if (e.type === 'touchend' && !k.moved) showPlus(k.y, 6000, k.x);
   };
   addEventListener('touchend', touchEnd, { capture: true, passive: true });
   addEventListener('touchcancel', touchEnd, { capture: true, passive: true });
 
-  addEventListener('contextmenu', (e) => { // a mouse's right button (a long press on a phone is handled above, then this is the browser's own echo)
+  addEventListener('contextmenu', (e) => { // a mouse's right button; a long press on a phone fires this too, and opens nothing
     if (skip(e.target)) return;
     const p = at(e.clientX, e.clientY);
     if (p.x < 0 || p.y < 0 || p.x >= p.w + psw() || p.y >= p.h) return;
     e.preventDefault();
-    if (performance.now() - echoAt < 900 || busy()) return; // a mouse's right button is never held back
+    if (tp || performance.now() - touchAt < 1000 || busy()) return; // from a finger: no menu
     chartMenu(e.clientX, e.clientY);
   }, true);
 
