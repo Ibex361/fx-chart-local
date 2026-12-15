@@ -405,13 +405,16 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
 .dwq{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px 14px 8px}
 .dwq button{display:flex;align-items:center;gap:8px;height:40px;padding:0 10px;font-size:13px;line-height:1.15;border:1px solid var(--ln);border-radius:10px;background:#1b1f27;color:var(--fg);text-align:left;font-size:13px}
 .dwq button.on{background:#1a2540;border-color:#2962ff;color:#8ab4ff}.dwq button small{margin-left:auto;color:var(--mut)}.dwq .dg{color:#ef5350}
-.dwl{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
-.dwh{padding:12px 16px 6px;font-size:11px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--mut)}
-.dwr{display:flex;align-items:center;border-bottom:1px solid #1a1e26}
-.dwr .dwi{flex:1;min-width:0;display:flex;align-items:center;gap:14px;height:54px;padding:0 6px 0 16px;border:0;border-radius:0;background:none;color:var(--fg);text-align:left;font-size:15px}
-.dwr .dwi:hover,.dwr .dwi:focus-visible{background:#171c26}.dwr .dwi.on{color:#8ab4ff}
-.dwr .dwi svg{flex:none;color:#b2b5be}
-.dwr .st{width:48px;height:54px}
+.dws0{padding:0 14px 8px}.dws0 input{width:100%;height:40px;padding:0 12px 0 38px;border:1px solid var(--ln);border-radius:10px;background:#1b1f27 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23868993' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") 11px 50%/18px no-repeat;color:var(--fg);font-size:15px}.dws0 input:focus{outline:none;border-color:#2962ff}
+.dwl{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--ln)}
+.dwh{position:sticky;top:0;z-index:1;padding:14px 16px 8px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#868993;background:#12161d}
+.dwr{display:flex;align-items:center}
+.dwr .dwi{flex:1;min-width:0;display:flex;align-items:center;gap:16px;height:48px;padding:0 6px 0 16px;border:0;border-radius:0;background:none;color:#d1d4dc;text-align:left;font-size:15px}
+.dwr .dwi span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dwr .dwi:active,.dwr .dwi:focus-visible{background:#1e222d;outline:none}.dwr .dwi.on{color:#8ab4ff;background:#1a2540}
+.dwr .dwi svg{flex:none;width:24px;height:24px;color:#b2b5be}.dwr .dwi.on svg{color:#8ab4ff}
+.dwr .st{width:52px;height:48px;color:#5d606b}.dwr .st.on{color:#f5a623}.dwr .st svg{width:22px;height:22px}
+.dwe0{padding:28px 16px;text-align:center;color:#868993;font-size:14px}
 #dfav .fv.mv{transition:transform .12s}#dfav .fv.lift{position:relative;z-index:2;background:#232834;box-shadow:0 4px 14px #000a;cursor:grabbing}
 .dwb{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .dwf{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--ln)}.dwf .grow{flex:1}.dwf .dg{color:#ef5350}.dwf button{height:38px;padding:0 14px}
@@ -450,7 +453,7 @@ dialog.dws .dwp{min-height:60px;padding:6px 0;border:0}
 dialog.dws .dwp .lb{font-size:16px;color:#e0e3eb}
 dialog.dws .dwp.tv .ct{justify-content:flex-start}
 dialog.dws select,dialog.dws input[type=text],dialog.dws input[type=number],dialog.dws textarea{height:48px;padding:0 14px;border:1px solid #363a45;border-radius:12px;background:#000;color:#e0e3eb;font:inherit;font-size:16px}
-dialog.dws .dwp select{flex:1;min-width:0;max-width:210px}dialog.dws .dwp.tv .lb{flex:0 0 34%}dialog.dws .dwp.tv .ct{flex:1;min-width:0}dialog.dws .dwp.tv select{padding:0 8px 0 12px}dialog.dws .dwl{flex:none}
+dialog.dws .dwp select{flex:1;min-width:0;max-width:210px}dialog.dws .dwp.tv .lb{flex:0 0 34%}dialog.dws .dwp.tv .ct{flex:1;min-width:0}dialog.dws .dwp.tv select{padding:0 8px 0 12px}
 dialog.dws .dwb>.dwx2:first-child{margin-top:10px}
 dialog.dws textarea{display:block;width:100%;height:132px;padding:12px 14px;resize:none}
 dialog.dws .dwp input[type=number]{width:128px}
@@ -458,9 +461,9 @@ dialog.dws input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:non
 dialog.dws input[type=checkbox]:checked{border-color:#f2f2f2;background:#f2f2f2 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/18px no-repeat}
 dialog.dws input[type=checkbox]:focus-visible{outline:2px solid #2962ff;outline-offset:2px}
 .cb{display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:14px;min-width:0;font-size:16px;color:#e0e3eb}
-.dwl{display:flex;align-items:center;gap:10px;height:48px;padding:0 10px;border:1px solid #363a45;border-radius:12px;background:#000}
-.dwl .chip{flex:none;width:32px;height:32px;border-radius:8px;box-shadow:inset 0 0 0 1px #ffffff2e}
-.dwl .pv{flex:none;width:44px;height:0}
+.dwlb{display:flex;align-items:center;gap:10px;height:48px;padding:0 10px;border:1px solid #363a45;border-radius:12px;background:#000}
+.dwlb .chip{flex:none;width:32px;height:32px;border-radius:8px;box-shadow:inset 0 0 0 1px #ffffff2e}
+.dwlb .pv{flex:none;width:44px;height:0}
 .dwx2{display:flex;gap:10px;align-items:center;margin-bottom:14px}
 .dwx2 select{flex:none;width:132px}
 .dwg{flex:none;width:52px;height:48px;padding:0;border:1px solid #363a45;border-radius:12px;background:#000;color:#e0e3eb;font-size:18px;font-weight:700}
@@ -674,9 +677,10 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
   }
   function openDialog() {
     if (!dlg) {
-      dlg = mkDialog('draw-dlg', 'dwd', `<div class="sh-h"><b>Drawing tools</b><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="dwq" id="dw-q"></div><div class="dwl" id="dw-l"></div>`);
+      dlg = mkDialog('draw-dlg', 'dwd', `<div class="sh-h"><b>Drawing tools</b><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="dwq" id="dw-q"></div><div class="dws0"><input type="search" id="dw-s" placeholder="Search tools" autocomplete="off" aria-label="Search drawing tools"></div><div class="dwl" id="dw-l"></div>`);
+      $('dw-s').oninput = () => drawDialog();
     }
-    drawDialog(); if (!dlg.open) dlg.showModal();
+    $('dw-s').value = ''; drawDialog(); if (!dlg.open) dlg.showModal();
   }
   function drawDialog() {
     const q = $('dw-q'), l = $('dw-l');
@@ -699,9 +703,12 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
       sw('stay', 'Stay in drawing mode', ICON.draw), sw('lock', 'Lock all', ICON.lock), sw('hide', 'Hide all', ICON.eye), sw('fav', 'Favourites bar', ICON.star), lk, rm);
     q.children[4].onclick = () => { opts.fav = !opts.fav; saveOpts(); favs_(); drawDialog(); };
     const frag = document.createDocumentFragment();
+    const find = $('dw-s').value.trim().toLowerCase();
     D.CATS.forEach((name, ci) => {
+      const ids = D.NAMES.filter((k) => D.TOOLS[k].cat === ci && (!find || D.TOOLS[k].name.toLowerCase().includes(find)));
+      if (!ids.length) return;
       frag.append(el('div', 'dwh', name));
-      for (const id of D.NAMES.filter((k) => D.TOOLS[k].cat === ci)) {
+      for (const id of ids) {
         const row = el('div', 'dwr'), b = el('button', 'dwi' + (tool === id ? ' on' : ''));
         b.type = 'button'; b.innerHTML = `${ICON[id]}<span>${D.TOOLS[id].name}</span>`;
         b.onclick = () => { dlg.close(); setTool(id); };
@@ -711,6 +718,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
         row.append(b, s); frag.append(row);
       }
     });
+    if (!frag.childNodes.length) frag.append(el('div', 'dwe0', 'No tools match'));
     const top = l.scrollTop; l.replaceChildren(frag); l.scrollTop = top;
   }
 
@@ -769,7 +777,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
   const trow = (left, ...ct) => { const r = el('div', 'dwp tv'), l = el('div', 'lb'), c = el('div', 'ct'); l.append(left); c.append(...ct); r.append(l, c); return r; };
   /* A colour chip with the line beside it (when there is a width); it opens the colour card, which also sets thickness and style. */
   function lineBtn(label, st_, c, w, dd, opKey) {
-    const b = el('button', 'dwl'), chip = el('span', 'chip'), pv = w ? el('i', 'pv') : null;
+    const b = el('button', 'dwlb'), chip = el('span', 'chip'), pv = w ? el('i', 'pv') : null;
     b.type = 'button'; b.setAttribute('aria-label', label); b.append(chip); if (pv) b.append(pv);
     const paint = () => {
       const col = opKey ? D.rgba(st_[c], st_[opKey]) : st_[c];
