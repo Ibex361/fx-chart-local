@@ -234,7 +234,7 @@ test('fib bands are drawn but never grabbed: only its lines select it, so a fing
 });
 
 test('sanitize: keeps a valid item, drops broken ones, and cleans style values', () => {
-  const tfs = ['M5', 'H1'];
+  const tfs = { M5: 300, H1: 3600 };
   const good = D.make('rect', pts([1, 1.1], [3, 1.2]));
   const back = D.sanitize(JSON.parse(JSON.stringify(good)), tfs);
   assert.deepEqual(back.pts, good.pts); assert.deepEqual(back.s, good.s);
@@ -245,7 +245,7 @@ test('sanitize: keeps a valid item, drops broken ones, and cleans style values',
   const bad = D.sanitize({ type: 'rect', pts: pts([1, 1], [2, 2]), vis: ['H1', 'W9'], s: { color: 'javascript:1', width: 99, op: 7, fill: 'yes', text: 5, bg: '#00ff00' } }, tfs);
   assert.equal(bad.s.color, '#9C27B0'); assert.equal(bad.s.width, 8); assert.equal(bad.s.op, 1);
   assert.equal(bad.s.fill, true); assert.equal(bad.s.text, ''); assert.equal(bad.s.bg, '#00ff00');
-  assert.deepEqual(bad.vis, ['H1']);
+  assert.equal(bad.vis.hours.on, true); assert.equal(bad.vis.minutes.on, false); // the old list of intervals becomes units
   const f = D.sanitize({ type: 'fib', pts: pts([1, 1], [2, 2]), s: { lv: [{ c: 0.5, col: '#112233', on: true }, { c: 'x', col: '#112233', on: true }, { c: 1, col: 'red', on: true }] } }, tfs);
   assert.deepEqual(f.s.lv, [{ c: 0.5, col: '#112233', on: true }]);
 });
@@ -297,4 +297,55 @@ test('styleDelta: only what was tweaked, never the text, copies nested values', 
   // what is remembered becomes the start of the next drawing, and validated like any saved style
   const next = D.make('rect', pts([1, 1], [2, 2]), D.styleDelta(a, b));
   assert.equal(next.s.width, 4); assert.equal(next.s.fill, false); assert.equal(next.s.text, '');
+});
+
+test('rectangle: the settings of TradingView\'s dialog, in its order, with its own middle line and text size', () => {
+  const r = D.TOOLS.rect, q = D.defaults('rect');
+  assert.deepEqual(r.ui.map((u) => u.t), ['extend', 'line', 'line', 'fill']);
+  assert.deepEqual([q.mc, q.mw, q.md, q.ts], ['#9C27B0', 1, 2, 14]);
+  const d = D.make('rect', pts([2, 1.1], [6, 1.2]));
+  Object.assign(d.s, { mid: true, mc: '#ff0000', mw: 3, md: 1 });
+  const m = D.TOOLS.rect.shape(d, ctx()).lines[0];
+  assert.deepEqual([m.color, m.width, m.dash], ['#ff0000', 3, 1]);
+  assert.equal(D.mergeStyle(D.defaults('rect'), { mw: 99 }).mw, 8);
+});
+test('a text of several lines is drawn as several lines', () => {
+  const d = D.make('rect', pts([2, 1.1], [6, 1.2])); d.s.text = 'Top\nSwing';
+  assert.deepEqual(D.TOOLS.rect.shape(d, ctx()).texts[0].text, ['Top', 'Swing']);
+});
+
+test('visibleOn: a unit shows the drawing on the multiples inside its range', () => {
+  assert.equal(D.visibleOn(null, 60), true);
+  const v = D.visFull(); v.minutes = { on: true, min: 5, max: 15 }; v.hours.on = false; v.weeks.on = false;
+  assert.equal(D.visibleOn(v, 60), false); // 1 minute: below 5
+  assert.equal(D.visibleOn(v, 300), true); assert.equal(D.visibleOn(v, 900), true); assert.equal(D.visibleOn(v, 1800), false);
+  assert.equal(D.visibleOn(v, 3600), false); assert.equal(D.visibleOn(v, 14400), false); // hours are off
+  assert.equal(D.visibleOn(v, 86400), true); assert.equal(D.visibleOn(v, 604800), false);
+});
+test('cleanVis: ranges are fixed, everything shown becomes null, junk is ignored', () => {
+  assert.equal(D.cleanVis(D.visFull()), null); assert.equal(D.cleanVis('x'), null); assert.equal(D.cleanVis(['H1']), null);
+  const c = D.cleanVis({ hours: { on: true, min: 30, max: -4 }, days: { on: false, min: 1, max: 366 }, ticks: false, months: 'x' });
+  assert.deepEqual(c.hours, { on: true, min: 1, max: 24 }); // 30 -> 24, -4 -> 1, then ordered
+  assert.equal(c.days.on, false); assert.equal(c.ticks, false); assert.deepEqual(c.months, { on: true, min: 1, max: 12 });
+});
+test('the old list of intervals is migrated; all intervals listed means shown everywhere', () => {
+  const spans = { M5: 300, H1: 3600, D1: 86400 };
+  assert.equal(D.sanitize({ type: 'rect', pts: pts([1, 1], [2, 2]), vis: ['M5', 'H1', 'D1'] }, spans).vis, null);
+  const m = D.sanitize({ type: 'rect', pts: pts([1, 1], [2, 2]), vis: ['D1'] }, spans).vis;
+  assert.equal(D.visibleOn(m, 86400), true); assert.equal(D.visibleOn(m, 3600), false); assert.equal(D.visibleOn(m, 300), false);
+});
+
+test('45 degrees and squares', () => {
+  const [x, y] = D.angleSnap(100, 100, 190, 112); // nearly flat: snaps to horizontal, same length
+  near(y, 100); near(x, 100 + Math.hypot(90, 12));
+  const [dx, dy] = D.angleSnap(100, 100, 170, 140); // about 30°: nearest is 45°
+  near(dx - 100, dy - 100);
+  const [sx, sy] = D.squareSnap(100, 100, 40, 190); near(sx, 10); near(sy, 190); // the longer side wins, direction kept
+  assert.deepEqual(D.angleSnap(5, 5, 5, 5), [5, 5]);
+  assert.deepEqual(['trend', 'ray', 'extended', 'channel', 'rect'].map((k) => D.TOOLS[k].angle), ['line', 'line', 'line', 'line', 'box']);
+});
+test('a drawing keeps its name', () => {
+  const d = D.make('rect', pts([1, 1], [2, 2])); assert.equal(d.name, '');
+  assert.equal(D.sanitize({ ...d, name: 'Swing zone' }, {}).name, 'Swing zone');
+  assert.equal(D.sanitize({ ...d, name: 5 }, {}).name, '');
 });

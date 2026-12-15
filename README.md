@@ -151,8 +151,8 @@ call in `public/indicators.js`: the dialogs, legend, panes and saving read its d
 
 ## Drawing tools
 Tap the pencil button in the toolbar for the tools dialog: trend line, ray, extended line, horizontal line and ray,
-vertical line, parallel channel, fib retracement, rectangle, measure, date and price range. Tap a tool, then tap its
-points one after another or press, drag and release; a single-point tool is placed where you lift. The star beside a
+vertical line, parallel channel, fib retracement, rectangle, measure, date and price range. Tap a tool. On a phone a pill counts the steps ("1 of 4"): drag anywhere to move the crosshair, tap to set
+each point where it is; with a mouse, click the points or press, drag and release. The star beside a
 tool adds it to the floating favourites bar (drag the grip to move it, the arrow folds it). To reorder them, drag a tool along the bar (a tap still arms it; Alt + the left or right arrow
 key does the same from the keyboard). The dialog also holds
 magnet (off, weak, strong: snaps to the bar's open, high, low or close), stay in drawing mode, lock all, hide all and

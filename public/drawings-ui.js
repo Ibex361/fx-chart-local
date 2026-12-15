@@ -7,9 +7,10 @@
    chosen; the dialogs are built on first tap; saved drawings are read once per symbol (on the repaint after a symbol
    change). While no tool is chosen and no drawing is under the finger, every touch goes straight to the chart.
 
-   Gestures (touch and mouse): choose a tool, then tap the points one after the other, or press, drag and release
-   from the first to the second. A single-point tool is placed where you release. Tap a drawing to select it; drag a
-   handle to reshape it, or its body to move it; tap empty chart to deselect. The listeners sit in the capture phase on
+   Gestures. Phone (touch): choose a tool; a crosshair cursor appears and is moved by dragging anywhere on the chart, never
+   under the finger; a tap sets the point where the cursor is; the pill at the top counts the steps ("2 of 4"). Mouse: click
+   the points one after the other, or press, drag and release from the first to the second. Tap a drawing to select it; drag
+   a handle to reshape it, or its body to move it; tap empty chart to deselect. The listeners sit in the capture phase on
    the chart's parent, so a touch that belongs to a drawing never reaches the chart's own pan and zoom. */
 window.Draw = (() => {
   const D = Drawings;
@@ -43,11 +44,22 @@ window.Draw = (() => {
     eye: svg('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.7"/>', 18),
     grip: svg('<circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>', 18),
   };
+  Object.assign(ICON, { /* the floating bar and the settings dialog */
+    tpl: svg('<rect x="4" y="4" width="6.5" height="6.5" rx="1.3"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.3"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.3"/><path d="M16.75 13.5v7M13.25 17h7"/>', 22),
+    pencil: svg('<path d="M4.5 19.5l.9-3.9L16.6 4.4a2 2 0 0 1 2.8 2.8L8.2 18.4z"/><path d="M14.8 6.2l3 3"/>', 22),
+    bucket: svg('<path d="M4.8 12.2l6.4-6.4a2 2 0 0 1 2.8 0l4.2 4.2a2 2 0 0 1 0 2.8l-6.4 6.4a2 2 0 0 1-2.8 0L4.8 15a2 2 0 0 1 0-2.8z"/><path d="M4.8 12h13.6"/><path d="M20 15c0 1.2-.8 2-1.5 2s-1.5-.8-1.5-2c0-.8 1-2 1.5-2.8.5.8 1.5 2 1.5 2.8z"/>', 22),
+    textT: svg('<path d="M6 7V5.5h12V7M12 5.5v13M9.5 18.5h5"/>', 22),
+    hex: svg('<path d="M8 4h8l5 8-5 8H8l-5-8z"/><circle cx="12" cy="12" r="3"/>', 22),
+    angle: svg('<path d="M4.5 19.5h15M4.5 19.5L16.5 7.5"/><path d="M11.5 19.5a7 7 0 0 0-2-4.9"/>', 22),
+    more: svg('<circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/>', 22),
+  });
+  const COARSE = matchMedia('(pointer: coarse)'); // a phone or tablet: the touch flow and the larger handles
   const MAG = ['Off', 'Weak', 'Strong'];
 
   /* ---------- state ---------- */
-  let items = [], loaded = null, sel = null, tool = null, draft = null, layer = null, axisViews = [], saveT = 0;
-  const opts = { stay: false, lock: false, hide: false, magnet: 0, fav: true, rmLocked: 'ask', ...read('dopt', {}) };
+  let items = [], loaded = null, sel = null, tool = null, draft = null, layer = null, axisViews = [], timeViews = [], saveT = 0;
+  let cpos = null, cmode = 'mouse', cmoved = false, shiftDown = false; // the touch cursor (pane pixels), whether it has moved since the last tap
+  const opts = { stay: false, lock: false, hide: false, magnet: 0, fav: true, rmLocked: 'ask', angle: false, ...read('dopt', {}) };
   if (!['ask', 'always', 'never'].includes(opts.rmLocked)) opts.rmLocked = 'ask';
   let favs = read('dfav', ['rect', 'hline', 'fib']).filter((k) => D.TOOLS[k]);
   /* Every setting tweaked on a drawing becomes the starting value for the next drawing of that tool, as on TradingView: no "save as
@@ -57,9 +69,9 @@ window.Draw = (() => {
   const snap = (d) => { d._last = JSON.parse(JSON.stringify(d.s)); };
   const byId = (id) => items.find((d) => d.id === id);
   const symKey = () => key(st.sym);
-  const shown = (d) => !opts.hide && (!d.vis || d.vis.includes(st.tf));
+  const shown = (d) => !opts.hide && D.visibleOn(d.vis, TFS[st.tf]);
   const saveOpts = () => write('dopt', opts);
-  const persist = () => write('dr:' + loaded, items.filter((d) => !d.draft && !d.temp).map(({ id, type, pts, s, vis, lock }) => ({ id, type, pts, s, vis, lock })));
+  const persist = () => write('dr:' + loaded, items.filter((d) => !d.draft && !d.temp).map(({ id, type, pts, s, vis, lock, name }) => ({ id, type, pts, s, vis, lock, name })));
   const save = (now) => { clearTimeout(saveT); if (loaded == null) return; if (now) persist(); else saveT = setTimeout(persist, 300); };
   addEventListener('pagehide', () => save(true));
   const redraw = () => layer?.req?.();
@@ -78,8 +90,8 @@ window.Draw = (() => {
     const view = { zOrder: () => 'top', renderer: () => ({ draw: (t) => t.useMediaCoordinateSpace(({ context }) => paint(context)) }) };
     layer = {
       attached(p) { this.req = p.requestUpdate; }, detached() { this.req = null; },
-      updateAllViews() { axisViews = tags(); },
-      paneViews: () => [view], priceAxisViews: () => axisViews,
+      updateAllViews() { axisViews = tags(); timeViews = cursorTime(); },
+      paneViews: () => [view], priceAxisViews: () => axisViews, timeAxisViews: () => timeViews,
     };
     cs.attachPrimitive(layer);
   }
@@ -91,10 +103,23 @@ window.Draw = (() => {
       const p = d.pts[0].p;
       out.push({ coordinate: () => cs.priceToCoordinate(p) ?? -1e5, text: () => p.toFixed(prec), textColor: () => '#fff', backColor: () => d.s.color, visible: () => true, tickVisible: () => true });
     }
+    const sd = selShown(); // a selected drawing shows each point's price on the axis, in blue, as on TradingView
+    if (sd) for (const q of sd.pts) out.push({ coordinate: () => cs.priceToCoordinate(q.p) ?? -1e5, text: () => q.p.toFixed(prec), textColor: () => '#fff', backColor: () => '#2962ff', visible: () => true, tickVisible: () => true });
+    const cp = curPt(); // the touch cursor's price, on the axis like TradingView's crosshair
+    if (cp) out.push({ coordinate: () => cs.priceToCoordinate(cp.p) ?? -1e5, text: () => cp.p.toFixed(prec), textColor: () => '#fff', backColor: () => '#363a45', visible: () => true, tickVisible: () => true });
     return out;
   }
+  const timeText = (t) => { try { const f = chart.options().localization?.timeFormatter; return f ? String(f(t)) : new Date(t * 1000).toISOString().slice(0, 16).replace('T', ' '); } catch { return ''; } };
+  const selShown = () => { const d = sel && byId(sel); return d && !d.draft && !d.temp && shown(d) ? d : null; };
+  function cursorTime() {
+    const cp = curPt(), sd = selShown();
+    if (!cp && !sd) return [];
+    const ts = chart.timeScale(), c = mkCtx();
+    if (sd && !cp) return sd.pts.map((q) => ({ coordinate: () => ts.logicalToCoordinate(c.idx(q.t)) ?? -1e5, text: () => timeText(q.t), textColor: () => '#fff', backColor: () => '#2962ff', visible: () => true, tickVisible: () => true }));
+    return [{ coordinate: () => ts.logicalToCoordinate(c.idx(cp.t)) ?? -1e5, text: () => timeText(cp.t), textColor: () => '#fff', backColor: () => '#363a45', visible: () => true, tickVisible: () => true }];
+  }
   function paint(g) {
-    if (!items.length || !candles.length) return;
+    if (!candles.length || (!items.length && !cpos)) return;
     const c = mkCtx();
     g.save();
     g.beginPath(); g.rect(0, 0, c.W, c.H); g.clip();
@@ -108,9 +133,29 @@ window.Draw = (() => {
     const d = sel && byId(sel);
     if (d && shown(d) && !d.lock && !d.temp) {
       const o = shapeOf(d, c);
-      if (o) for (const h of o.handles) { g.beginPath(); g.arc(h.x, h.y, 6, 0, 7); g.fillStyle = S.bg; g.fill(); g.lineWidth = 2; g.strokeStyle = d.s.color || '#2962FF'; g.setLineDash([]); g.stroke(); }
+      if (o) { const r = COARSE.matches ? (o.handles.length > 3 ? 9 : 14) : 6; for (const h of o.handles) ring(g, h.x, h.y, r, !COARSE.matches); }
     }
+    let onRing = false;
+    if (draft && cmode === 'touch') { // the points already set while a drawing is being made
+      for (let i = 0; i < draft.k; i++) { const q = draft.d.pts[i], x = c.X(q.t), y = c.Y(q.p); if (x != null && y != null) ring(g, x, y, 14, false); }
+      const cp = curPt(), a = cp && draft.d.pts[draft.k - 1];
+      onRing = !!(a && cp.t === a.t && cp.p === a.p);
+    }
+    const cp = curPt();
+    if (cp) crosshair(g, c.X(cp.t), c.Y(cp.p), c, !onRing);
     g.restore();
+  }
+  /* A handle: TradingView's blue ring (hollow and large for a finger, filled and small for a mouse). */
+  function ring(g, x, y, r, fill) {
+    g.beginPath(); g.arc(x, y, r, 0, 7);
+    if (fill) { g.fillStyle = S.bg; g.fill(); }
+    g.lineWidth = r > 8 ? 3 : 2; g.strokeStyle = '#2962FF'; g.setLineDash([]); g.stroke();
+  }
+  function crosshair(g, x, y, c, dot) {
+    if (x == null || y == null) return;
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, c.H); g.moveTo(0, y); g.lineTo(c.W, y);
+    g.strokeStyle = '#2962FF'; g.lineWidth = 1; g.setLineDash([4, 4]); g.stroke(); g.setLineDash([]);
+    if (dot) { g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fillStyle = '#2962FF'; g.fill(); }
   }
   function line(g, l) {
     g.beginPath(); g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2);
@@ -133,7 +178,8 @@ window.Draw = (() => {
 
   /* ---------- picking and snapping ---------- */
   const logical = (x) => chart.timeScale().coordinateToLogical(x) ?? 0;
-  function place(p) { // a point on the chart: whole bars along time, price from the finger (or the nearest open / high / low / close)
+  function place(p, a) { // a point on the chart: whole bars along time, price from the finger (or the nearest open / high / low / close); `a` snaps to 45° / a square around an anchor pixel
+    if (a) { const [x, y] = (a.kind === 'box' ? D.squareSnap : D.angleSnap)(a.x, a.y, p.x, p.y); p = { x, y }; }
     const c = mkCtx(), i = Math.round(logical(p.x));
     let price = cs.coordinateToPrice(p.y) ?? 0;
     if (opts.magnet && i >= 0 && i < candles.length) {
@@ -169,7 +215,7 @@ window.Draw = (() => {
     if (e.target.closest?.('.dw-ui, #jl, #legend button, #l-pop, #tools')) return; // bars and the jump-to-latest button keep their own taps
     const p = pos(e);
     if (!inPane(p)) return;
-    if (tool) { stop(e); down(p); return; }
+    if (tool) { stop(e); if (p.touch) curDown(p); else down(p); return; }
     const h = pick(p.x, p.y, p.touch);
     dropTemp();
     if (!h) return;
@@ -191,11 +237,12 @@ window.Draw = (() => {
     if (e.touches && e.touches.length > 1) return endGesture(true);
     const p = pos(e);
     if (e.cancelable) e.preventDefault();
+    if (g.mode === 'cur') return curMove(p);
     if (!g.moved && Math.hypot(p.x - g.x0, p.y - g.y0) > 6) g.moved = true;
     if (!g.moved) return;
-    if (g.mode === 'create') return float(place(p));
+    if (g.mode === 'create') return float(place(p, aimFor()));
     const c = mkCtx(), d = g.d;
-    if (g.mode === 'handle') D.drag(d, g.k, place(p), c);
+    if (g.mode === 'handle') D.drag(d, g.k, place(p, anchorOf(d, g.k, c)), c);
     else d.pts = D.moved(d, g.base, Math.round(logical(p.x) - g.l0), (cs.coordinateToPrice(p.y) ?? g.p0) - g.p0, c);
     redraw();
   }
@@ -203,12 +250,13 @@ window.Draw = (() => {
   function onCancel() { if (g) endGesture(true); }
   function endGesture(cancel, e) {
     const k = g; g = null; untrack();
-    if (k.mode === 'create') { if (!cancel) up(k, e ? place(pos(e)) : null); return; }
+    if (k.mode === 'cur') { if (!cancel && !k.moved) confirm(); return; } // a tap sets the point under the cursor
+    if (k.mode === 'create') { if (!cancel) up(k, e ? place(pos(e), aimFor()) : null); return; }
     if (k.moved) { save(); syncBar(); }
   }
   /* creation: points 1..n-1 are fixed as they are placed; the rest follow the finger until placed */
   function down(p) {
-    const pt = place(p), tl = D.TOOLS[tool];
+    const pt = place(p, aimFor()), tl = D.TOOLS[tool];
     const first = !draft;
     if (first) {
       ensureLayer(); dropTemp();
@@ -220,6 +268,58 @@ window.Draw = (() => {
     hint(); redraw(); track();
   }
   function float(pt) { if (!draft) return; const { d, k } = draft; for (let i = k; i < d.pts.length; i++) d.pts[i] = { ...pt }; redraw(); }
+  /* ---- the touch cursor ---- */
+  const centre = () => { const z = chart.paneSize(); return { x: z.width / 2, y: z.height / 2 }; };
+  /* 45° and square snapping measure from this pixel: the first point while the second is being placed (null when it is off). */
+  function aimFor() {
+    const tl = tool && D.TOOLS[tool];
+    if (!tl || !tl.angle || !(opts.angle || shiftDown) || !draft || draft.k !== 1) return null;
+    const c = mkCtx(), q = draft.d.pts[0], x = c.X(q.t), y = c.Y(q.p);
+    return x == null || y == null ? null : { x, y, kind: tl.angle };
+  }
+  /* The same while an existing drawing is reshaped: measured from the point (or corner) opposite the handle. */
+  function anchorOf(d, k, c) {
+    const tl = D.TOOLS[d.type];
+    if (!tl.angle || !(opts.angle || shiftDown)) return null;
+    const px = (q) => { const x = c.X(q.t), y = c.Y(q.p); return x == null || y == null ? null : { x, y, kind: tl.angle }; };
+    if (tl.angle === 'box') { const [a, b] = d.pts, o = { a: b, c: a, b: { t: a.t, p: b.p }, d: { t: b.t, p: a.p } }[k]; return o ? px(o) : null; }
+    return k === 0 || k === 1 ? px(d.pts[1 - k]) : null;
+  }
+  function curPt() { // the point under the touch cursor
+    if (!tool || cmode !== 'touch' || !cpos || !candles.length) return null;
+    return place(cpos, aimFor());
+  }
+  function stepInfo() { // "2 of 4": move, tap, move, tap
+    const n = D.TOOLS[tool].n, k = draft ? draft.k : 0;
+    return { no: k * 2 + (cmoved ? 2 : 1), total: n * 2, text: cmoved ? (k === n - 1 ? 'Tap to finish up' : `Tap to set ${['first', 'second'][k]} point`) : k === 0 ? 'Move cursor to start point' : 'Move cursor to next point' };
+  }
+  function curDown(p) {
+    if (!cpos) cpos = centre();
+    g = { mode: 'cur', sx: p.x, sy: p.y, c0: { ...cpos }, moved: false };
+    track();
+  }
+  function curMove(p) { // the cursor follows the finger's movement, not the finger
+    if (!g.moved) { if (Math.hypot(p.x - g.sx, p.y - g.sy) <= 6) return; g.moved = true; g.sx = p.x; g.sy = p.y; g.c0 = { ...cpos }; }
+    const z = chart.paneSize();
+    cpos = { x: Math.min(Math.max(g.c0.x + p.x - g.sx, 0), z.width - 1), y: Math.min(Math.max(g.c0.y + p.y - g.sy, 0), z.height - 1) };
+    cmoved = true;
+    const q = curPt(); if (draft && q) float(q);
+    hint(); redraw();
+  }
+  function confirm() { // a tap: set the point where the cursor is
+    const pt = curPt(), tl = D.TOOLS[tool];
+    if (!pt) return;
+    if (!draft) {
+      ensureLayer(); dropTemp();
+      const d = D.make(tool, Array.from({ length: tl.n }, () => pt), defs[tool]);
+      d.draft = true; draft = { d, k: 0 }; items.push(d); select(null, true);
+    }
+    float(pt); draft.k++; cmoved = false;
+    if (draft.k >= tl.n) finish(); else { hint(); redraw(); }
+  }
+  addEventListener('keydown', (e) => { if (e.key === 'Shift') shiftDown = true; });
+  addEventListener('keyup', (e) => { if (e.key === 'Shift') shiftDown = false; });
+  addEventListener('blur', () => { shiftDown = false; });
   function up(k, pt) {
     if (!draft || !pt) return;
     const n = draft.d.pts.length;
@@ -236,7 +336,7 @@ window.Draw = (() => {
   }
   function cancelDraft() { if (!draft) return; items = items.filter((d) => d !== draft.d); draft = null; redraw(); }
   function dropTemp() { const n = items.length; items = items.filter((d) => !d.temp); if (items.length !== n) { if (sel && !byId(sel)) { sel = null; syncBar(); } redraw(); } }
-  addEventListener('mousemove', (e) => { if (draft && !g && !e.buttons) { const p = pos(e); if (inPane(p)) float(place(p)); } });
+  addEventListener('mousemove', (e) => { if (draft && !g && !e.buttons) { const p = pos(e); if (inPane(p)) float(place(p, aimFor())); } });
   wrap.addEventListener('touchstart', onDown, { capture: true, passive: false });
   wrap.addEventListener('mousedown', onDown, { capture: true });
   chart.subscribeClick((p) => { // a tap the chart itself handled: it was not on a drawing
@@ -253,7 +353,8 @@ window.Draw = (() => {
   /* ---------- tools and selection ---------- */
   function setTool(id) {
     if (id === tool) id = null;
-    cancelDraft(); if (id) dropTemp(); tool = id;
+    cancelDraft(); if (id) dropTemp(); tool = id; cmoved = false;
+    cmode = id && COARSE.matches ? 'touch' : 'mouse'; cpos = cmode === 'touch' ? centre() : null;
     if (id) { ensureLayer(); select(null); }
     $('drawbtn').classList.toggle('on', !!id);
     hint(); favs_(); redraw();
@@ -283,7 +384,7 @@ window.Draw = (() => {
   function remove(id) { items = items.filter((d) => d.id !== id); if (sel === id) sel = null; save(); syncBar(); redraw(); }
   function clone(d) {
     const c = mkCtx(), n = D.make(d.type, D.moved(d, d.pts, 3, 0, c), null);
-    n.s = JSON.parse(JSON.stringify(d.s)); n.vis = d.vis && d.vis.slice(); items.push(n); save(); select(n.id);
+    n.s = JSON.parse(JSON.stringify(d.s)); n.vis = d.vis && JSON.parse(JSON.stringify(d.vis)); n.name = d.name; items.push(n); save(); select(n.id);
   }
 
   /* ---------- floating bars (favourites, selection) and the hint ---------- */
@@ -295,11 +396,10 @@ window.Draw = (() => {
 .dw-ui .sp{width:1px;height:22px;margin:0 3px;background:var(--ln)}
 .dw-ui .sw2{width:22px;height:22px;border-radius:6px;border:1px solid #ffffff3a;background:var(--c)}
 #dfav .chv svg{transition:transform .12s}#dfav.c .chv svg{transform:rotate(-90deg)}
-#dsel{flex-wrap:wrap}#dsel button{width:36px}@media (max-width:420px){#dsel button{width:34px}#dsel .tx{min-width:30px;padding:0 4px}}#dsel .tx{width:auto;min-width:34px;padding:0 6px}#dsel .gr{width:20px}
+#dsel{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;touch-action:pan-x;overscroll-behavior:contain}#dsel::-webkit-scrollbar{display:none}#dsel>*{flex:none}#dsel button{width:36px}@media (max-width:420px){#dsel button{width:34px}#dsel .tx{min-width:30px;padding:0 4px}}#dsel .tx{width:auto;min-width:34px;padding:0 6px}#dsel .gr{width:20px}
 #dhint{left:50%;bottom:42px;transform:translateX(-50%);padding:5px 6px 5px 12px;gap:6px;font-size:13px;white-space:nowrap}
 #dhint button{width:auto;height:32px;padding:0 10px;font-size:13px}
 dialog.dwd{width:min(460px,calc(100vw - 24px));height:min(640px,86dvh)}
-dialog.dws{width:min(480px,calc(100vw - 24px));max-height:min(82dvh,740px)}
 dialog.dwx{width:min(380px,calc(100vw - 24px))}
 .dwp input[type=checkbox]{width:22px;height:22px;accent-color:#2962ff}
 .dwq{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px 14px 8px}
@@ -325,6 +425,61 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
 .dwk[aria-checked=true]{background:#2962ff}.dwk[aria-checked=true]::after{transform:translateX(16px)}
 .dwc{position:relative;flex:none;width:36px;height:36px;padding:0;border:1px solid #ffffff2e;border-radius:9px;overflow:hidden;background:repeating-conic-gradient(#8a8d97 0 25%,#c9ccd3 0 50%) 0 0/10px 10px}
 .dwc span{position:absolute;inset:0}
+.dw-pill{top:6px;left:34%;right:6px;justify-content:space-between;gap:10px;padding:6px 6px 6px 6px;border:0;border-radius:12px;background:#2a2e39f2;font-size:15px;z-index:9}
+.dw-pill b{flex:none;padding:7px 10px;border-radius:8px;background:#434651;font-size:14px;font-weight:650}
+.dw-pill span{flex:1;min-width:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dw-pill button{width:40px;height:38px}
+.dw-ui button.lk{background:#f2f2f2;color:#0f0f0f}
+.dw-ui .uc{position:relative}.dw-ui .ul{position:absolute;left:10px;right:10px;bottom:5px;height:3px;border-radius:2px}
+.dw-ui .lw{display:flex;align-items:center;gap:6px;width:auto;padding:0 6px}
+.mi{display:block;flex:none;width:18px;height:0;border-top:2px solid currentColor}
+.dw-menu{position:fixed;z-index:40;display:flex;flex-direction:column;min-width:176px;padding:6px;border:1px solid var(--ln);border-radius:12px;background:#1e222d;box-shadow:0 8px 24px #000a}
+.dw-menu button{display:flex;align-items:center;gap:12px;height:42px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--fg);text-align:left;font-size:14px}
+.dw-menu button:hover,.dw-menu button.on{background:#2a2e39}
+/* the settings dialog, as TradingView's phone app: black card, grey tabs on a track, outlined Cancel and a white Ok */
+dialog.dws{width:min(440px,calc(100vw - 24px));max-height:min(86dvh,780px);border:1px solid #2a2e39;border-radius:24px;background:#000}
+dialog.dws .sh-h{padding:18px 16px 6px 22px}
+.dwn{display:flex;align-items:center;gap:8px;min-width:0}.dwn b{font-size:22px;font-weight:600;color:#c8cad0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dwn input{width:min(230px,56vw);height:40px}
+.dwe{display:grid;place-items:center;flex:none;width:34px;height:34px;padding:0;border:0;background:none;color:#9598a1}
+dialog.dws .tabs{gap:24px;padding:6px 22px 0;border-bottom:3px solid #363a45}
+dialog.dws .tab{height:46px;padding:0;border-bottom:3px solid transparent;margin-bottom:-3px;font-size:17px;font-weight:600;color:#9598a1}
+dialog.dws .tab.on{color:#fff;border-bottom-color:#fff}
+dialog.dws .dwb{padding:10px 22px}
+dialog.dws .dwp{min-height:60px;padding:6px 0;border:0}
+dialog.dws .dwp .lb{font-size:16px;color:#e0e3eb}
+dialog.dws .dwp.tv .ct{justify-content:flex-start}
+dialog.dws select,dialog.dws input[type=text],dialog.dws input[type=number],dialog.dws textarea{height:48px;padding:0 14px;border:1px solid #363a45;border-radius:12px;background:#000;color:#e0e3eb;font:inherit;font-size:16px}
+dialog.dws .dwp select{flex:1;min-width:0;max-width:210px}dialog.dws .dwp.tv .lb{flex:0 0 34%}dialog.dws .dwp.tv .ct{flex:1;min-width:0}dialog.dws .dwp.tv select{padding:0 8px 0 12px}dialog.dws .dwl{flex:none}
+dialog.dws .dwb>.dwx2:first-child{margin-top:10px}
+dialog.dws textarea{display:block;width:100%;height:132px;padding:12px 14px;resize:none}
+dialog.dws .dwp input[type=number]{width:128px}
+dialog.dws input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:26px;height:26px;margin:0;padding:0;border:2px solid #6a6d78;border-radius:7px;background:transparent}
+dialog.dws input[type=checkbox]:checked{border-color:#f2f2f2;background:#f2f2f2 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/18px no-repeat}
+dialog.dws input[type=checkbox]:focus-visible{outline:2px solid #2962ff;outline-offset:2px}
+.cb{display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:14px;min-width:0;font-size:16px;color:#e0e3eb}
+.dwl{display:flex;align-items:center;gap:10px;height:48px;padding:0 10px;border:1px solid #363a45;border-radius:12px;background:#000}
+.dwl .chip{flex:none;width:32px;height:32px;border-radius:8px;box-shadow:inset 0 0 0 1px #ffffff2e}
+.dwl .pv{flex:none;width:44px;height:0}
+.dwx2{display:flex;gap:10px;align-items:center;margin-bottom:14px}
+.dwx2 select{flex:none;width:132px}
+.dwg{flex:none;width:52px;height:48px;padding:0;border:1px solid #363a45;border-radius:12px;background:#000;color:#e0e3eb;font-size:18px;font-weight:700}
+.dwg[aria-pressed=true]{border-color:#f2f2f2;background:#f2f2f2;color:#000}.dwg.it{font-style:italic;font-family:Georgia,serif}
+.dwp.vs{display:grid;grid-template-columns:112px 68px minmax(0,1fr) 68px;gap:10px;align-items:center}
+.dwp.vs .cb{white-space:nowrap;gap:12px}
+dialog.dws .dwp.vs input[type=number]{width:100%;padding:0 10px;text-align:left}
+dialog.dws.wide{width:min(520px,calc(100vw - 24px))}
+.dd{position:relative;height:28px;min-width:0}
+.dd::before{content:'';position:absolute;left:0;right:0;top:11px;height:6px;border-radius:3px;background:#363a45}
+.dd i{position:absolute;top:11px;height:6px;background:#d9d9d9}
+.dd input{position:absolute;inset:0;width:100%;height:28px;margin:0;padding:0;border:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
+.dd input::-webkit-slider-runnable-track{background:none;height:28px}
+.dd input::-webkit-slider-thumb{pointer-events:auto;-webkit-appearance:none;width:18px;height:18px;margin-top:5px;border:3px solid #fff;border-radius:50%;background:#000}
+.dd input::-moz-range-thumb{pointer-events:auto;width:12px;height:12px;border:3px solid #fff;border-radius:50%;background:#000}
+dialog.dws .dwf{gap:12px;padding:14px 22px 20px;border:0}
+dialog.dws .dwf button{height:48px;padding:0 22px;border:1px solid #f2f2f2;border-radius:12px;background:none;color:#fff;font-size:17px;font-weight:600}
+dialog.dws .dwf button.ok{background:#f2f2f2;color:#000}
+dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
 @media (prefers-reduced-motion:reduce){.dwk::after,#dfav .chv svg,#dfav .fv.mv{transition:none}}`;
   function css() { if (!$('dw-css')) { const s = el('style'); s.id = 'dw-css'; s.textContent = CSS; document.head.append(s); } }
   const ibtn = (cls, html, label, on) => { const b = el('button', cls); b.type = 'button'; b.innerHTML = html; b.title = label; b.setAttribute('aria-label', label); b.onclick = on; return b; };
@@ -400,12 +555,20 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
     };
   }
   function hint() {
-    let h = $('dhint');
-    if (!tool) { if (h) h.hidden = true; return; }
+    let h = $('dhint'), pl = $('dpill');
+    if (!tool) { if (h) h.hidden = true; if (pl) pl.hidden = true; return; }
     css();
+    if (cmode === 'touch') { // TradingView's step pill: "2 of 4 · Tap to set first point", with a bin that cancels
+      if (h) h.hidden = true;
+      const si = stepInfo(), key = `${si.no}/${si.total}/${si.text}`;
+      if (!pl) { pl = el('div', 'dw-ui dw-pill'); pl.id = 'dpill'; wrap.append(pl); }
+      if (pl._k !== key || pl.hidden) { pl._k = key; pl.hidden = false; pl.replaceChildren(el('b', '', `${si.no} of ${si.total}`), el('span', '', si.text), ibtn('dg', ICON.trash, 'Cancel drawing', () => setTool(null))); }
+      return;
+    }
+    if (pl) pl.hidden = true;
     if (!h) { h = el('div', 'dw-ui'); h.id = 'dhint'; wrap.append(h); }
     const tl = D.TOOLS[tool], k = draft ? draft.k : 0;
-    const what = tl.n === 1 ? 'tap to place' : k === 0 ? 'tap the first point, or drag' : k === 1 ? 'tap the second point' : 'tap the third point';
+    const what = tl.n === 1 ? 'click to place' : k === 0 ? 'click the first point, or drag' : k === 1 ? 'click the second point' : 'click the third point';
     h.hidden = false; h.replaceChildren(el('span', '', `${tl.name}: ${what}`), ibtn('tx', 'Cancel', 'Cancel drawing', () => setTool(null)));
   }
   /* Where the selection bar sits, as TradingView's floating panel: in the top band of the chart, centred, below the legend (and
@@ -413,8 +576,8 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
   const selPos = read('dsb', { x: null, y: null });
   function placeSel(b) {
     if (b.hidden) return;
-    const r = wrap.getBoundingClientRect(), pw = Math.min(r.width, chart.paneSize().width || r.width);
-    b.style.maxWidth = Math.max(120, pw - 8) + 'px'; // on a narrow screen the buttons wrap onto a second row
+    const r = wrap.getBoundingClientRect(), pw = r.width; // the whole chart width: on a phone the bar must stay one row, as on TradingView
+    b.style.maxWidth = Math.max(120, pw - 8) + 'px'; // a bar wider than the screen scrolls sideways in one row, as on TradingView
     const w = b.offsetWidth, h = b.offsetHeight;
     let x, y;
     if (selPos.x == null) {
@@ -425,31 +588,73 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
     b.style.left = Math.min(Math.max(0, x), Math.max(0, pw - w)) + 'px'; b.style.top = Math.min(Math.max(0, y), Math.max(0, r.height - h)) + 'px';
   }
   addEventListener('resize', () => { const b = $('dsel'); if (b) placeSel(b); });
-  function syncBar() { // the bar for the selected drawing
+  /* A small popup list under a button (inside the dialog when the button is in one, so it stays on top). */
+  let menuEl = null;
+  function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; removeEventListener('pointerdown', menuAway, true); } }
+  function menuAway(e) { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }
+  function menu(anchor, list) {
+    closeMenu(); css();
+    const m = el('div', 'dw-menu'); m.setAttribute('role', 'menu');
+    for (const it of list) {
+      const b = el('button', it.on ? 'on' : ''); b.type = 'button'; b.setAttribute('role', 'menuitem');
+      if (it.icon) b.insertAdjacentHTML('beforeend', it.icon);
+      b.append(el('span', '', it.label));
+      b.onclick = () => { closeMenu(); it.fn(); };
+      m.append(b);
+    }
+    (anchor.closest('dialog') || document.body).append(m);
+    const r = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight, below = r.bottom + 6 + h <= innerHeight - 8;
+    m.style.left = Math.min(Math.max(8, r.left), Math.max(8, innerWidth - w - 8)) + 'px';
+    m.style.top = Math.max(8, below ? r.bottom + 6 : r.top - h - 6) + 'px';
+    menuEl = m; setTimeout(() => { if (menuEl === m) addEventListener('pointerdown', menuAway, true); });
+  }
+  const miLine = (w, st) => `<i class="mi" style="border-top:${w}px ${['solid', 'dotted', 'dashed'][st]} currentColor"></i>`;
+  /* Templates: the defaults of a tool. Tweaks are remembered automatically; these three act on them by hand. */
+  function tplMenu(anchor, d, after, inDialog) {
+    const keep = (n) => { if (d.s.text !== undefined) n.text = d.s.text; return n; };
+    menu(anchor, [
+      { label: 'Apply default', fn: () => { d.s = keep(D.defaults(d.type, defs[d.type])); change(d); syncBar(); after?.(); } },
+      { label: 'Save as default', fn: () => { defs[d.type] = D.styleDelta(D.defaults(d.type), d.s); write('ddef', defs); toast('Saved as default for ' + D.TOOLS[d.type].name.toLowerCase()); } },
+      { label: 'Reset settings', fn: () => { if (inDialog) resetDef = true; else { delete defs[d.type]; write('ddef', defs); } d.s = keep(D.defaults(d.type)); change(d); syncBar(); after?.(); toast('Settings reset for ' + D.TOOLS[d.type].name.toLowerCase()); } },
+    ]);
+  }
+  function order(d, to) { items = D.moveItem(items, items.indexOf(d), to); save(); redraw(); }
+  /* A bar button with a colour bar under its icon, like TradingView's pencil, bucket and T. */
+  function uBtn(icon, color, label, open) {
+    const b = ibtn('uc', icon, label, () => open(u)), u = el('i', 'ul');
+    u.style.background = color; b.append(u); return b;
+  }
+  function syncBar() { // the floating bar of the selected drawing, in TradingView's order
     let b = $('dsel');
     const d = sel && byId(sel);
+    closeMenu();
     if (!d || d.temp || d.draft) { if (b) b.hidden = true; return; }
     css();
     if (!b) { b = el('div', 'dw-ui'); b.id = 'dsel'; wrap.append(b); draggable(b, selPos, 'dsb'); }
-    const tl = D.TOOLS[d.type], kids = [ibtn('gr', ICON.grip, 'Move this toolbar', () => {})];
-    if (tl.main && !d.lock) {
-      kids.push(swatchBtn(d.s[tl.main], `${tl.name} colour`, (c) => { d.s[tl.main] = c; if (d.s.tc && tl.text && d.s.tc === prev) d.s.tc = c; change(d); }));
-      if (tl.fillKey) kids.push(swatchBtn(D.rgba(d.s[tl.fillKey], d.s.op), 'Background colour', (c, o) => { d.s[tl.fillKey] = c; if (o != null) d.s.op = o; change(d); }, () => d.s.op, d.s[tl.fillKey]));
-      const w = ibtn('tx', `${d.s.width}px`, 'Line width', () => { d.s.width = d.s.width % 4 + 1; change(d); w.textContent = `${d.s.width}px`; });
-      const ds = ibtn('tx', ['\u2014', '\u00b7\u00b7\u00b7', '- -'][d.s.dash], 'Line style', () => { d.s.dash = [2, 0, 1][d.s.dash] ?? 0; change(d); ds.textContent = ['\u2014', '\u00b7\u00b7\u00b7', '- -'][d.s.dash]; });
-      kids.push(w, ds, el('i', 'sp'));
+    const tl = D.TOOLS[d.type], s = d.s;
+    const kids = [ibtn('gr', ICON.grip, 'Move this toolbar', () => {}), ibtn('', ICON.tpl, 'Templates', (e) => tplMenu(e.currentTarget, d))];
+    if (!d.lock) {
+      if (tl.main) {
+        const follow = (c) => { const was = s[tl.main]; s[tl.main] = c; if (tl.text && s.tc === was) s.tc = c; }; // a text in the line's colour keeps following it
+        kids.push(uBtn(ICON.pencil, s[tl.main], `${tl.name} colour`, (u) => ColorPicker.open({ title: `${tl.name} colour`, color: s[tl.main], width: s.width, lineStyle: s.dash,
+          onChange: (c) => { follow(c); change(d); syncBar(); }, onWidth: (v) => { s.width = v; change(d); syncBar(); }, onLineStyle: (v) => { s.dash = v; change(d); syncBar(); } })));
+      }
+      if (tl.fillKey) kids.push(uBtn(ICON.bucket, D.rgba(s[tl.fillKey], s.op), 'Background colour', (u) => ColorPicker.open({ title: 'Background colour', color: s[tl.fillKey], opacity: s.op,
+        onChange: (c, o) => { s[tl.fillKey] = c; if (o != null) s.op = o; change(d); syncBar(); } })));
+      if (tl.text) kids.push(uBtn(ICON.textT, s.tc, 'Text colour', (u) => ColorPicker.open({ title: 'Text colour', color: s.tc, onChange: (c) => { s.tc = c; change(d); syncBar(); } })));
+      if (tl.main) kids.push(
+        ibtn('lw', `${miLine(2, 0)}<span>${s.width}px</span>`, 'Line width', (e) => menu(e.currentTarget, [1, 2, 3, 4].map((n) => ({ label: `${n}px`, icon: miLine(n, 0), on: s.width === n, fn: () => { s.width = n; change(d); syncBar(); } })))),
+        ibtn('', miLine(2, s.dash), 'Line style', (e) => menu(e.currentTarget, [['Solid', 0], ['Dashed', 2], ['Dotted', 1]].map(([label, v]) => ({ label, icon: miLine(2, v), on: s.dash === v, fn: () => { s.dash = v; change(d); syncBar(); } })))));
     }
-    kids.push(ibtn('', ICON.gear, 'Settings', () => openSettings(d)), ibtn(d.lock ? 'on' : '', d.lock ? ICON.lock : ICON.unlock, d.lock ? 'Unlock' : 'Lock', () => { d.lock = !d.lock; save(); syncBar(); redraw(); }), ibtn('', ICON.copy, 'Clone', () => clone(d)), ibtn('dg', ICON.trash, 'Delete', () => ask(d)));
+    kids.push(ibtn('', ICON.hex, 'Settings', () => openSettings(d)));
+    kids.push(ibtn(d.lock ? 'lk' : '', d.lock ? ICON.lock : ICON.unlock, d.lock ? 'Unlock' : 'Lock', () => { d.lock = !d.lock; save(); syncBar(); redraw(); }));
+    if (tl.angle && !d.lock) kids.push(ibtn(opts.angle ? 'lk' : '', ICON.angle, '45° alignment', () => { opts.angle = !opts.angle; saveOpts(); syncBar(); }));
+    kids.push(ibtn('dg', ICON.trash, 'Delete', () => ask(d)),
+      ibtn('', ICON.more, 'More', (e) => menu(e.currentTarget, [{ label: 'Clone', icon: ICON.copy, fn: () => clone(d) }, { label: 'Bring to front', fn: () => order(d, 1e9) }, { label: 'Send to back', fn: () => order(d, 0) }])));
     b.hidden = false; b.replaceChildren(...kids); placeSel(b);
   }
-  let prev = '';
-  function swatchBtn(color, label, set, opacity, base) {
-    const b = el('button'); b.type = 'button'; b.title = b.ariaLabel = label;
-    const chip = el('span', 'sw2'); chip.style.setProperty('--c', color); b.append(chip);
-    b.onclick = () => { prev = color; ColorPicker.open({ title: label, color: opacity ? base : color, opacity: opacity ? opacity() : undefined, onChange: (c, o) => { color = opacity ? D.rgba(c, o ?? opacity()) : c; chip.style.setProperty('--c', color); set(c, o); } }); };
-    return b;
-  }
   function change(d) {
+    if (d && setDlg?.open && cur === d) { redraw(); return; } // inside the settings dialog nothing is kept until Ok
     if (d?._last) {
       const delta = D.styleDelta(d._last, d.s);
       if (Object.keys(delta).length) { defs[d.type] = { ...defs[d.type], ...delta }; write('ddef', defs); }
@@ -509,24 +714,43 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
     const top = l.scrollTop; l.replaceChildren(frag); l.scrollTop = top;
   }
 
-  /* ---------- the settings sheet ---------- */
-  let setDlg = null, cur = null, tab = 'style';
+  /* ---------- the settings dialog (TradingView's phone dialog: Cancel puts everything back, Ok keeps it) ---------- */
+  let setDlg = null, cur = null, tab = 'style', before = null, resetDef = false, titleEl = null;
   function openSettings(d) {
-    cur = d; tab = 'style';
+    cur = d; tab = 'style'; resetDef = false;
+    before = JSON.stringify({ s: d.s, pts: d.pts, vis: d.vis, name: d.name });
     if (!setDlg) {
-      setDlg = mkDialog('draw-set', 'dws', `<div class="sh-h"><b id="ds-t"></b><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="tabs" id="ds-tabs" role="tablist"></div><div class="dwb" id="ds-b"></div><div class="dwf"><button id="ds-del" class="dg">Delete</button><button id="ds-def" title="Back to the original settings for this tool, here and for new drawings">Reset</button><span class="grow"></span><button id="ds-ok" class="on">OK</button></div>`);
-      $('ds-ok').onclick = () => setDlg.close();
-      $('ds-del').onclick = () => { const d = cur; if (!d) return; if (!d.lock || opts.rmLocked === 'always') { remove(d.id); setDlg.close(); } else ask(d, () => setDlg.close()); };
-      $('ds-def').onclick = () => { // original settings, for this drawing and for the next ones (its text is kept)
-        const d = cur; if (!d) return;
-        const text = d.s.text; d.s = D.defaults(d.type); if (text !== undefined) d.s.text = text;
-        delete defs[d.type]; write('ddef', defs); snap(d); save(); redraw(); syncBar(); drawSettings(); toast('Settings reset for ' + D.TOOLS[d.type].name.toLowerCase());
-      };
+      setDlg = mkDialog('draw-set', 'dws', `<div class="sh-h"><div class="dwn"><b id="ds-t"></b><button type="button" class="dwe" id="ds-n" aria-label="Rename">${ICON.pencil}</button></div><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="tabs" id="ds-tabs" role="tablist"></div><div class="dwb" id="ds-b"></div><div class="dwf"><button type="button" class="dwm" id="ds-tp" aria-label="Templates">${ICON.more}</button><span class="grow"></span><button type="button" id="ds-no">Cancel</button><button type="button" class="ok" id="ds-ok">Ok</button></div>`);
+      titleEl = $('ds-t');
+      $('ds-ok').onclick = () => setDlg.close('ok');
+      $('ds-no').onclick = () => setDlg.close();
+      $('ds-tp').onclick = (e) => tplMenu(e.currentTarget, cur, drawSettings, true);
+      $('ds-n').onclick = rename;
       $('ds-tabs').onclick = (e) => { const b = e.target.closest('.tab'); if (b) { tab = b.dataset.tab; drawSettings(); } };
-      setDlg.addEventListener('close', () => { cur = null; save(true); });
+      setDlg.addEventListener('close', () => {
+        const d = cur; cur = null; closeMenu();
+        if (!d) return;
+        const old = JSON.parse(before);
+        if (setDlg.returnValue === 'ok') { // what was changed becomes the start of the next drawing of this tool
+          if (resetDef) delete defs[d.type];
+          const delta = D.styleDelta(old.s, d.s);
+          if (resetDef || Object.keys(delta).length) { defs[d.type] = { ...defs[d.type], ...delta }; write('ddef', defs); }
+        } else { d.s = old.s; d.pts = old.pts; d.vis = old.vis; d.name = old.name; }
+        snap(d); save(true); syncBar(); redraw();
+      });
     }
-    $('ds-t').textContent = D.TOOLS[d.type].name;
+    setDlg.returnValue = '';
+    const stray = setDlg.querySelector('.dwn input'); if (stray) stray.replaceWith(titleEl);
+    titleEl.textContent = d.name || D.TOOLS[d.type].name;
     drawSettings(); if (!setDlg.open) setDlg.showModal();
+  }
+  function rename() { // the pencil by the title: the drawing's own name
+    const t = titleEl, d = cur, tl = D.TOOLS[d.type];
+    if (!t || !d || !t.isConnected) return;
+    const i = el('input'); i.type = 'text'; i.maxLength = 60; i.value = d.name || tl.name; i.setAttribute('aria-label', 'Drawing name');
+    t.replaceWith(i); i.focus(); i.select();
+    const done = () => { const v = i.value.trim(); d.name = v && v !== tl.name ? v.slice(0, 60) : ''; t.textContent = d.name || tl.name; if (i.isConnected) i.replaceWith(t); };
+    i.onblur = done; i.onkeydown = (e) => { if (e.key === 'Enter') i.blur(); else if (e.key === 'Escape') { e.stopPropagation(); i.value = d.name || tl.name; i.blur(); } };
   }
   const sw = (on, set) => { const b = el('button', 'dwk'); b.type = 'button'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', !!on); b.onclick = () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', v); set(v); }; return b; };
   function colorBtn(label, get, set, opKey, s) {
@@ -539,46 +763,87 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
   const sel_ = (opts_, val, set, label) => { const s = el('select'); for (const [v, t] of opts_) { const o = el('option', '', t); o.value = v; s.append(o); } s.value = val; s.setAttribute('aria-label', label); s.onchange = () => set(s.value); return s; };
   const row = (label, ...ct) => { const r = el('div', 'dwp'), l = el('div', 'lb', label), c = el('div', 'ct'); c.append(...ct); r.append(l, c); return r; };
   const WIDTHS = [1, 2, 3, 4, 5, 6].map((n) => [n, `${n} px`]), DASHES = [[0, 'Solid'], [2, 'Dashed'], [1, 'Dotted']];
-  function lineRow(s, u, label, st_) {
-    const ct = [];
-    if (u.on) ct.push(sw(st_[u.on], (v) => { st_[u.on] = v; change(cur); }));
-    ct.push(colorBtn(label, () => st_[u.c], (c) => { st_[u.c] = c; }), sel_(WIDTHS, st_[u.w], (v) => { st_[u.w] = +v; change(cur); }, `${label} width`), sel_(DASHES, st_[u.d], (v) => { st_[u.d] = +v; change(cur); }, `${label} style`));
-    return row(label, ...ct);
+  /* ---- rows as TradingView's phone dialog draws them: a checkbox before its label, the control in the second column ---- */
+  const chk = (on, set) => { const c = el('input'); c.type = 'checkbox'; c.checked = !!on; c.onchange = () => set(c.checked); return c; };
+  const lab = (c, text) => { const l = el('label', 'cb'); l.append(c, el('span', '', text)); return l; };
+  const trow = (left, ...ct) => { const r = el('div', 'dwp tv'), l = el('div', 'lb'), c = el('div', 'ct'); l.append(left); c.append(...ct); r.append(l, c); return r; };
+  /* A colour chip with the line beside it (when there is a width); it opens the colour card, which also sets thickness and style. */
+  function lineBtn(label, st_, c, w, dd, opKey) {
+    const b = el('button', 'dwl'), chip = el('span', 'chip'), pv = w ? el('i', 'pv') : null;
+    b.type = 'button'; b.setAttribute('aria-label', label); b.append(chip); if (pv) b.append(pv);
+    const paint = () => {
+      const col = opKey ? D.rgba(st_[c], st_[opKey]) : st_[c];
+      chip.style.background = `linear-gradient(${col},${col}),repeating-conic-gradient(#8a8d97 0 25%,#c9ccd3 0 50%) 0 0/10px 10px`;
+      if (pv) pv.style.borderTop = `${Math.min(st_[w], 4)}px ${['solid', 'dotted', 'dashed'][st_[dd]]} ${st_[c]}`;
+    };
+    b.onclick = () => ColorPicker.open({ title: label, color: st_[c], opacity: opKey ? st_[opKey] : undefined, width: w ? st_[w] : undefined, lineStyle: dd ? st_[dd] : undefined,
+      onChange: (col, o) => { st_[c] = col; if (opKey && o != null) st_[opKey] = o; paint(); change(cur); },
+      onWidth: (v) => { st_[w] = v; paint(); change(cur); }, onLineStyle: (v) => { st_[dd] = v; paint(); change(cur); } });
+    paint(); return b;
   }
+  function lineRow(s, u, label, st_) {
+    return trow(u.on ? lab(chk(st_[u.on], (v) => { st_[u.on] = v; change(cur); }), label) : label, lineBtn(label, st_, u.c, u.w, u.d));
+  }
+  const tgl = (label, on, set, cls) => { const b = el('button', 'dwg ' + (cls || ''), label); b.type = 'button'; b.setAttribute('aria-label', label === 'B' ? 'Bold' : 'Italic'); b.setAttribute('aria-pressed', !!on); b.onclick = () => { const v = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', v); set(v); }; return b; };
+  const clampInt = (v, a, b) => Math.min(b, Math.max(a, Math.round(Number.isFinite(v) ? v : a)));
+  const numBox = (v, min, max) => { const n = el('input'); n.type = 'number'; n.min = min; n.max = max; n.step = 1; n.value = v; return n; };
+  /* the two-thumb range of the Visibility tab */
+  function dual(min, max, a, b, set) {
+    const w = el('div', 'dd'), r1 = el('input'), r2 = el('input'), fill = el('i');
+    for (const r of [r1, r2]) { r.type = 'range'; r.min = min; r.max = max; r.step = 1; }
+    r1.setAttribute('aria-label', 'From'); r2.setAttribute('aria-label', 'To'); r1.value = a; r2.value = b;
+    const paint = () => { const pc = (v) => ((v - min) / (max - min)) * 100; fill.style.left = pc(+r1.value) + '%'; fill.style.right = 100 - pc(+r2.value) + '%'; };
+    r1.oninput = () => { if (+r1.value > +r2.value) r1.value = r2.value; paint(); set(+r1.value, +r2.value); };
+    r2.oninput = () => { if (+r2.value < +r1.value) r2.value = r1.value; paint(); set(+r1.value, +r2.value); };
+    w.append(fill, r1, r2); paint(); w.sync = (x, y) => { r1.value = x; r2.value = y; paint(); };
+    return w;
+  }
+  const TEXT_SIZES = [10, 11, 12, 14, 16, 20, 24, 28, 32, 40];
   function drawSettings() {
     const d = cur, tl = D.TOOLS[d.type], s = d.s, tabs = [['style', 'Style']];
     if (tl.text) tabs.push(['text', 'Text']);
     tabs.push(['coords', 'Coordinates'], ['vis', 'Visibility']);
     $('ds-tabs').replaceChildren(...tabs.map(([k, t]) => { const b = el('button', 'tab' + (k === tab ? ' on' : ''), t); b.dataset.tab = k; b.setAttribute('role', 'tab'); return b; }));
     const body = [];
+    setDlg.classList.toggle('wide', tab === 'vis');
     if (tab === 'style') for (const u of tl.ui) {
-      if (u.t === 'line') body.push(lineRow(s, u, u.l, s));
-      else if (u.t === 'fill') body.push(row(u.l, sw(s[u.on], (v) => { s[u.on] = v; change(d); }), colorBtn(u.l, () => s[u.c], (c) => { s[u.c] = c; }, u.o, s)));
-      else if (u.t === 'bool') body.push(row(u.l, sw(s[u.k], (v) => { s[u.k] = v; change(d); })));
-      else if (u.t === 'color') body.push(row(u.l, colorBtn(u.l, () => s[u.k], (c) => { s[u.k] = c; })));
+      if (u.t === 'extend') body.push(trow('Extend', sel_([['none', 'Don’t extend'], ['left', 'Extend left'], ['right', 'Extend right'], ['both', 'Extend both']], s.extL && s.extR ? 'both' : s.extL ? 'left' : s.extR ? 'right' : 'none',
+        (v) => { s.extL = v === 'left' || v === 'both'; s.extR = v === 'right' || v === 'both'; change(d); }, 'Extend')));
+      else if (u.t === 'line') body.push(lineRow(s, u, u.l, s));
+      else if (u.t === 'fill') body.push(trow(lab(chk(s[u.on], (v) => { s[u.on] = v; change(d); }), u.l), lineBtn(u.l, s, u.c, null, null, u.o)));
+      else if (u.t === 'bool') body.push(trow(lab(chk(s[u.k], (v) => { s[u.k] = v; change(d); }), u.l)));
+      else if (u.t === 'color') body.push(trow(u.l, lineBtn(u.l, s, u.k)));
       else if (u.t === 'fib') body.push(...fibRows(d));
     }
     else if (tab === 'text') {
-      const t = el('input'); t.type = 'text'; t.value = s.text; t.maxLength = 120; t.placeholder = 'Text'; t.setAttribute('aria-label', 'Text'); t.oninput = () => { s.text = t.value; change(d); };
-      body.push(row('Text', t), row('Text colour', colorBtn('Text colour', () => s.tc, (c) => { s.tc = c; })),
-        row('Size', sel_([10, 11, 12, 14, 16, 20, 24, 32].map((n) => [n, String(n)]), s.ts, (v) => { s.ts = +v; change(d); }, 'Text size')),
-        row('Bold', sw(s.tb, (v) => { s.tb = v; change(d); })), row('Italic', sw(s.ti, (v) => { s.ti = v; change(d); })),
-        row('Horizontal alignment', sel_([['left', 'Left'], ['center', 'Center'], ['right', 'Right']], s.ha, (v) => { s.ha = v; change(d); }, 'Horizontal alignment')),
-        row('Vertical alignment', sel_([['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']], s.va, (v) => { s.va = v; change(d); }, 'Vertical alignment')));
+      const top = el('div', 'dwx2'), ta = el('textarea');
+      top.append(lineBtn('Text colour', s, 'tc'), sel_(TEXT_SIZES.map((n) => [n, String(n)]), s.ts, (v) => { s.ts = +v; change(d); }, 'Text size'), tgl('B', s.tb, (v) => { s.tb = v; change(d); }), tgl('I', s.ti, (v) => { s.ti = v; change(d); }, 'it'));
+      ta.placeholder = 'Add text'; ta.value = s.text; ta.maxLength = 200; ta.setAttribute('aria-label', 'Text'); ta.oninput = () => { s.text = ta.value; change(d); };
+      const wrapTa = el('div', 'dwx2'); wrapTa.append(ta);
+      body.push(top, wrapTa, trow('Text alignment',
+        sel_([['top', 'Top'], ['middle', d.type === 'rect' ? 'Inside' : 'Middle'], ['bottom', 'Bottom']], s.va, (v) => { s.va = v; change(d); }, 'Vertical alignment'),
+        sel_([['left', 'Left'], ['center', 'Center'], ['right', 'Right']], s.ha, (v) => { s.ha = v; change(d); }, 'Horizontal alignment')));
     } else if (tab === 'coords') {
       const c = mkCtx(), ax = tl.move || 'xy';
       d.pts.forEach((p, i) => {
         const ct = [];
         if (ax.includes('y')) { const n = el('input'); n.type = 'number'; n.step = String(1 / 10 ** dataPrec); n.value = +p.p.toFixed(dataPrec + 2); n.setAttribute('aria-label', `Point ${i + 1} price`); n.onchange = () => { const v = n.valueAsNumber; if (Number.isFinite(v)) { p.p = v; change(d); } }; ct.push(n); }
         if (ax.includes('x')) { const n = el('input'); n.type = 'number'; n.step = '1'; n.value = Math.round(c.idx(p.t)); n.setAttribute('aria-label', `Point ${i + 1} bar`); n.onchange = () => { const v = n.valueAsNumber; if (Number.isFinite(v)) { p.t = c.at(Math.round(v)); change(d); } }; ct.push(n); }
-        body.push(row(d.pts.length > 1 ? `Point ${i + 1}${ax.includes('y') ? ' (price, bar)' : ' (bar)'}` : ax.includes('y') ? 'Price' : 'Bar', ...ct));
+        body.push(trow(`#${i + 1} (${ax === 'xy' ? 'price, bar' : ax === 'y' ? 'price' : 'bar'})`, ...ct));
       });
-      body.push(el('div', 'dwt', 'Bar 0 is the oldest bar loaded; later numbers continue past the newest bar.'));
     } else {
-      const all = Object.keys(TFS), on = new Set(d.vis || all);
-      const set = (k, v) => { v ? on.add(k) : on.delete(k); if (!on.size) on.add(k); d.vis = on.size === all.length ? null : all.filter((x) => on.has(x)); change(d); drawSettings(); };
-      body.push(el('div', 'dwt', 'Show on these intervals'));
-      for (const k of all) body.push(row(k, sw(on.has(k), (v) => set(k, v))));
+      const v = D.cleanVis(d.vis) || D.visFull(), commit = () => { d.vis = D.cleanVis(v); change(d); };
+      for (const u of D.VIS_UNITS) {
+        if (!u.max) { body.push(trow(lab(chk(v[u.k], (x) => { v[u.k] = x; commit(); }), u.l))); continue; }
+        const o = v[u.k], lo = numBox(o.min, 1, u.max), hi = numBox(o.max, 1, u.max), r = el('div', 'dwp vs');
+        lo.setAttribute('aria-label', `${u.l} from`); hi.setAttribute('aria-label', `${u.l} to`);
+        const sl = dual(1, u.max, o.min, o.max, (a, b) => { o.min = a; o.max = b; lo.value = a; hi.value = b; commit(); });
+        const apply = (a, b) => { o.min = a; o.max = b; lo.value = a; hi.value = b; sl.sync(a, b); commit(); };
+        lo.onchange = () => apply(clampInt(lo.valueAsNumber, 1, o.max), o.max);
+        hi.onchange = () => apply(o.min, clampInt(hi.valueAsNumber, o.min, u.max));
+        r.append(lab(chk(o.on, (x) => { o.on = x; commit(); }), u.l), lo, sl, hi);
+        body.push(r);
+      }
     }
     const b = $('ds-b'); b.replaceChildren(...body); b.scrollTop = 0;
   }
@@ -607,8 +872,8 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
   /* ---------- loading per symbol ---------- */
   function load(k) {
     cancelDraft(); loaded = k; sel = null;
-    const raw = read('dr:' + k, []), tfs = Object.keys(TFS);
-    items = (Array.isArray(raw) ? raw : []).slice(0, 300).map((r) => D.sanitize(r, tfs)).filter(Boolean);
+    const raw = read('dr:' + k, []);
+    items = (Array.isArray(raw) ? raw : []).slice(0, 300).map((r) => D.sanitize(r, TFS)).filter(Boolean);
     if (items.length) ensureLayer();
     syncBar();
   }

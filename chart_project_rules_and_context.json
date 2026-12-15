@@ -2,8 +2,8 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 29,
-    "updated": "2026-12-13",
+    "revision": 30,
+    "updated": "2026-12-15",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
   "environment": {
@@ -239,6 +239,13 @@
       "title": "No toolbar row: the chart gets the full height",
       "decision": "Never add a fixed row above or below the chart for controls. Header symbol, interval and source open their pickers; other tools go in the floating #tools cluster (one drop-down button up to 480px); Settings is the gear under the price axis; connection state shows in the status pill.",
       "rationale": "User requirement: as much chart as possible on a phone."
+    },
+    "drawing_touch_flow": {
+      "since_revision": 30,
+      "status": "active",
+      "title": "Drawing on a phone follows TradingView's mobile steps",
+      "decision": "On touch, a tool shows a step pill (\"1 of 4\", \"Move cursor to start point\", trash cancels). A crosshair cursor is moved by dragging anywhere, never under the finger; a tap sets the point where it is. Steps are two per point. A finished drawing is selected: ring handles, a one-row floating bar (scrolls sideways when wide) and blue price and time tags on the axes. The settings dialog has Cancel (restores) and Ok, a template menu, rename, and tabs Style, Text, Coordinates, Visibility (per-unit ranges). Layout and wording come from TradingView's Android screenshots; no Advanced Charts source is public. A mouse still clicks or drags.",
+      "rationale": "User requirement: 1:1 with TradingView. Alert and trend line text are not built (alerts are price lines only). Tests: test/drawings.test.mjs."
     }
   }
 }

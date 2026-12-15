@@ -72,6 +72,56 @@ globalThis.Drawings = (() => {
     return [d && `${d}d`, h && `${h}h`, m && `${m}m`].filter(Boolean).slice(0, 2).join(' ') || '0m';
   };
 
+  /* ---------- 45 degrees and squares (Shift on a keyboard, the 45° button on a phone) ---------- */
+  /* The point (x, y) moved to the nearest multiple of 45° around the anchor, keeping its distance; squareSnap makes the box square. */
+  function angleSnap(ax, ay, x, y) {
+    const dx = x - ax, dy = y - ay, len = Math.hypot(dx, dy);
+    if (!len) return [x, y];
+    const a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+    return [ax + len * Math.cos(a), ay + len * Math.sin(a)];
+  }
+  function squareSnap(ax, ay, x, y) {
+    const dx = x - ax, dy = y - ay, m = Math.max(Math.abs(dx), Math.abs(dy));
+    return [ax + (dx < 0 ? -m : m), ay + (dy < 0 ? -m : m)];
+  }
+
+  /* ---------- where a drawing is shown (TradingView's Visibility tab) ---------- */
+  /* One row per unit of interval; a unit with a range (from 1 to max) shows the drawing on intervals whose multiple is inside it. */
+  const VIS_UNITS = [{ k: 'ticks', l: 'Ticks' }, { k: 'seconds', l: 'Seconds', max: 59 }, { k: 'minutes', l: 'Minutes', max: 59 }, { k: 'hours', l: 'Hours', max: 24 },
+    { k: 'days', l: 'Days', max: 366 }, { k: 'weeks', l: 'Weeks', max: 52 }, { k: 'months', l: 'Months', max: 12 }, { k: 'ranges', l: 'Ranges' }];
+  const visFull = () => { const o = {}; for (const u of VIS_UNITS) o[u.k] = u.max ? { on: true, min: 1, max: u.max } : true; return o; };
+  const spanUnit = (sp) => (sp < 60 ? ['seconds', sp] : sp < 3600 ? ['minutes', sp / 60] : sp < 86400 ? ['hours', sp / 3600] : sp < 604800 ? ['days', sp / 86400] : sp < 2592000 ? ['weeks', sp / 604800] : ['months', sp / 2592000]);
+  function visibleOn(vis, span) {
+    if (!vis) return true;
+    const [u, m] = spanUnit(span), v = vis[u];
+    return !v || (v.on && m >= v.min && m <= v.max);
+  }
+  /* A stored visibility made safe; null when the drawing shows everywhere. */
+  function cleanVis(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const out = visFull();
+    let all = true;
+    for (const u of VIS_UNITS) {
+      const r = raw[u.k];
+      if (!u.max) { if (typeof r === 'boolean') out[u.k] = r; if (out[u.k] !== true) all = false; continue; }
+      if (r && typeof r === 'object') {
+        const lo = clamp(Math.round(fin(r.min, 1)), 1, u.max), hi = clamp(Math.round(fin(r.max, u.max)), 1, u.max);
+        out[u.k] = { on: r.on !== false, min: Math.min(lo, hi), max: Math.max(lo, hi) };
+      }
+      const o = out[u.k];
+      if (!o.on || o.min !== 1 || o.max !== u.max) all = false;
+    }
+    return all ? null : out;
+  }
+  /* The old format was a list of interval ids: the units that hold one of them stay on. */
+  function migrateVis(list, spans) {
+    const keys = list.filter((k) => spans[k]);
+    if (!keys.length || Object.keys(spans).every((k) => keys.includes(k))) return null;
+    const on = new Set(keys.map((k) => spanUnit(spans[k])[0])), out = visFull();
+    for (const u of VIS_UNITS) if (u.max && !on.has(u.k)) out[u.k].on = false;
+    return out;
+  }
+
   /* ---------- fibonacci ---------- */
   /* Level 0 sits on the second point and level 1 on the first, as on TradingView; `rev` swaps them. */
   const fibPrice = (p1, p2, c, rev) => (rev ? p1 + (p2 - p1) * c : p2 + (p1 - p2) * c);
@@ -110,12 +160,12 @@ globalThis.Drawings = (() => {
     if (!s.text || !onPane(c, xa, xb, y, y)) return;
     const x = s.ha === 'left' ? xa + 6 : s.ha === 'right' ? xb - 6 : (xa + xb) / 2;
     const ty = s.va === 'top' ? y - 4 : s.va === 'bottom' ? y + 4 : y;
-    o.texts.push({ x, y: ty, text: [s.text], color: s.tc, size: s.ts, bold: s.tb, italic: s.ti, align: s.ha, base: s.va === 'top' ? 'bottom' : s.va === 'bottom' ? 'top' : 'middle' });
+    o.texts.push({ x, y: ty, text: s.text.split('\n'), color: s.tc, size: s.ts, bold: s.tb, italic: s.ti, align: s.ha, base: s.va === 'top' ? 'bottom' : s.va === 'bottom' ? 'top' : 'middle' });
   }
   const P = (c, p) => { const x = c.X(p.t), y = c.Y(p.p); return x == null || y == null ? null : [x, y]; };
 
   reg({
-    id: 'trend', name: 'Trend line', cat: 0, n: 2, main: 'color', move: 'xy',
+    id: 'trend', name: 'Trend line', cat: 0, n: 2, main: 'color', move: 'xy', angle: 'line',
     def: () => ({ ...LINE(), extL: false, extR: false }),
     ui: [{ t: 'line', l: 'Line', c: 'color', w: 'width', d: 'dash' }, { t: 'bool', k: 'extL', l: 'Extend left' }, { t: 'bool', k: 'extR', l: 'Extend right' }],
     shape(d, c) {
@@ -127,8 +177,8 @@ globalThis.Drawings = (() => {
       return o;
     },
   });
-  reg({ ...{ id: 'ray', name: 'Ray', cat: 0, n: 2, main: 'color', move: 'xy' }, def: () => ({ ...LINE(), extL: false, extR: true }), ui: TOOLS.trend.ui, shape: TOOLS.trend.shape });
-  reg({ ...{ id: 'extended', name: 'Extended line', cat: 0, n: 2, main: 'color', move: 'xy' }, def: () => ({ ...LINE(), extL: true, extR: true }), ui: TOOLS.trend.ui, shape: TOOLS.trend.shape });
+  reg({ ...{ id: 'ray', name: 'Ray', cat: 0, n: 2, main: 'color', move: 'xy', angle: 'line' }, def: () => ({ ...LINE(), extL: false, extR: true }), ui: TOOLS.trend.ui, shape: TOOLS.trend.shape });
+  reg({ ...{ id: 'extended', name: 'Extended line', cat: 0, n: 2, main: 'color', move: 'xy', angle: 'line' }, def: () => ({ ...LINE(), extL: true, extR: true }), ui: TOOLS.trend.ui, shape: TOOLS.trend.shape });
 
   reg({
     id: 'hline', name: 'Horizontal line', cat: 0, n: 1, main: 'color', move: 'y', text: true,
@@ -178,7 +228,7 @@ globalThis.Drawings = (() => {
 
   /* Parallel channel: points 1 and 2 give the first line, point 3 the height of the parallel one. Handle 2 is the middle of the second line. */
   reg({
-    id: 'channel', name: 'Parallel channel', cat: 0, n: 3, main: 'color', fillKey: 'bg', move: 'xy',
+    id: 'channel', name: 'Parallel channel', cat: 0, n: 3, main: 'color', fillKey: 'bg', move: 'xy', angle: 'line',
     def: () => ({ ...LINE(), fill: true, bg: '#2962FF', op: 0.2, mid: true, extL: false, extR: false }),
     ui: [{ t: 'line', l: 'Lines', c: 'color', w: 'width', d: 'dash' }, { t: 'bool', k: 'mid', l: 'Middle line' }, { t: 'fill', l: 'Background', c: 'bg', o: 'op', on: 'fill' }, { t: 'bool', k: 'extL', l: 'Extend left' }, { t: 'bool', k: 'extR', l: 'Extend right' }],
     shape(d, c) {
@@ -200,19 +250,19 @@ globalThis.Drawings = (() => {
   });
 
   reg({
-    id: 'rect', name: 'Rectangle', cat: 2, n: 2, main: 'color', fillKey: 'bg', move: 'xy', text: true,
-    def: () => ({ border: true, color: '#9C27B0', width: 2, dash: 0, fill: true, bg: '#9C27B0', op: 0.2, extL: false, extR: false, mid: false, ...TXT(), tc: '#9C27B0' }),
-    ui: [{ t: 'line', l: 'Border', c: 'color', w: 'width', d: 'dash', on: 'border' }, { t: 'fill', l: 'Background', c: 'bg', o: 'op', on: 'fill' }, { t: 'bool', k: 'mid', l: 'Middle line' }, { t: 'bool', k: 'extL', l: 'Extend left' }, { t: 'bool', k: 'extR', l: 'Extend right' }],
+    id: 'rect', name: 'Rectangle', cat: 2, n: 2, main: 'color', fillKey: 'bg', move: 'xy', text: true, angle: 'box',
+    def: () => ({ border: true, color: '#9C27B0', width: 2, dash: 0, fill: true, bg: '#9C27B0', op: 0.2, extL: false, extR: false, mid: false, mc: '#9C27B0', mw: 1, md: 2, ...TXT(), tc: '#9C27B0', ts: 14 }),
+    ui: [{ t: 'extend' }, { t: 'line', l: 'Border', c: 'color', w: 'width', d: 'dash' }, { t: 'line', l: 'Middle line', c: 'mc', w: 'mw', d: 'md', on: 'mid' }, { t: 'fill', l: 'Background', c: 'bg', o: 'op', on: 'fill' }],
     shape(d, c) {
       const a = P(c, d.pts[0]), b = P(c, d.pts[1]);
       if (!a || !b) return null;
       const s = d.s, o = O(), yt = Math.min(a[1], b[1]), yb = Math.max(a[1], b[1]);
       const xl = s.extL ? -10 : Math.min(a[0], b[0]), xr = s.extR ? c.W + 10 : Math.max(a[0], b[0]);
       o.polys.push({ pts: [[xl, yt], [xr, yt], [xr, yb], [xl, yb]], fill: s.fill ? rgba(s.bg, s.op) : null, stroke: s.border ? stroke(s) : null });
-      if (s.mid) o.lines.push({ x1: xl, y1: (yt + yb) / 2, x2: xr, y2: (yt + yb) / 2, color: s.color, width: 1, dash: 2 });
+      if (s.mid) o.lines.push({ x1: xl, y1: (yt + yb) / 2, x2: xr, y2: (yt + yb) / 2, color: s.mc, width: s.mw, dash: s.md });
       if (s.text && onPane(c, xl, xr, yt, yb)) { // as on TradingView: Top sits above the shape, Bottom below it, only Middle is inside
         const lx = Math.max(xl, 0), rx = Math.min(xr, c.W), inset = s.va === 'middle' ? 6 : 0;
-        o.texts.push({ x: s.ha === 'left' ? lx + inset : s.ha === 'right' ? rx - inset : (lx + rx) / 2, y: s.va === 'top' ? yt - 4 : s.va === 'bottom' ? yb + 4 : (yt + yb) / 2, text: [s.text], color: s.tc, size: s.ts, bold: s.tb, italic: s.ti, align: s.ha, base: s.va === 'top' ? 'bottom' : s.va === 'bottom' ? 'top' : 'middle' });
+        o.texts.push({ x: s.ha === 'left' ? lx + inset : s.ha === 'right' ? rx - inset : (lx + rx) / 2, y: s.va === 'top' ? yt - 4 : s.va === 'bottom' ? yb + 4 : (yt + yb) / 2, text: s.text.split('\n'), color: s.tc, size: s.ts, bold: s.tb, italic: s.ti, align: s.ha, base: s.va === 'top' ? 'bottom' : s.va === 'bottom' ? 'top' : 'middle' });
       }
       const [x1, y1, x2, y2] = [a[0], a[1], b[0], b[1]];
       o.handles.push({ k: 'a', x: x1, y: y1 }, { k: 'b', x: x2, y: y1 }, { k: 'c', x: x2, y: y2 }, { k: 'd', x: x1, y: y2 },
@@ -282,7 +332,7 @@ globalThis.Drawings = (() => {
   const defaults = (type, saved) => mergeStyle(TOOLS[type].def(), saved);
   function make(type, pts, saved) {
     const copy = pts.map((p) => ({ t: p.t, p: p.p }));
-    return { id: uid(), type, pts: copy, s: defaults(type, saved), vis: null, lock: false };
+    return { id: uid(), type, pts: copy, s: defaults(type, saved), vis: null, lock: false, name: '' };
   }
   /* Takes a style from storage and keeps only what has the right kind of value, so a damaged entry can never reach the canvas. */
   function mergeStyle(def, raw) {
@@ -292,19 +342,19 @@ globalThis.Drawings = (() => {
       if (rv === undefined) { out[k] = Array.isArray(dv) ? dv.map((x) => ({ ...x })) : dv && typeof dv === 'object' ? { ...dv } : dv; continue; }
       if (Array.isArray(dv)) out[k] = Array.isArray(rv) ? rv.filter((x) => x && Number.isFinite(x.c) && HEX.test(x.col) && typeof x.on === 'boolean').slice(0, 40).map((x) => ({ c: x.c, col: x.col, on: x.on })) : dv;
       else if (dv && typeof dv === 'object') out[k] = mergeStyle(dv, rv);
-      else if (typeof dv === 'number') out[k] = typeof rv === 'number' && Number.isFinite(rv) ? (k === 'width' || k === 'lw' ? clamp(Math.round(rv), 1, 8) : k === 'op' ? clamp(rv, 0, 1) : rv) : dv;
+      else if (typeof dv === 'number') out[k] = typeof rv === 'number' && Number.isFinite(rv) ? (k === 'width' || k === 'lw' || k === 'mw' ? clamp(Math.round(rv), 1, 8) : k === 'op' ? clamp(rv, 0, 1) : rv) : dv;
       else if (typeof dv === 'string') out[k] = typeof rv === 'string' && (dv.startsWith('#') ? HEX.test(rv) : true) ? rv.slice(0, 200) : dv;
       else out[k] = typeof rv === typeof dv ? rv : dv;
     }
     return out;
   }
-  function sanitize(r, tfs) {
+  function sanitize(r, spans) { // spans: interval id -> seconds (to read the old list of intervals)
     const tl = r && TOOLS[r.type];
     if (!tl || !Array.isArray(r.pts) || r.pts.length !== tl.n) return null;
     const pts = r.pts.map((p) => ({ t: fin(p && p.t, NaN), p: fin(p && p.p, NaN) }));
     if (pts.some((p) => !Number.isFinite(p.t) || !Number.isFinite(p.p))) return null;
-    const vis = Array.isArray(r.vis) ? r.vis.filter((k) => tfs.includes(k)) : null;
-    return { id: typeof r.id === 'string' && r.id ? r.id.slice(0, 12) : uid(), type: r.type, pts, s: mergeStyle(tl.def(), r.s), vis: vis && vis.length ? vis : null, lock: r.lock === true };
+    const vis = Array.isArray(r.vis) ? migrateVis(r.vis, spans || {}) : cleanVis(r.vis);
+    return { id: typeof r.id === 'string' && r.id ? r.id.slice(0, 12) : uid(), type: r.type, pts, s: mergeStyle(tl.def(), r.s), vis, lock: r.lock === true, name: typeof r.name === 'string' ? r.name.slice(0, 60) : '' };
   }
   /* The points after moving the whole drawing by `di` bars and `dp` in price (only along the axes the tool moves on). */
   function moved(d, base, di, dp, c) {
@@ -343,5 +393,5 @@ globalThis.Drawings = (() => {
     return out;
   }
 
-  return { styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
+  return { angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
 })();
