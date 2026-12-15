@@ -60,7 +60,8 @@ window.Alerts = (() => {
 #al-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:4;--alc:#f5a623}
 .al-ui{pointer-events:auto}
 .al-mk{position:absolute;width:40px;height:40px;margin-top:-20px;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:ns-resize}
-.al-chip{display:grid;place-items:center;width:26px;height:20px;border-radius:4px;background:var(--alc);color:#131722;box-shadow:0 0 0 2px var(--chart-bg,#0f0f0f);transition:transform .1s}
+.al-chip{display:grid;place-items:center;width:22px;height:22px;color:var(--alc);filter:drop-shadow(0 0 1px var(--chart-bg,#0f0f0f)) drop-shadow(0 0 2px var(--chart-bg,#0f0f0f));transition:transform .1s}
+.al-chip svg{display:block;fill:currentColor;stroke:currentColor;stroke-width:1.4}
 .al-mk:hover .al-chip,.al-mk.drag .al-chip{transform:scale(1.12)}
 .al-mk.blink .al-chip{animation:al-blink .5s steps(2,jump-none) infinite}
 @keyframes al-blink{50%{opacity:.2}}
@@ -320,7 +321,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
       let t = marks.get(id);
       if (!t) {
         t = { el: el('div', 'al-mk al-ui'), line: cs.createPriceLine(lineOpts(a.price)) };
-        const chip = el('i', 'al-chip'); chip.innerHTML = svg(I.bell, 14); t.el.append(chip);
+        const chip = el('i', 'al-chip'); chip.innerHTML = svg(I.bell, 20); t.el.append(chip);
         layer.append(t.el); marks.set(id, t); dragging(t);
       }
       t.a = a;
