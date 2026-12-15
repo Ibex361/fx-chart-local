@@ -178,6 +178,7 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 <script src="/lw.js"></script>
 <script src="/candles.js"></script>
 <script src="/indicators.js"></script>
+<script src="/mtf.js"></script>
 <script src="/drawings.js"></script>
 <script src="/colorpicker.js"></script>
 <script src="/appearance.js"></script>
@@ -331,6 +332,7 @@ function apply(m) { // live tick -> forming bar (cheap); drawing is batched per 
   const span = TFS[st.tf], r = Candles.tick(candles, span, span <= FIXED, m.t / 1000, m.b, countTicks ? m.n ?? 1 : 0);
   if (r === Candles.NONE) return;
   lastTickAt = Date.now(); saveDirty = true;
+  window.Ind?.feed(m); // the other-timeframe series of the indicators (Calculation > Timeframe) follow the tick too
   if (r === Candles.NEXT) return sync(800);
   const L = candles.length - 1;
   if (r === Candles.NEW) sync(2000); // the bar that just closed gets its exact broker OHLC

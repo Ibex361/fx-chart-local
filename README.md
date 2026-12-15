@@ -148,6 +148,12 @@ call in `public/indicators.js`: the dialogs, legend, panes and saving read its d
 - EMA, SMA and RSI start from the plain average of the first `length` values, as TradingView does; RSI is Wilder's.
 - VWAP restarts every day, week or month (setting) and has optional standard-deviation bands. Bars without volume add nothing.
 - A live tick recalculates only the newest bar of each visible indicator; hidden ones cost nothing.
+- Every indicator has TradingView's **Calculation** group in its Inputs tab: **Timeframe** (Chart, or any timeframe the source
+  offers, higher or lower than the chart: a 20-hour EMA on a 1-minute chart, a 5-minute EMA on a 4-hour chart) and **Wait for
+  timeframe closes**. The legend title shows the timeframe (`EMA · 60 20` = 1 hour). Another timeframe uses the broker's own bars of
+  that timeframe (one extra low-priority request, kept live like the chart); with *wait* on a value appears only where a bar of
+  that timeframe closes, off it carries the last value and the newest bar shows the developing one. A lower timeframe than the
+  chart gives its last value in each chart bar and reaches back at most 15000 bars.
 
 ## Drawing tools
 Tap the pencil button in the toolbar for the tools dialog: trend line, ray, extended line, horizontal line and ray,
@@ -194,6 +200,7 @@ public/appearance-ui.js  the Settings dialog and everything that puts the settin
 public/candles.js      candle engine: pure functions shared by the page and the tests
 public/indicators.js   indicator registry and maths (EMA, SMA, RSI, VWAP, EMA cloud): pure functions, shared with the tests
 public/indicators-ui.js  add dialog, per-indicator settings, legend rows, series and panes
+public/mtf.js            live bars of the other timeframes the indicators calculate on (Calculation > Timeframe)
 public/drawings.js     drawing tool registry and maths (fib, measure, geometry, hit testing): pure functions, shared with the tests
 public/drawings-ui.js  chart layer, gestures, tools dialog, favourites and selection bars, settings sheet
 public/compare.html    /compare page: Exness bars next to the rebuilt borrowed history of the same window

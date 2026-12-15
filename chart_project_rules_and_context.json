@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 30,
+    "revision": 31,
     "updated": "2026-12-15",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -246,6 +246,13 @@
       "title": "Drawing on a phone follows TradingView's mobile steps",
       "decision": "On touch, a tool shows a step pill (\"1 of 4\", \"Move cursor to start point\", trash cancels). A crosshair cursor is moved by dragging anywhere, never under the finger; a tap sets the point where it is. Steps are two per point. A finished drawing is selected: ring handles, a one-row floating bar (scrolls sideways when wide) and blue price and time tags on the axes. The settings dialog has Cancel (restores) and Ok, a template menu, rename, and tabs Style, Text, Coordinates, Visibility (per-unit ranges). Layout and wording come from TradingView's Android screenshots; no Advanced Charts source is public. A mouse still clicks or drags.",
       "rationale": "User requirement: 1:1 with TradingView. Alert and trend line text are not built (alerts are price lines only). Tests: test/drawings.test.mjs."
+    },
+    "indicator_timeframes": {
+      "since_revision": 31,
+      "status": "active",
+      "title": "Indicators can calculate on another timeframe (Calculation > Timeframe)",
+      "decision": "Every indicator ends with TradingView's Calculation group: Timeframe (Chart or any timeframe of the source, higher or lower than the chart) and Wait for timeframe closes (default on). Another timeframe uses that timeframe's own broker bars, never rebuilt from the chart's bars: one live series per timeframe in public/mtf.js, loaded with pri=low, saved in IndexedDB, extended by ticks, re-read every 30 s and after each new bar, dropped when no indicator uses it. Mapping follows request.security with lookahead off: a bar's value shows once that bar has closed; wait on draws only on the chart bar where it confirms, off carries the last value and the newest chart bar shows the developing one. A lower timeframe gives its last intrabar value and reaches back at most 15000 bars. The legend title carries the timeframe tag (60 = 1 hour). Maths in indicators.js (mapMtf), incremental like the rest.",
+      "rationale": "A 20-hour EMA must show on any chart, as in TradingView, and stay live. Tests: test/indicators.test.mjs, test/mtf.test.mjs."
     }
   }
 }

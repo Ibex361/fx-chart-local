@@ -25,6 +25,13 @@
   };
   const SRC_OPTIONS = [['close', 'Close'], ['open', 'Open'], ['high', 'High'], ['low', 'Low'], ['hl2', '(H+L)/2'], ['hlc3', '(H+L+C)/3'], ['ohlc4', '(O+H+L+C)/4'], ['hlcc4', '(H+L+C+C)/4']];
 
+  /* ---------- timeframes ----------
+     The Calculation > Timeframe input (TradingView: indicator(timeframe, timeframe_gaps) adds "Timeframe" and "Wait for
+     timeframe closes"). [key, label in the dropdown, the short form TradingView puts in the legend title: minutes, 1D, 1W]. */
+  const TF = [['M1', '1 minute', '1'], ['M5', '5 minutes', '5'], ['M15', '15 minutes', '15'], ['M30', '30 minutes', '30'], ['H1', '1 hour', '60'], ['H4', '4 hours', '240'], ['D1', '1 day', '1D'], ['W1', '1 week', '1W']];
+  const TF_KEYS = TF.map((t) => t[0]);
+  const tfTag = (p) => { const t = p.tf && TF.find((x) => x[0] === p.tf); return t ? ` · ${t[2]}` : ''; };
+
   /* ---------- state helpers ---------- */
   /* Resize an array to n, new slots NaN (an array that already holds valid values keeps them). */
   const fit = (o, k, n) => {
@@ -93,7 +100,8 @@
         if (!Number.isFinite(x)) x = i.def;
         x = i.type === 'int' ? Math.round(x) : x;
         p[i.k] = clamp(x, i.min ?? -Infinity, i.max ?? Infinity);
-      } else if (i.type === 'select') p[i.k] = i.options.some((o) => o[0] === x) ? x : i.def;
+      } else if (i.type === 'tf') p[i.k] = TF_KEYS.includes(x) ? x : '';
+      else if (i.type === 'select') p[i.k] = i.options.some((o) => o[0] === x) ? x : i.def;
       else p[i.k] = x === undefined ? i.def : !!x;
     }
     const col = (c, dflt) => (typeof c === 'string' && HEX.test(c) ? c : dflt);
@@ -118,20 +126,56 @@
   const fillsOf = (d, p) => d.fills.filter((x) => !x.when || x.when(p));
   const titleOf = (d, p) => (d.title ? d.title(p) : d.short);
 
+  /* ---------- another timeframe ----------
+     With p.tf set (and not the chart's own timeframe) the indicator is computed on that timeframe's bars (ctx.mtf =
+     { bars, span, ready, err, from }, from = first changed index, kept by mtf.js) and each chart bar takes a value from
+     it, by TradingView's request.security rules (lookahead off):
+     - A higher-timeframe bar is confirmed once it has closed. Chart bar i gets the newest bar j that closed by the close
+       of chart bar i, so a value appears on the last chart bar of the period. A lower timeframe works the same way: the
+       chart bar shows the last intrabar value.
+     - "Wait for timeframe closes" on (timeframe_gaps): only the chart bar where a new bar confirms gets a value, the
+       others are NaN (the chart joins the points). Off: the gaps are filled with the last confirmed value.
+     - The newest chart bar (ctx.live) is realtime: off shows the developing value of the newest bar of that timeframe on
+       every tick; on shows nothing until a bar confirms (by ctx.now).
+     Computing is incremental like everything else: a live tick passes from = the last chart bar minus one (the bar before
+     it may just have been confirmed) and ctx.mtf.from = the first higher-timeframe bar that changed. */
+  function mapMtf(d, p, bars, st, from, ctx) {
+    const m = ctx.mtf, n = bars.length, hb = m.bars, H = hb.length, cs = ctx.span, hs = m.span;
+    const none = (why) => { for (const k of d.outs) fit(st.o, k, n).fill(NaN); st.off = why; };
+    if (!m.ready || !H) return none(m.err ? 'No data for this timeframe' : 'Loading…');
+    const h = (st.h = calc(d, { ...p, tf: '' }, hb, from === 0 ? null : st.h, from === 0 ? 0 : m.from, { span: hs, volume: ctx.volume }));
+    if (h.off) return none(h.off);
+    const mj = fit(st.x, 'mj', n), brk = d.brk ? fit(st.x, 'brk', n) : null, hbrk = d.brk ? h.x.brk : null;
+    const src = d.outs.map((k) => h.o[k]), dst = d.outs.map((k) => fit(st.o, k, n)), wait = p.wait !== false, last = n - 1;
+    let j = from > 0 ? mj[from - 1] : -1;
+    for (let i = from; i < n; i++) {
+      const live = !!ctx.live && i === last;
+      let close = bars[i].time + cs;
+      if (live && ctx.now < close) close = ctx.now; // the realtime bar has not closed: only what has closed by now is confirmed
+      while (j + 1 < H && hb[j + 1].time + hs <= close) j++;
+      mj[i] = j;
+      const fresh = j >= 0 && (i > 0 ? j !== mj[i - 1] : hb[j].time + hs > bars[0].time), q = live && !wait ? H - 1 : j; // the first loaded bar has no bar before it: it is fresh only if a bar closed during it
+      for (let o = 0; o < dst.length; o++) dst[o][i] = (wait ? fresh : q >= 0) ? src[o][q] : NaN;
+      if (brk) brk[i] = fresh && hbrk[j] ? 1 : 0;
+    }
+  }
+
   /* Run an indicator. st = its state from the last call (or null); from = first bar that changed. Returns the state.
      Anything computed before st.n is trusted, so the live path passes from = last index. A state that is longer than the
-     bars, or a from of 0, starts over. When the indicator cannot be drawn here (ctx), every output is NaN and st.off says why. */
+     bars, or a from of 0, starts over. When the indicator cannot be drawn here (ctx), every output is NaN and st.off says why.
+     ctx: span (chart bar seconds), tf (chart timeframe key), tfs (keys the source offers), volume, live, now (s), mtf (above). */
   function calc(d, p, bars, st, from, ctx = {}) {
     const n = bars.length;
     if (!st || from <= 0 || n < st.n) { st = fresh(); from = 0; }
     from = Math.min(from, st.n);
-    st.off = d.avail ? d.avail(p, ctx) : '';
+    const other = !!p.tf && p.tf !== ctx.tf;
+    st.off = other ? (ctx.tfs && !ctx.tfs.includes(p.tf) ? 'Not on this source' : ctx.mtf ? '' : 'Loading…') : d.avail ? d.avail(p, ctx) : '';
     if (st.off || n === 0) {
       for (const k of d.outs) fit(st.o, k, n).fill(NaN);
       st.n = n;
       return st;
     }
-    d.compute(bars, p, st, from, ctx);
+    if (other) mapMtf(d, p, bars, st, from, ctx); else d.compute(bars, p, st, from, ctx);
     st.n = n;
     return st;
   }
@@ -140,6 +184,11 @@
   const LEN = (def) => ({ k: 'len', label: 'Length', type: 'int', def, min: 1, max: 500 });
   const SRCIN = { k: 'src', label: 'Source', type: 'select', def: 'close', options: SRC_OPTIONS };
   const srcTag = (p) => (p.src === 'close' ? '' : ` ${p.src}`);
+  /* The Calculation group every indicator ends with (TradingView's order: after the indicator's own inputs). */
+  const CALC = [
+    { k: 'tf', label: 'Timeframe', type: 'tf', def: '', group: 'Calculation', tip: 'Calculate on another timeframe, whatever the chart shows. A lower one than the chart gives only its last value in each chart bar.' },
+    { k: 'wait', label: 'Wait for timeframe closes', type: 'bool', box: true, def: true, group: 'Calculation', enabled: (p) => !!p.tf, tip: 'On: a value appears only when a bar of that timeframe closes. Off: the last value is carried forward and the open bar updates live.' },
+  ];
 
   for (const [id, name, short, kind, desc] of [
     ['ema', 'Moving Average Exponential', 'EMA', 'ema', 'Exponential moving average: recent bars weigh more'],
@@ -147,9 +196,9 @@
   ]) {
     register({
       id, name, short, group: 'Moving averages', desc, pane: 'price', palette: true,
-      inputs: [LEN(9), SRCIN], outs: ['ma'],
+      inputs: [LEN(9), SRCIN, ...CALC], outs: ['ma'],
       plots: [{ k: 'ma', label: short, color: PALETTE[0], width: 1 }],
-      title: (p) => `${short} ${p.len}${srcTag(p)}`,
+      title: (p) => `${short}${tfTag(p)} ${p.len}${srcTag(p)}`,
       compute(bars, p, st, from) {
         const s = source(bars, st, from, p.src);
         run(kind, s, fit(st.o, 'ma', bars.length), fit(st.x, 'sum', bars.length), p.len, 0, from);
@@ -160,10 +209,10 @@
   register({
     id: 'emacloud', name: 'EMA Cloud', short: 'EMA Cloud', group: 'Moving averages', pane: 'price',
     desc: 'Two EMAs with the space between them filled: green when the fast one is on top, red when it is below',
-    inputs: [{ ...LEN(9), k: 'fast', label: 'Fast length' }, { ...LEN(21), k: 'slow', label: 'Slow length' }, SRCIN], outs: ['fast', 'slow'],
+    inputs: [{ ...LEN(9), k: 'fast', label: 'Fast length' }, { ...LEN(21), k: 'slow', label: 'Slow length' }, SRCIN, ...CALC], outs: ['fast', 'slow'],
     plots: [{ k: 'fast', label: 'Fast line', color: '#2962ff', width: 1 }, { k: 'slow', label: 'Slow line', color: '#ff6d00', width: 1 }],
     fills: [{ k: 'cloud', label: 'Cloud', two: true, up: '#26a69a', dn: '#ef5350', op: 0.18, a: 'fast', b: 'slow' }],
-    title: (p) => `EMA Cloud ${p.fast} ${p.slow}${srcTag(p)}`,
+    title: (p) => `EMA Cloud${tfTag(p)} ${p.fast} ${p.slow}${srcTag(p)}`,
     compute(bars, p, st, from) {
       const s = source(bars, st, from, p.src), n = bars.length;
       run('ema', s, fit(st.o, 'fast', n), fit(st.x, 'sf', n), p.fast, 0, from);
@@ -180,6 +229,7 @@
       { k: 'maLen', label: 'Smoothing length', type: 'int', def: 14, min: 1, max: 500, when: (p) => p.ma !== 'none' },
       { k: 'ob', label: 'Overbought', type: 'float', step: 1, def: 70, min: 1, max: 100 },
       { k: 'os', label: 'Oversold', type: 'float', step: 1, def: 30, min: 0, max: 99 },
+      ...CALC,
     ],
     outs: ['rsi', 'ma'],
     plots: [{ k: 'rsi', label: 'RSI', color: '#7e57c2', width: 1 }, { k: 'ma', label: 'Smoothing', color: '#f5a623', width: 1, when: (p) => p.ma !== 'none' }],
@@ -187,7 +237,7 @@
     lines: [{ k: 'lv', label: 'Levels', color: '#787b86', dash: 2 }],
     levels: (p) => [{ v: p.ob, tag: true }, { v: 50, tag: false }, { v: p.os, tag: true }],
     fills: [{ k: 'bg', label: 'Background', color: '#7e57c2', op: 0.1, band: true }],
-    title: (p) => `RSI ${p.len}${srcTag(p)}${p.ma !== 'none' ? ` ${p.ma.toUpperCase()} ${p.maLen}` : ''}`,
+    title: (p) => `RSI${tfTag(p)} ${p.len}${srcTag(p)}${p.ma !== 'none' ? ` ${p.ma.toUpperCase()} ${p.maLen}` : ''}`,
     compute(bars, p, st, from) {
       const n = bars.length, s = source(bars, st, from, p.src), up = fit(st.x, 'up', n), dn = fit(st.x, 'dn', n);
       for (let i = from < 1 ? 1 : from; i < n; i++) { const c = s[i] - s[i - 1]; up[i] = c > 0 ? c : 0; dn[i] = c < 0 ? -c : 0; }
@@ -219,6 +269,7 @@
       { k: 'src', label: 'Source', type: 'select', def: 'hlc3', options: SRC_OPTIONS },
       { k: 'bands', label: 'Bands', type: 'bool', def: true },
       { k: 'mult', label: 'Bands multiplier', type: 'float', step: 0.1, def: 1, min: 0.1, max: 10, when: (p) => p.bands },
+      ...CALC,
     ],
     outs: ['vwap', 'upper', 'lower'],
     plots: [
@@ -228,7 +279,7 @@
     ],
     fills: [{ k: 'band', label: 'Bands fill', color: '#4caf50', op: 0.1, a: 'upper', b: 'lower', when: (p) => p.bands }],
     brk: 'vwap', // the line is not joined across sessions: x.brk[i] = 1 on the first bar of a session
-    title: (p) => `VWAP${p.anchor === 'day' ? '' : ' ' + p.anchor}${p.src === 'hlc3' ? '' : ' ' + p.src}`,
+    title: (p) => `VWAP${tfTag(p)}${p.anchor === 'day' ? '' : ' ' + p.anchor}${p.src === 'hlc3' ? '' : ' ' + p.src}`,
     avail: (p, ctx) => (ctx.volume === false ? 'No volume on this source'
       : (p.anchor === 'day' && ctx.span >= DAY) || (p.anchor === 'week' && ctx.span >= WEEK) ? 'Not available on this interval' : ''),
     compute(bars, p, st, from) {
@@ -250,5 +301,5 @@
     },
   });
 
-  globalThis.Indicators = { register, get, list, defaults, sanitize, calc, plotsOf, fillsOf, titleOf, PALETTE, SRC, run, session };
+  globalThis.Indicators = { register, get, list, defaults, sanitize, calc, plotsOf, fillsOf, titleOf, PALETTE, SRC, run, session, TF, tfTag };
 })();

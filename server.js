@@ -177,6 +177,7 @@ const alertsUi = readFileSync(here('./public/alerts-ui.js'));
 const pickersJs = readFileSync(here('./public/pickers.js'));
 const indicatorsJs = readFileSync(here('./public/indicators.js'));
 const indicatorsUi = readFileSync(here('./public/indicators-ui.js'));
+const mtfJs = readFileSync(here('./public/mtf.js'));
 const drawingsJs = readFileSync(here('./public/drawings.js'));
 const drawingsUi = readFileSync(here('./public/drawings-ui.js'));
 const colorPickerJs = readFileSync(here('./public/colorpicker.js'));
@@ -226,6 +227,8 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(indicatorsJs);
       case '/colorpicker.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(colorPickerJs);
+      case '/mtf.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(mtfJs);
       case '/indicators-ui.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(indicatorsUi);
       case '/drawings.js':

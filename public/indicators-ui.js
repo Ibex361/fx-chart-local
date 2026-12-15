@@ -5,7 +5,12 @@
 
    Cost: nothing is built until an indicator exists; the dialogs are built on first tap; a hidden indicator owns no
    series and is never computed; a live tick recomputes only the newest bar of each indicator (O(1)) and updates only
-   its newest point. All user text goes through textContent. */
+   its newest point. All user text goes through textContent.
+
+   Calculation > Timeframe: an indicator set to another timeframe reads that timeframe's broker bars from one shared live
+   series per timeframe (mtf.js, started on first use, dropped when no indicator needs it); the maths and TradingView's
+   confirm / gap / realtime rules are in indicators.js (mapMtf). A change in a series recomputes only what it touches:
+   the newest bar when only the forming bar moved, everything when an older bar did. */
 window.Ind = (() => {
   const I = Indicators, { LineSeries } = LightweightCharts;
   const $ = (id) => document.getElementById(id);
@@ -34,7 +39,25 @@ window.Ind = (() => {
     if (now) go(); else saveT = setTimeout(go, 300);
   };
   addEventListener('pagehide', () => save(true));
-  const cx = () => ({ span: TFS[st.tf], volume: hasVol });
+  /* The other-timeframe series (mtf.js), created on first use. Page globals: api, Saved, candles, countTicks. */
+  let M = null, raf = 0;
+  const mtf = () => (M ||= Mtf.create({
+    id: () => `${st.src}|${st.sym.toUpperCase().replace(/[^A-Z0-9]/g, '')}|${App.sources().find((x) => x.id === st.src)?.rev || ''}`,
+    q: (tf) => `src=${st.src}&symbol=${encodeURIComponent(st.sym)}&tf=${tf}`,
+    span: (tf) => TFS[tf], tfs: () => App.tfs(), api, saved: Saved, now: Date.now,
+    first: () => candles[0]?.time || 0, counts: (m) => (countTicks ? m.n ?? 1 : 0), visible: () => !document.hidden, notify: onSeries,
+  }));
+  const other = (inst) => !!inst.p.tf && inst.p.tf !== st.tf;
+  const usedTfs = () => { const o = []; for (const i of items) if (i.on && other(i) && !o.includes(i.p.tf)) o.push(i.p.tf); return o; };
+  const trim = () => { if (M || usedTfs().length) mtf().want(usedTfs()); }; // series nobody needs any more are dropped
+  const cx = (inst) => {
+    const c = { span: TFS[st.tf], tf: st.tf, tfs: App.tfs(), volume: hasVol, live: true, now: Date.now() / 1000 };
+    if (inst && other(inst) && c.tfs.includes(inst.p.tf)) {
+      const r = mtf().get(inst.p.tf);
+      if (r) c.mtf = { bars: r.bars, span: r.span, ready: r.ready, err: r.err, from: r.dirty };
+    }
+    return c;
+  };
   const nth = (inst) => items.filter((x) => x.type === inst.type).indexOf(inst);
   const sig = (inst) => I.plotsOf(inst.def, inst.p).map((x) => x.k).join() + '|' + I.fillsOf(inst.def, inst.p).map((x) => x.k).join();
   const guard = (fn) => { try { fn(); } catch (e) { console.error('indicator', e); } }; // a faulty indicator never takes the chart down
@@ -184,13 +207,33 @@ window.Ind = (() => {
     for (const p of inst.prims) p.req?.();
     inst.dirty = -1;
   }
-  const calc = (inst, from) => { inst.sx = I.calc(inst.def, inst.p, candles, from === 0 ? null : inst.sx, from, cx()); };
+  const calc = (inst, from) => { inst.sx = I.calc(inst.def, inst.p, candles, from === 0 ? null : inst.sx, from, cx(inst)); };
   function recalc(inst) { guard(() => { calc(inst, 0); setAll(inst); }); values(inst); }
+
+  /* A series changed (first load, a sync, older bars, a new bar): from = its first changed bar. */
+  function onSeries(tf, from) {
+    const r = M?.get(tf);
+    if (!r) return;
+    const tail = from >= r.bars.length - 1; // only the forming bar moved: the chart's newest bars are enough
+    for (const inst of items) {
+      if (!inst.on || !inst.built || inst.p.tf !== tf || tf === st.tf) continue;
+      guard(() => {
+        if (tail && inst.sx) { const f = Math.max(1, candles.length - 2); calc(inst, f); inst.dirty = inst.dirty < 0 ? f : Math.min(inst.dirty, f); }
+        else { calc(inst, 0); setAll(inst); }
+      });
+      values(inst);
+    }
+    M.clean(tf);
+    if (candles.length) M.cover(candles[0].time); // reach back as far as the chart does (no-op once it does)
+    raf ||= requestAnimationFrame(() => { raf = 0; flush(); });
+  }
+  const feed = (m) => { if (M) M.tick(m); }; // a live tick: the other timeframes' newest bars follow it
 
   /* ---------- page hooks ---------- */
   let lastPrec = -1;
   function reset() { // the bars changed: everything is computed again, once
     const p2 = prec;
+    trim();
     for (const inst of items) {
       if (!inst.on) continue;
       guard(() => {
@@ -200,13 +243,17 @@ window.Ind = (() => {
       });
     }
     lastPrec = p2;
+    if (M) { M.clean(); if (candles.length) M.cover(candles[0].time); }
     legend();
   }
   function tick(from = candles.length - 1) { // a live tick or live bar: only the newest bar(s) change
+    const L = candles.length - 1;
     for (const inst of items) {
       if (!inst.built || !inst.sx) continue;
-      guard(() => { calc(inst, from); inst.dirty = inst.dirty < 0 ? from : Math.min(inst.dirty, from); });
+      const f = other(inst) ? Math.max(1, Math.min(from, L - 1)) : from; // the bar before the newest may just have been confirmed
+      guard(() => { calc(inst, f); inst.dirty = inst.dirty < 0 ? f : Math.min(inst.dirty, f); });
     }
+    if (M) M.clean();
   }
   function flush() { // once per frame, after the candle series is updated
     const L = candles.length - 1;
@@ -315,12 +362,12 @@ window.Ind = (() => {
     inst.on = !inst.on;
     if (inst.on) { if (candles.length) guard(() => { build(inst); calc(inst, 0); setAll(inst); }); place(inst); }
     else destroy(inst);
-    save(); if (listD?.open) drawList();
+    trim(); save(); if (listD?.open) drawList();
   }
   function remove(inst) {
     destroy(inst);
     inst.row?.remove(); items.splice(items.indexOf(inst), 1);
-    head(); save();
+    head(); trim(); save();
     if (setD?.open && cur === inst) setD.close();
     if (listD?.open) drawList();
   }
@@ -341,7 +388,7 @@ window.Ind = (() => {
       if (sig(inst) !== inst.sig) { destroy(inst); inst.on = true; if (candles.length) guard(() => { build(inst); calc(inst, 0); setAll(inst); }); }
       else { recalc(inst); levels(inst); }
     }
-    place(inst); save(); refreshSet();
+    trim(); place(inst); save(); refreshSet();
   }
   function styleChanged(inst) {
     if (inst.on && inst.built) {
@@ -381,6 +428,14 @@ dialog.is{width:min(480px,calc(100vw - 24px));max-height:min(80dvh,720px)}
 .sr .lb{flex:1;min-width:0;margin:0;display:block;font-size:14px}
 .sr .ct{display:flex;align-items:center;gap:8px;flex:none}
 .sr.wr{flex-wrap:wrap}
+.sg{padding:14px 16px 6px;font-size:11px;letter-spacing:.06em;color:var(--mut);border-bottom:1px solid #1a1e26}.sg[hidden]{display:none}
+.cb{flex:none;width:22px;height:22px;padding:0;border:1.5px solid #5d606b;border-radius:5px;background:none;position:relative}
+.cb[aria-checked=true]{background:#2962ff;border-color:#2962ff}
+.cb[aria-checked=true]::after{content:'';position:absolute;left:6px;top:2px;width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.cb:focus-visible,.qm:focus-visible{outline:2px solid #2962ff;outline-offset:1px}
+.qm{flex:none;width:22px;height:22px;padding:0;border:1px solid #5d606b;border-radius:50%;background:none;color:var(--mut);font-size:12px;line-height:1}
+.sr.dis .lb,.sr.dis .ct select,.sr.dis .cb{opacity:.45}
+.sr .tp{flex-basis:100%;order:9;font-size:12px;line-height:1.4;color:var(--mut);padding:0 0 6px}.sr .tp[hidden]{display:none}
 .num{display:flex;align-items:center;border:1px solid var(--ln);border-radius:9px;background:#1b1f27;overflow:hidden}
 .num:focus-within{border-color:#2962ff}
 .num button{width:38px;height:38px;border:0;border-radius:0;background:none;color:var(--mut);font-size:20px;line-height:1;padding:0}
@@ -485,7 +540,10 @@ dialog.is{width:min(480px,calc(100vw - 24px));max-height:min(80dvh,720px)}
   }
   function refreshSet() { // hide or show the rows that depend on other inputs
     if (!cur) return;
-    for (const r of rows) r.el.hidden = !!(r.when && !r.when(cur.p));
+    for (const r of rows) {
+      r.el.hidden = !!(r.when && !r.when(cur.p));
+      if (r.en) { const on = !!r.en(cur.p); r.el.classList.toggle('dis', !on); for (const c of r.ctl) c.disabled = !on; } // e.g. waiting for closes needs another timeframe
+    }
     $('is-t').textContent = cur.def.name; $('is-s').textContent = I.titleOf(cur.def, cur.p);
   }
   function drawSet() {
@@ -493,19 +551,35 @@ dialog.is{width:min(480px,calc(100vw - 24px));max-height:min(80dvh,720px)}
     rows = [];
     const tabs = $('is-tabs');
     tabs.querySelectorAll('.tab').forEach((b) => { const on = b.dataset.tab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
-    const row = (when, cls) => { const r = el('div', 'sr' + (cls ? ' ' + cls : '')); rows.push({ el: r, when }); frag.append(r); return r; };
+    const row = (when, cls, en) => { const r = el('div', 'sr' + (cls ? ' ' + cls : '')); rows.push({ el: r, when, en, ctl: [] }); frag.append(r); return r; };
     if (tab === 'in') {
+      let grp = '';
       for (const i of d.inputs) {
-        const r = row(i.when), lb = el('label', 'lb', i.label), ct = el('div', 'ct');
+        if (i.group && i.group !== grp) { const h = el('div', 'sg', i.group.toUpperCase()); rows.push({ el: h, when: i.when, ctl: [] }); frag.append(h); }
+        grp = i.group || '';
+        const r = row(i.when, i.tip ? 'wr' : '', i.enabled), lb = el('label', 'lb', i.label), ct = el('div', 'ct'), me = rows[rows.length - 1];
         r.append(lb, ct);
-        if (i.type === 'int' || i.type === 'float') { const n = numBox(inst, i); lb.htmlFor = n.input.id = `ii-${i.k}`; ct.append(n.box); }
+        if (i.type === 'int' || i.type === 'float') { const n = numBox(inst, i); lb.htmlFor = n.input.id = `ii-${i.k}`; ct.append(n.box); me.ctl.push(n.input); }
+        else if (i.type === 'tf') { // TradingView: "Chart" first, then the timeframes the source offers
+          const s = el('select'), have = App.tfs(); s.id = lb.htmlFor = `ii-${i.k}`;
+          for (const [v, t] of [['', 'Chart'], ...I.TF.filter((x) => have.includes(x[0]) || x[0] === inst.p[i.k]).map((x) => [x[0], x[1]])]) { const o = el('option', '', t); o.value = v; s.append(o); }
+          s.value = inst.p[i.k]; s.onchange = () => { inst.p[i.k] = s.value; inputsChanged(inst); };
+          ct.append(s); me.ctl.push(s);
+        } else if (i.box) { // a check box before its label, as TradingView draws it
+          const b = sw(inst.p[i.k], (v) => { inst.p[i.k] = v; inputsChanged(inst); }); b.className = 'cb'; b.setAttribute('role', 'checkbox'); b.setAttribute('aria-label', i.label);
+          lb.onclick = () => !b.disabled && b.click(); r.replaceChildren(b, lb, ct); me.ctl.push(b);
+        }
         else if (i.type === 'select') {
           const s = el('select'); s.id = lb.htmlFor = `ii-${i.k}`;
           for (const [v, t] of i.options) { const o = el('option', '', t); o.value = v; s.append(o); }
           s.value = inst.p[i.k]; s.onchange = () => { inst.p[i.k] = s.value; inputsChanged(inst); };
-          ct.append(s);
+          ct.append(s); me.ctl.push(s);
         } else {
-          const b = sw(inst.p[i.k], (v) => { inst.p[i.k] = v; inputsChanged(inst); }); b.setAttribute('aria-label', i.label); ct.append(b); lb.onclick = () => b.click();
+          const b = sw(inst.p[i.k], (v) => { inst.p[i.k] = v; inputsChanged(inst); }); b.setAttribute('aria-label', i.label); ct.append(b); lb.onclick = () => b.click(); me.ctl.push(b);
+        }
+        if (i.tip) { // the "?" of TradingView's inputs: tap to read, long press / hover shows it too
+          const q = el('button', 'qm', '?'), tp = el('div', 'tp', i.tip); q.type = 'button'; q.title = i.tip; q.setAttribute('aria-label', `About ${i.label}`);
+          tp.hidden = true; q.onclick = () => { tp.hidden = !tp.hidden; }; (r.querySelector('.ct') || r).append(q); r.append(tp);
         }
       }
     } else {
@@ -578,5 +652,5 @@ dialog.is{width:min(480px,calc(100vw - 24px));max-height:min(80dvh,720px)}
   });
 
   const relabel = () => { for (const o of items) if (o.row) place(o); }; // the status-line settings changed
-  return { relabel, reset, tick, flush, legend, open: openAdd, count: () => items.length, items };
+  return { relabel, reset, tick, feed, flush, legend, open: openAdd, count: () => items.length, items };
 })();

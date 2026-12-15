@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../public/candles.js';
 import '../public/indicators.js';
 
 const { Indicators: I } = globalThis;
@@ -167,4 +168,102 @@ test('new moving averages take the next palette colour; titles reflect the input
   assert.equal(I.titleOf(I.get('rsi'), { len: 14, src: 'close', ma: 'sma', maLen: 9 }), 'RSI 14 SMA 9');
   assert.deepEqual(I.plotsOf(I.get('rsi'), { ma: 'none' }).map((x) => x.k), ['rsi']);
   assert.deepEqual(I.fillsOf(I.get('vwap'), { bands: false }), []);
+});
+
+/* Another timeframe (Calculation > Timeframe) ------------------------------------------------------------------- */
+const C = globalThis.Candles, TFS_ALL = ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1', 'W1'];
+const same = (a, b, m) => assert.ok((Number.isNaN(a) && Number.isNaN(b)) || Math.abs(a - b) < 1e-12, `${m}: ${a} vs ${b}`);
+const mctx = (span, tf, hb, hspan, extra = {}) => ({ span, tf, tfs: TFS_ALL, volume: true, live: false, now: 0, mtf: { bars: hb, span: hspan, ready: true, from: 0 }, ...extra });
+const mp = (id, raw) => { const d = I.get(id); return [d, I.sanitize(d, { p: raw }).p]; };
+
+test('higher timeframe: a chart bar shows the newest bar that has closed, so a value lands on the last bar of the period', () => {
+  const bars = rnd(12 * 30, 5, T0, 300), hb = C.aggregate(bars, T0, 3600, false), ref = run('ema', hb, { len: 5 }).o.ma;
+  const [d, p] = mp('ema', { len: 5, tf: 'H1', wait: false });
+  const st = I.calc(d, p, bars, null, 0, mctx(300, 'M5', hb, 3600));
+  for (let i = 0; i < bars.length; i++) { const k = Math.floor(i / 12), j = i % 12 === 11 ? k : k - 1; same(st.o.ma[i], j >= 0 ? ref[j] : NaN, `bar ${i}`); }
+});
+
+test('wait for timeframe closes: only the bar where a higher-timeframe bar confirms has a value', () => {
+  const bars = rnd(12 * 30, 5, T0, 300), hb = C.aggregate(bars, T0, 3600, false), ref = run('ema', hb, { len: 5 }).o.ma;
+  const [d, p] = mp('ema', { len: 5, tf: 'H1', wait: true });
+  const st = I.calc(d, p, bars, null, 0, mctx(300, 'M5', hb, 3600));
+  for (let i = 0; i < bars.length; i++) same(st.o.ma[i], i % 12 === 11 ? ref[Math.floor(i / 12)] : NaN, `bar ${i}`);
+});
+
+test('lower timeframe: each chart bar shows the last value inside it, with or without waiting', () => {
+  const m5 = rnd(12 * 30, 9, T0, 300), h1 = C.aggregate(m5, T0, 3600, false), ref = run('sma', m5, { len: 7 }).o.ma;
+  for (const wait of [true, false]) {
+    const [d, p] = mp('sma', { len: 7, tf: 'M5', wait });
+    const st = I.calc(d, p, h1, null, 0, mctx(3600, 'H1', m5, 300));
+    h1.forEach((_, i) => same(st.o.ma[i], ref[12 * i + 11], `wait ${wait} bar ${i}`));
+  }
+});
+
+test('the realtime bar: developing value without waiting, nothing until a bar confirms with waiting', () => {
+  const all = rnd(12 * 30, 5, T0, 300), part = all.slice(0, 12 * 29 + 6), full = all, [d] = mp('ema', {});
+  const at = (bars, now, wait) => { const hb = C.aggregate(bars, T0, 3600, false), [, p] = mp('ema', { len: 5, tf: 'H1', wait }); return { st: I.calc(d, p, bars, null, 0, mctx(300, 'M5', hb, 3600, { live: true, now })), ref: run('ema', hb, { len: 5 }).o.ma }; };
+  const L = part.length - 1, now = part[L].time + 100;
+  let r = at(part, now, false);
+  same(r.st.o.ma[L], r.ref[r.ref.length - 1], 'developing'); // the open hour's own value
+  same(r.st.o.ma[L - 1], r.ref[r.ref.length - 2], 'the bar before is historical: the last closed hour');
+  assert.ok(Number.isNaN(at(part, now, true).st.o.ma[L]));
+  // the last bar of the hour, not yet closed: still the previous hour's confirmed value when waiting, the developing one when not
+  const F = full.length - 1, early = full[F].time + 100;
+  r = at(full, early, true); assert.ok(Number.isNaN(r.st.o.ma[F]));
+  r = at(full, early, false); same(r.st.o.ma[F], r.ref[29], 'developing, last hour');
+  // once its close time has passed it is confirmed, and a waiting indicator shows the value
+  r = at(full, full[F].time + 301, true); same(r.st.o.ma[F], r.ref[29], 'confirmed');
+});
+
+test('live ticks and new bars across an hour boundary give exactly the numbers of a full pass', () => {
+  const all = rnd(12 * 14, 21, T0, 300);
+  for (const [id, raw] of [['ema', { len: 5, tf: 'H1', wait: false }], ['ema', { len: 5, tf: 'H1', wait: true }], ['emacloud', { fast: 3, slow: 6, tf: 'H1', wait: false }], ['rsi', { len: 4, tf: 'H1', wait: false }], ['vwap', { tf: 'H1', wait: false }]]) {
+    const [d, p] = mp(id, raw), bars = all.slice(0, 12 * 8 + 9).map((b) => ({ ...b }));
+    const ctxFor = (now, from) => { const hb = C.aggregate(bars, T0, 3600, false); return mctx(300, 'M5', hb, 3600, { live: true, now, mtf: { bars: hb, span: 3600, ready: true, from } }); };
+    let st = I.calc(d, p, bars, null, 0, ctxFor(bars[bars.length - 1].time + 100, 0));
+    for (let i = bars.length; i < all.length; i++) {
+      bars.push({ ...all[i] });
+      for (let k = 0; k < 3; k++) {
+        const b = bars[i]; b.close = all[i].close + (k - 2) * 0.0003; b.high = Math.max(b.high, b.close); b.volume += k;
+        const c = ctxFor(b.time + 60 * (k + 1), Math.floor(i / 12));
+        st = I.calc(d, p, bars, st, i - 1, c);
+        const ref = I.calc(d, p, bars, null, 0, { ...c, mtf: { ...c.mtf, from: 0 } });
+        for (const o of d.outs) for (let x = 0; x < bars.length; x++) same(st.o[o][x], ref.o[o][x], `${id} ${o}[${x}] step ${i}.${k}`);
+      }
+    }
+  }
+});
+
+test('VWAP on another timeframe breaks its line where a new session begins', () => {
+  const bars = rnd(288 * 2, 4, T0, 300), hb = C.aggregate(bars, T0, 3600, false), [d, p] = mp('vwap', { tf: 'H1', wait: false });
+  const st = I.calc(d, p, bars, null, 0, mctx(300, 'M5', hb, 3600));
+  assert.deepEqual(st.x.brk.map((v, i) => (v ? i : -1)).filter((i) => i >= 0), [288 + 11]); // the first H1 bar of day 2 confirms on its last M5 bar
+  assert.equal(I.calc(d, mp('vwap', { tf: 'D1' })[1], bars, null, 0, mctx(300, 'M5', hb, 86400)).off, 'Not available on this interval');
+});
+
+test('the chart\'s own timeframe is computed as usual; unavailable or missing data says why', () => {
+  const bars = rnd(200, 2, T0, 300), [d, p] = mp('ema', { len: 9, tf: 'M5' });
+  const st = I.calc(d, p, bars, null, 0, { span: 300, tf: 'M5', tfs: TFS_ALL });
+  run('ema', bars, { len: 9 }).o.ma.forEach((v, i) => same(st.o.ma[i], v, `bar ${i}`));
+  const dd = mp('ema', { len: 9, tf: 'D1' })[1];
+  assert.equal(I.calc(d, dd, bars, null, 0, { span: 300, tf: 'M5', tfs: ['M1', 'M5'] }).off, 'Not on this source');
+  assert.equal(I.calc(d, dd, bars, null, 0, mctx(300, 'M5', [], 86400, { mtf: { bars: [], span: 86400, ready: false, from: 0 } })).off, 'Loading\u2026');
+  const e = I.calc(d, dd, bars, null, 0, mctx(300, 'M5', [], 86400, { mtf: { bars: [], span: 86400, ready: false, err: 'x', from: 0 } }));
+  assert.equal(e.off, 'No data for this timeframe'); assert.ok(e.o.ma.every(Number.isNaN));
+});
+
+test('timeframe inputs: valid keys kept, junk dropped, waiting on by default, legend tag as TradingView writes it', () => {
+  const d = I.get('ema');
+  assert.equal(I.sanitize(d, { p: { tf: 'H1' } }).p.tf, 'H1'); assert.equal(I.sanitize(d, { p: { tf: 'H9' } }).p.tf, ''); assert.equal(I.sanitize(d, { p: {} }).p.wait, true);
+  assert.equal(I.titleOf(d, { len: 20, src: 'close', tf: 'H1' }), 'EMA \u00b7 60 20');
+  assert.deepEqual(['M5', 'H4', 'D1', 'W1'].map((tf) => I.tfTag({ tf })), [' \u00b7 5', ' \u00b7 240', ' \u00b7 1D', ' \u00b7 1W']);
+  for (const x of I.list()) assert.deepEqual(x.inputs.slice(-2).map((i) => i.k), ['tf', 'wait']);
+});
+
+test('waiting for closes: the first loaded chart bar shows a value only if a bar of that timeframe closes during it', () => {
+  const bars = rnd(12 * 30, 5, T0 + 600, 300), hb = C.aggregate(rnd(12 * 40, 5, T0 - 3600 * 5, 300), T0 - 3600 * 5, 3600, false); // chart starts 10 minutes into an hour
+  const [d, p] = mp('ema', { len: 3, tf: 'H1', wait: true });
+  const st = I.calc(d, p, bars, null, 0, mctx(300, 'M5', hb, 3600));
+  assert.ok(Number.isNaN(st.o.ma[0]), 'a stray point at the left edge');
+  const j = st.o.ma.findIndex((v) => !Number.isNaN(v)); assert.equal(bars[j].time % 3600, 3300); // the first value is on the last bar of an hour
 });
