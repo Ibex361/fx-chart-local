@@ -10,10 +10,14 @@
    Uses the page's globals (chart, cs, st, S, api, toast ...). All user text goes through textContent. */
 window.Alerts = (() => {
   const el = (tag, cls, text, on) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text ?? '', onclick: on || null });
-  const svg = (d, w = 18) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const svg = (d, w = 18, vb = '0 0 24 24', sw = 1.8) => `<svg viewBox="${vb}" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const icon = (name, w) => (name === 'alarm' ? svg(I.alarm, w, '-0.9 -0.9 25.8 25.8', 1.3) : svg(I[name], w));
   const I = {
     bell: '<path d="M6 17h12l-1.5-2V10a4.5 4.5 0 0 0-9 0v5z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    /* the circled plus of TradingView's + chip, and its "Add alert" alarm clock (measured from its Android screenshots) */
+    cplus: '<circle cx="12" cy="12" r="10.4" stroke-width="1.2"/><path d="M12 7.2v9.6M7.2 12h9.6" stroke-width="1.2"/>',
+    alarm: '<path d="M21.36 12A9.8 9.8 0 1 0 11.56 21.8"/><path d="M11.56 5.8V12.2H7.3"/><path d="M0 5.8L4.9 0.7M23.1 5.3L18.2 0.7"/><path d="M18.7 14.2V24M13.8 19.1H23.6"/>',
     edit: '<path d="M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/>',
     trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 1.8h6a2 2 0 0 0 2-1.8l1-12M9 7V4.5h6V7"/>',
     stop: '<path d="M9 5v14M15 5v14"/>',
@@ -65,13 +69,19 @@ window.Alerts = (() => {
 .al-mk:hover .al-chip,.al-mk.drag .al-chip{transform:scale(1.12)}
 .al-mk.blink .al-chip{animation:al-blink .5s steps(2,jump-none) infinite}
 @keyframes al-blink{50%{opacity:.2}}
-#al-plus{position:absolute;display:none;place-items:center;width:24px;height:24px;margin-top:-12px;padding:0;border:1px solid #4a4a4a;border-radius:4px;background:#2a2a2a;color:#dbdbdb;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-#al-plus:hover{background:#3a3a3a;color:#fff}
-.al-menu{position:fixed;z-index:30;min-width:200px;max-width:min(320px,calc(100vw - 16px));padding:6px 0;border-radius:6px;background:#1f1f1f;color:#dbdbdb;box-shadow:0 2px 12px #000c,0 0 0 1px ${LINE};font:14px/1.3 system-ui,sans-serif}
-.al-menu button{display:flex;align-items:center;gap:10px;width:100%;min-height:38px;padding:0 14px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.al-menu button:hover{background:${BAR}}.al-menu .dg{color:#f23645}.al-menu button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.al-menu kbd{margin-left:18px;font:12px system-ui,sans-serif;color:#8c8c8c}.al-menu hr{margin:6px 0;border:0;border-top:1px solid ${LINE}}
-.al-menu .hd{padding:6px 14px;font-size:12px;color:#8c8c8c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.al-menu i{display:grid;width:16px;place-items:center}
+#al-plus{position:absolute;display:none;place-items:center;padding:0;border:0;border-radius:3px 0 0 3px;background:#363a45;color:#fff;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#al-plus::before{content:'';position:absolute;inset:-6px 0 -6px -10px} /* the grab area is larger than the chip: TradingView's chip is small, a finger is not */
+#al-plus svg{display:block}
+@media (hover:hover){#al-plus:hover{filter:brightness(1.25)}}#al-plus:active{filter:brightness(1.4)}
+.al-menu{position:fixed;z-index:30;min-width:0;max-width:calc(100vw - 16px);padding:.3em 0;border:1px solid #212224;border-radius:.6em;background:#121212;color:#b8b8b8;box-shadow:0 .2em .9em #000a;line-height:1.2;-webkit-user-select:none;user-select:none}
+.al-menu button{position:relative;display:flex;align-items:center;gap:.6em;width:100%;height:2.18em;padding:0 .85em 0 .86em;border:0;background:none;color:inherit;font:inherit;text-align:left;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.al-menu button:active{background:#ffffff14}@media (hover:hover){.al-menu button:hover{background:#ffffff0f}}
+.al-menu .dg{color:#f23645}.al-menu button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media (pointer:coarse){.al-menu button::before{content:'';position:absolute;inset:-.4em 0}} /* rows keep TradingView's proportions; the touch area reaches past them */
+.al-menu kbd{margin-left:1.4em;font:inherit;font-size:.9em;color:#787878}@media (pointer:coarse){.al-menu kbd{display:none}}
+.al-menu hr{margin:.3em 0;border:0;border-top:1px solid #303030}
+.al-menu .hd{padding:.4em .91em;font-size:.85em;color:#787878;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.al-menu i{display:grid;flex:none;width:1.47em;height:1.47em;place-items:center}.al-menu i svg{width:100%;height:100%}
 #al-pops{position:fixed;z-index:25;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;width:min(360px,calc(100vw - 16px));pointer-events:none}
 .al-pop{display:flex;gap:10px;align-items:flex-start;padding:10px 6px 10px 12px;border-radius:6px;border-left:3px solid #f5a623;background:#1f1f1f;color:#dbdbdb;box-shadow:0 2px 12px #000c;font:13px/1.35 system-ui,sans-serif;pointer-events:auto}
 .al-pop>i{color:#f5a623;margin-top:1px}.al-pop div{flex:1;min-width:0;word-break:break-word}.al-pop b{display:block;font-size:14px}
@@ -100,7 +110,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
 
   /* ---------- structure ---------- */
   const wrap = $('wrap'), main = el('div'), panel = el('div'), layer = el('div'), plus = el('button', 'al-ui');
-  main.id = 'main'; panel.id = 'ap'; layer.id = 'al-layer'; plus.id = 'al-plus'; plus.type = 'button'; plus.innerHTML = svg(I.plus, 16);
+  main.id = 'main'; panel.id = 'ap'; layer.id = 'al-layer'; plus.id = 'al-plus'; plus.type = 'button'; plus.innerHTML = svg(I.cplus, 16);
   plus.setAttribute('aria-label', 'Add alert at this price');
   wrap.before(main); main.append(wrap, panel); layer.append(plus); wrap.append(layer);
   panel.innerHTML = `<div class="al-h"><b>Alerts</b><button class="al-ib" id="al-new" type="button" title="Create alert" aria-label="Create alert">${svg(I.plus)}</button><button class="al-ib" id="al-sort" type="button" title="Sorting" aria-label="Sorting">${svg(I.sort)}</button><button class="al-ib" id="al-x" type="button" title="Close" aria-label="Close">${svg(I.x)}</button></div>
@@ -115,6 +125,12 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   const fmt = (a, p = a.price) => (here(a) && candles.length ? p.toFixed(prec) : String(p));
   const busy = () => !!window.Draw?.state?.().tool; // a drawing tool is armed: the chart belongs to it
   const psw = () => chart.priceScale('right').width();
+  /* The scale's text size, its crosshair label's height (measured per size: the + chip is exactly as tall) and its colour */
+  const LABEL_H = { 10: 18, 11: 18, 12: 20, 14: 24, 16: 28, 20: 34, 24: 42 };
+  const geo = () => {
+    const o = chart.options(), f = o.layout.fontSize || 12;
+    return { f, h: LABEL_H[f] || Math.round(f * 1.72), bg: o.crosshair?.horzLine?.labelBackgroundColor || '#363a45', font: o.layout.fontFamily };
+  };
   const cond = (a) => `${OP[a.cond] || OP.cross} ${fmt(a)}`;
 
   /* ---------- server ---------- */
@@ -156,20 +172,24 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   let menuEl = null, echoAt = 0; // echoAt: when a touch long press opened the chart menu (the browser then fires its own contextmenu)
   function closeMenu() { menuEl?.remove(); menuEl = null; }
   /* items: { label, hint, icon, danger, fn } | { head } | '-'; x, y in viewport pixels */
-  function menu(items, x, y) {
+  /* The menu is TradingView's: its text is the size of the price scale's, everything else in em. Given an anchor (the +
+     chip) it opens right-aligned under it, or above it when there is no room; otherwise at x, y. */
+  function menu(items, x, y, from) {
     closeMenu();
-    const m = el('div', 'al-menu al-ui'); m.setAttribute('role', 'menu');
+    const g = geo(), m = el('div', 'al-menu al-ui'); m.setAttribute('role', 'menu');
+    m.style.font = `${g.f}px/1.2 ${g.font || 'system-ui, sans-serif'}`;
     for (const it of items) {
       if (it === '-') { m.append(el('hr')); continue; }
       if (it.head) { m.append(el('div', 'hd', it.head)); continue; }
       const b = el('button', it.danger ? 'dg' : '', '', () => { closeMenu(); it.fn(); });
       b.type = 'button'; b.setAttribute('role', 'menuitem');
-      const ic = el('i'); if (it.icon) ic.innerHTML = svg(I[it.icon], 16);
+      const ic = el('i'); if (it.icon) ic.innerHTML = icon(it.icon, 24);
       b.append(ic, el('span', '', it.label)); if (it.hint) b.append(el('kbd', '', it.hint));
       m.append(b);
     }
     document.body.append(m);
     const mw = m.offsetWidth, mh = m.offsetHeight;
+    if (from) { x = from.right - mw; y = from.bottom + mh > innerHeight - 8 ? from.top - mh : from.bottom; }
     m.style.left = `${Math.max(8, Math.min(x, innerWidth - mw - 8))}px`;
     m.style.top = `${Math.max(8, Math.min(y, innerHeight - mh - 8))}px`;
     menuEl = m;
@@ -184,7 +204,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     '-',
     { icon: 'trash', label: 'Delete alert', danger: true, fn: () => remove(a) },
   ];
-  const addItem = (price) => ({ icon: 'bell', label: `Add alert on ${key(st.sym)} at ${price}`, hint: fine ? 'Alt + A' : '', fn: () => edit(null, +price) });
+  const addItem = (price) => ({ icon: 'alarm', label: `Add alert on ${key(st.sym)} at ${price}`, hint: fine ? 'Alt + A' : '', fn: () => edit(null, +price) });
 
   /* ---------- Create / Edit alert dialog: tabs Settings, Message, Notifications ---------- */
   const dlg = el('dialog', 'ad'); dlg.id = 'al-dlg';
@@ -339,6 +359,13 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     layer.style.setProperty('--alc', S.alertColor);
     for (const t of marks.values()) t.line.applyOptions({ color: S.alertColor, lineVisible: S.alertLines });
   }
+  /* The + chip: a square as tall as the scale's crosshair label, in its colour, just left of the scale */
+  function sizePlus() {
+    const g = geo(), d = Math.round(g.h * 0.78);
+    plus.style.width = plus.style.height = `${g.h}px`; plus.style.marginTop = `${-g.h / 2}px`;
+    plus.style.right = `${psw() + 1}px`; plus.style.background = g.bg;
+    const sv = plus.firstChild; if (sv) { sv.setAttribute('width', d); sv.setAttribute('height', d); }
+  }
   function place() {
     const right = psw(), height = chart.paneSize().height, used = [];
     for (const t of marks.values()) {
@@ -349,10 +376,10 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
       let col = 0; // marks close in price step further left, so each stays grabbable
       while (used.some((u) => u.col === col && Math.abs(u.y - y) < 40)) col++;
       used.push({ y, col });
-      t.el.style.top = `${y}px`; t.el.style.right = `${right + 30 + col * 36}px`; // clear of the + button
+      t.el.style.top = `${y}px`; t.el.style.right = `${right + geo().h + 10 + col * 36}px`; // clear of the + chip
       t.el.title = `${t.a.name ? t.a.name + ' · ' : ''}${OP[t.a.cond]} ${price.toFixed(prec)}${t.a.message ? ' · ' + t.a.message : ''}`;
     }
-    plus.style.right = `${right + 2}px`;
+    sizePlus();
   }
   /* A drag moves the mark and its line; release saves. A tap on a phone opens the menu, a double-click edits. */
   function dragging(t) {
@@ -397,20 +424,33 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   let plusT = 0;
   const skip = (t) => !!t?.closest?.('.al-ui, .dw-ui, #tools, #legend button, #l-pop, #jl, #sc, #ap, dialog, #al-pops');
   const at = (cx, cy) => { const r = layer.getBoundingClientRect(), z = chart.paneSize(); return { x: cx - r.left, y: cy - r.top, w: z.width, h: z.height }; };
-  function showPlus(y, hideAfter) {
+  let crossOn = false;
+  /* TradingView puts the crosshair where a finger taps and the + beside its price label: the chart's own crosshair does it,
+     set after the chart's own touch handling has run (which would otherwise clear it). */
+  function cross(x, y) {
+    requestAnimationFrame(() => {
+      if (plus.style.display === 'none') return;
+      try {
+        const t = chart.timeScale().coordinateToTime(x) ?? candles[candles.length - 1].time;
+        chart.setCrosshairPosition(cs.coordinateToPrice(y), t, cs); crossOn = true;
+      } catch {}
+    });
+  }
+  function showPlus(y, hideAfter, x) {
     if (!candles.length) return;
     const price = cs.coordinateToPrice(y);
     if (!(price > 0)) return;
     plus.dataset.price = price.toFixed(dataPrec);
-    plus.style.top = `${y}px`; plus.style.display = 'grid';
+    sizePlus(); plus.style.top = `${y}px`; plus.style.display = 'grid';
+    if (x !== undefined) cross(x, y);
     plus.title = `Add alert on ${key(st.sym)} at ${plus.dataset.price}`;
     clearTimeout(plusT); if (hideAfter) plusT = setTimeout(hidePlus, hideAfter);
   }
-  function hidePlus() { plus.style.display = 'none'; clearTimeout(plusT); }
+  function hidePlus() { plus.style.display = 'none'; clearTimeout(plusT); if (crossOn) { crossOn = false; try { chart.clearCrosshairPosition(); } catch {} } }
   plus.onclick = () => {
-    const price = plus.dataset.price, r = plus.getBoundingClientRect();
+    const price = plus.dataset.price;
     if (!(+price > 0)) return;
-    menu([addItem(price)], r.left - 230, r.top - 4);
+    menu([addItem(price)], 0, 0, plus.getBoundingClientRect());
   };
   function chartMenu(cx, cy) {
     const { y } = at(cx, cy), price = cs.coordinateToPrice(y);
@@ -432,7 +472,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     if (skip(e.target) || busy() || drag) return;
     const t = e.touches[0], p = at(t.clientX, t.clientY);
     if (p.x < 0 || p.y < 0 || p.x >= p.w || p.y >= p.h) return;
-    tp = { cx: t.clientX, cy: t.clientY, y: p.y, moved: false, menu: false };
+    tp = { cx: t.clientX, cy: t.clientY, x: p.x, y: p.y, moved: false, menu: false };
     tp.lp = setTimeout(() => { if (tp && !tp.moved) { tp.menu = true; echoAt = performance.now(); chartMenu(tp.cx, tp.cy); } }, 500);
   }, { capture: true, passive: true });
   addEventListener('touchmove', (e) => {
@@ -443,7 +483,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   const touchEnd = (e) => {
     if (!tp) return;
     const k = tp; clearTimeout(k.lp); tp = null;
-    if (e.type === 'touchend' && !k.moved && !k.menu) showPlus(k.y, 6000);
+    if (e.type === 'touchend' && !k.moved && !k.menu) showPlus(k.y, 6000, k.x);
   };
   addEventListener('touchend', touchEnd, { capture: true, passive: true });
   addEventListener('touchcancel', touchEnd, { capture: true, passive: true });
