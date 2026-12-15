@@ -131,7 +131,7 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
   close of the bars built from live ticks with the broker's own bars, minute by minute, and ends with a verdict.
   On cTrader the chart also subscribes to the broker's live bars and takes the forming candle's open, high and low
   from them (close and volume stay on the ticks); the tool shows the result with and without them.
-- Alerts (modelled on TradingView): tap the chart, then the + beside the price axis, or right-click the
+- Alerts (modelled on TradingView): press and hold the chart for the crosshair and the + beside the price axis, then tap the +, or right-click the
   chart (mouse only) ("Add alert on EURUSD at 1.10623"), or Alt+A. They work over any drawing. The Create alert dialog has Settings
   (condition crossing / up / down, value, trigger only once or once per minute, expiration), Message (name, text with
   {{ticker}}, {{close}} ... placeholders) and Notifications (phone, pop-up, sound). Each alert is a dashed line with a

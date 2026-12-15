@@ -465,25 +465,27 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   }, { capture: true, passive: true });
   wrap.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !e.relatedTarget?.closest?.('.al-ui')) hidePlus(); });
 
-  let tp = null; // the touch in progress: a tap shows the +, a move is the chart's or a drawing's
+  let tp = null; // the touch in progress: a press and hold shows the crosshair and the + (never the menu: that is the +'s), a tap hides them, a move is the chart's or a drawing's
   addEventListener('touchstart', (e) => {
-    touchAt = performance.now(); tp = null;
+    touchAt = performance.now(); if (tp) clearTimeout(tp.lp); tp = null;
     if (e.touches.length !== 1) return hidePlus();
     if (skip(e.target) || busy() || drag) return;
     const t = e.touches[0], p = at(t.clientX, t.clientY);
     if (p.x < 0 || p.y < 0 || p.x >= p.w || p.y >= p.h) return;
-    tp = { cx: t.clientX, cy: t.clientY, x: p.x, y: p.y, moved: false };
+    tp = { cx: t.clientX, cy: t.clientY, x: p.x, y: p.y, moved: false, shown: false };
+    tp.lp = setTimeout(() => { if (tp && !tp.moved) { tp.shown = true; showPlus(tp.y, 6000, tp.x); } }, 450); // as on TradingView: hold to get the crosshair and the +
   }, { capture: true, passive: true });
   addEventListener('touchmove', (e) => {
     const t = e.touches[0];
     if (!tp || !t || tp.moved || Math.hypot(t.clientX - tp.cx, t.clientY - tp.cy) < 8) return;
-    tp.moved = true; hidePlus();
+    tp.moved = true; clearTimeout(tp.lp); hidePlus();
   }, { capture: true, passive: true });
   const touchEnd = (e) => {
     touchAt = performance.now();
     if (!tp) return;
-    const k = tp; tp = null;
-    if (e.type === 'touchend' && !k.moved) showPlus(k.y, 6000, k.x);
+    const k = tp; clearTimeout(k.lp); tp = null;
+    if (k.shown) cross(k.x, k.y); // lifting the finger must not take the crosshair away
+    else if (e.type === 'touchend' && !k.moved) hidePlus(); // a plain tap dismisses it
   };
   addEventListener('touchend', touchEnd, { capture: true, passive: true });
   addEventListener('touchcancel', touchEnd, { capture: true, passive: true });
