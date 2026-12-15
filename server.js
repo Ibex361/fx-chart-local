@@ -14,7 +14,7 @@ import { createBarCache } from './barcache.js';
 import { createGate, createLast } from './startup.js';
 import { createNotifier } from './notify.js';
 import { createThrottle } from './backpressure.js';
-import { createAlertBook, arm, fields } from './alerts.js';
+import { createAlertBook, createLog, arm, fields, render } from './alerts.js';
 import { createWatchFeed } from './watchfeed.js';
 import './public/watchlist.js'; // the list model, shared with the page: what is saved is what it can read
 
@@ -136,6 +136,11 @@ try {
 } catch { log('alerts.json unreadable, starting empty'); }
 const book = createAlertBook(saved); // indexed by src:symbol, see alerts.js
 const saveAlerts = () => writeFileSync(AFILE, JSON.stringify(book.list()));
+const LFILE = here('./alerts-log.json'); // the Alerts log: what fired, newest 500
+let firedSaved = [];
+try { if (existsSync(LFILE)) firedSaved = JSON.parse(readFileSync(LFILE, 'utf8')); } catch { log('alerts-log.json unreadable, starting empty'); }
+const fired = createLog(Array.isArray(firedSaved) ? firedSaved : []);
+const saveLog = () => writeFileSync(LFILE, JSON.stringify(fired.list()));
 
 const notifier = createNotifier(); // see notify.js; creates the channel now
 
@@ -143,14 +148,25 @@ function checkAlerts(src, sym, bid, ts) {
   const hits = book.take(src, sym, bid);
   if (!hits.length) return;
   const age = ts ? `${Date.now() - ts} ms` : 'unknown';
-  for (const { alert: a, dir } of hits) {
+  let logged = false;
+  for (const { alert: a, dir, expired } of hits) {
     if (a.status !== 'active') release(src, sym);
-    const text = `${sym} ${dir > 0 ? 'rose to' : 'fell to'} ${a.price} (${providers.get(src).label})${a.note ? ` · ${a.note}` : ''}`;
-    notifier.send(text, (ms) => log(`alert ${sym} ${a.price}: tick age ${age}, phone notification ${ms} ms`));
+    if (expired) { broadcast({ alerts: true }); continue; } // past its expiration: stopped, nothing to announce
+    const text = render(a, { close: bid, exchange: providers.get(src).label });
+    if (a.push !== false) notifier.send(text, (ms) => log(`alert ${sym} ${a.price}: tick age ${age}, phone notification ${ms} ms`), { title: a.name || 'Price alert' });
     broadcast({ alert: a, text });
+    fired.add({ t: Date.now(), id: a.id, src, symbol: sym, price: a.price, cond: a.cond, dir, bid, name: a.name, text }); logged = true;
   }
   saveAlerts(); // after notifying: disk writes never delay an alert
+  if (logged) saveLog();
 }
+/* Expiration also stops an alert on a quiet market, where no price arrives to notice it */
+setInterval(() => {
+  const gone = book.sweep();
+  if (!gone.length) return;
+  for (const a of gone) release(a.src, a.symbol);
+  saveAlerts(); broadcast({ alerts: true });
+}, 30000).unref();
 
 /* ---------- Watchlists (saved here, so every browser on the phone sees the same lists) ---------- */
 const WFILE = here('./watchlists.json');
@@ -274,6 +290,10 @@ const server = http.createServer(async (req, res) => {
       case '/api/alerts': {
         const quote = (a) => quotes.get(`${a.src}:${a.symbol}`)?.b;
         const found = () => { const a = book.get(q.get('id')); if (!a) throw fail('Alert no longer exists', 404); return a; };
+        if (q.get('log')) { // the Alerts log
+          if (req.method === 'DELETE') { fired.clear(); saveLog(); }
+          return json(res, 200, fired.list().reverse());
+        }
         let changed;
         if (req.method === 'POST') {
           const body = await readBody(req), p = await useReady(body.src), n = norm(body.symbol), o = fields(body);
@@ -283,10 +303,13 @@ const server = http.createServer(async (req, res) => {
         } else if (req.method === 'PATCH') {
           const o = fields(await readBody(req)), a = found(), was = a.status === 'active';
           const rearm = (o.price !== undefined && o.price !== a.price) || (o.cond && o.cond !== a.cond) || (o.status === 'active' && !was);
-          if (o.status === 'active') use(a.src);
+          const stopped = a.status === 'triggered' || a.status === 'expired';
+          const revive = o.status === 'active' ? !was : o.status === undefined && stopped && rearm; // moving a fired alert sets it again
+          if (revive) use(a.src);
           Object.assign(a, o);
-          if (rearm) { arm(a, quote(a)); delete a.firedAt; }
-          if (rearm && o.status === undefined && a.status === 'triggered') a.status = 'active'; // moving a fired alert sets it again
+          if (revive) a.status = 'active';
+          if (a.status === 'active' && a.expires && a.expires <= Date.now()) a.expires = null; // restarted after it expired: open-ended
+          if (rearm || revive) { arm(a, quote(a)); delete a.firedAt; }
           book.reindex(a);
           if (!was && a.status === 'active') retain(a.src, a.symbol);
           if (was && a.status !== 'active') release(a.src, a.symbol);
@@ -335,7 +358,8 @@ wss.on('connection', (c) => {
   c.on('close', () => { c.seq++; throttle.drop(c); feed.drop(c); if (c.sym) release(c.src, c.sym, true); c.sym = null; });
 });
 
-/* Resume watching the symbols that still have alerts */
+/* Resume watching the symbols that still have alerts (those that expired while the server was off stop first) */
+book.sweep();
 for (const a of book.list()) {
   if (a.status !== 'active') continue;
   try { use(a.src); retain(a.src, a.symbol); } catch (e) { log(`pausing alert: ${e.message}`); a.status = 'paused'; book.reindex(a); }

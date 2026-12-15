@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 31,
+    "revision": 32,
     "updated": "2026-12-15",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -253,6 +253,13 @@
       "title": "Indicators can calculate on another timeframe (Calculation > Timeframe)",
       "decision": "Every indicator ends with TradingView's Calculation group: Timeframe (Chart or any timeframe of the source, higher or lower than the chart) and Wait for timeframe closes (default on). Another timeframe uses that timeframe's own broker bars, never rebuilt from the chart's bars: one live series per timeframe in public/mtf.js, loaded with pri=low, saved in IndexedDB, extended by ticks, re-read every 30 s and after each new bar, dropped when no indicator uses it. Mapping follows request.security with lookahead off: a bar's value shows once that bar has closed; wait on draws only on the chart bar where it confirms, off carries the last value and the newest chart bar shows the developing one. A lower timeframe gives its last intrabar value and reaches back at most 15000 bars. The legend title carries the timeframe tag (60 = 1 hour). Maths in indicators.js (mapMtf), incremental like the rest.",
       "rationale": "A 20-hour EMA must show on any chart, as in TradingView, and stay live. Tests: test/indicators.test.mjs, test/mtf.test.mjs."
+    },
+    "alerts_ui": {
+      "status": "active",
+      "since_revision": 32,
+      "title": "Alerts imitate TradingView and never compete with drawings",
+      "decision": "Ways in: the + beside the price axis (follows the mouse, or shows at a tapped height), right-click or long press on the chart, Alt+A, the Alerts panel; all open the Create alert dialog (Settings, Message, Notifications). On the chart each active alert is a dashed line with a bell mark: drag to move, double-click to edit, tap or right-click for the menu; a fired alert blinks. The panel is TradingView's manager: status text, stop, restart, edit, delete, sort, and a Log of firings (alerts-log.json, newest 500). Fields: condition, value, trigger (only once or once per minute), expiration (expired alerts stop and are reported once), name, message placeholders, push, pop-up, sound. Line colour and visibility are the Alerts tab in Settings. Every alert control sits in the .al-ui layer, which drawings never hit-test, and touches are read on the window in the capture phase ahead of the drawing layer. A touch long press sets its own echo guard; a mouse right-click is never held back.",
+      "rationale": "User requirement: 1:1 with TradingView. Adding an alert over a drawing used to fail because the drawing layer took the touch first. Researched from TradingView's help centre (Introduction, Manage alerts, Configure alerts); Advanced Charts ships no alert UI, so none could be copied. Tests: test/alerts.test.mjs, test/notify.test.mjs, test/appearance.test.mjs."
     }
   }
 }

@@ -1,6 +1,7 @@
 node_modules
 .env
 alerts.json
+alerts-log.json
 live-check.mjs
 capital-status.mjs
 reports/

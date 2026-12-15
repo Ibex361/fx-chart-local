@@ -82,3 +82,10 @@ test('every listed timezone and date format is usable', () => {
   for (const zone of A.TIMEZONES) assert.ok(Number.isFinite(A.parts(T, zone).h), zone);
   for (const f of A.DATE_FORMATS) assert.doesNotMatch(A.date(A.parts(T, 'UTC'), f), /undefined|[yMd]{2}/);
 });
+
+test('Alerts tab settings: lines on by default, colour validated', () => {
+  assert.equal(D.alertLines, true); assert.equal(D.alertColor, '#f5a623');
+  const s = A.sanitize({ alertLines: false, alertColor: '#ABCDEF' });
+  assert.equal(s.alertLines, false); assert.equal(s.alertColor, '#abcdef');
+  assert.equal(A.sanitize({ alertColor: 'orange' }).alertColor, '#f5a623');
+});

@@ -1,77 +1,149 @@
 'use strict';
-/* Alerts UI: draggable handles on the chart, a "+" beside the price scale, the alerts panel and the editor.
-   Uses the page's globals (chart, cs, st, api, toast ...). All user text goes through textContent. */
+/* Alerts UI, modelled on TradingView's Supercharts (research and decisions: alerts_ui in chart_project_rules_and_context.json).
+   - Ways in: the + that follows the cursor beside the price scale, right-click or long-press on the chart ("Add alert on
+     EURUSD at 1.10623"), Alt+A, the Alerts panel. All of them open the Create alert dialog (Settings, Message, Notifications).
+   - On the chart: a dashed line and a bell mark per active alert. Drag the mark to move the alert, double-click it to edit,
+     right-click or tap it for the menu. A fired alert's mark blinks.
+   - The panel is TradingView's manager: status text, stop / restart / edit / delete, sorting, and the Log of firings.
+   Every control here sits in the .al-ui layer, which the drawing tools never hit-test, and touches are read on the window in
+   the capture phase, ahead of the drawing layer, so a drawing under the finger or the + can never block an alert.
+   Uses the page's globals (chart, cs, st, S, api, toast ...). All user text goes through textContent. */
 window.Alerts = (() => {
   const el = (tag, cls, text, on) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text ?? '', onclick: on || null });
-  const COND = { cross: 'Crossing', up: 'Crossing up', down: 'Crossing down' };
-  const ICON = { cross: '↕', up: '↑', down: '↓' };
+  const svg = (d, w = 18) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const I = {
+    bell: '<path d="M6 17h12l-1.5-2V10a4.5 4.5 0 0 0-9 0v5z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    edit: '<path d="M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/>',
+    trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 1.8h6a2 2 0 0 0 2-1.8l1-12M9 7V4.5h6V7"/>',
+    stop: '<path d="M9 5v14M15 5v14"/>',
+    play: '<path d="M8 5l11 7-11 7z"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    sort: '<path d="M8 5v14M5 16l3 3 3-3M16 19V5M13 8l3-3 3 3"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  };
+  const OP = { cross: 'Crossing', up: 'Crossing Up', down: 'Crossing Down' };
+  /* TradingView's alert states and their colours */
+  const STATUS = { active: ['Active', '#089981'], triggered: ['Stopped — Triggered', '#f57c00'], paused: ['Stopped manually', '#8c8c8c'], expired: ['Stopped — Expired', '#f23645'] };
+  const SORTS = {
+    ticker: ['Ticker', (a, b) => a.symbol.localeCompare(b.symbol)],
+    name: ['Name', (a, b) => (a.name || a.symbol).localeCompare(b.name || b.symbol)],
+    message: ['Message', (a, b) => (a.message || '').localeCompare(b.message || '')],
+    created: ['Date created', (a, b) => (b.created || 0) - (a.created || 0)],
+    triggered: ['Time triggered', (a, b) => (b.firedAt || 0) - (a.firedAt || 0)],
+  };
+  const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  const dtf = new Intl.DateTimeFormat(undefined, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const fine = matchMedia('(pointer: fine)').matches; // a mouse: shortcut hints make sense
+  const BAR = '#2e2e2e', LINE = '#3d3d3d';
+
   document.head.append(el('style', '', `
 #main{display:flex;flex:1;min-height:0;flex-direction:column}
-#ap{display:none;flex-direction:column;height:42%;border-top:1px solid var(--ln);background:#131720}
+#ap{display:none;flex-direction:column;height:46%;border-top:1px solid ${LINE};background:#1f1f1f;color:#dbdbdb;--mut:#8c8c8c;--ln:${LINE}}
 #ap.open{display:flex}
-@media (min-width:760px){#main{flex-direction:row}#ap{height:auto;width:320px;border:0;border-left:1px solid var(--ln)}}
-.ah{display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--ln)}.ah b{flex:1}
-#al-list{overflow:auto;flex:1}
-.row{display:flex;gap:4px;align-items:center;padding:7px 8px;border-bottom:1px solid var(--ln);cursor:pointer}
-.row>div{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.row small{display:block;color:var(--mut);overflow:hidden;text-overflow:ellipsis}
-.row.off>div{opacity:.5}.row button{min-width:36px;height:36px;background:none;border:0}
-.empty{padding:20px;text-align:center;color:var(--mut)}
-#al-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:4}
-.dot,#al-plus{position:absolute;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
-.dot{width:36px;height:36px;margin-top:-18px;display:grid;place-items:center;cursor:ns-resize}
-.dot::after{content:'';width:10px;height:10px;border-radius:50%;background:#f5a623;box-shadow:0 0 0 2px var(--bg);transition:transform .1s}
-.dot:hover::after,.dot.sel::after{transform:scale(1.3)}.dot.drag::after{transform:scale(1.6)}
-#al-menu{position:absolute;display:none;pointer-events:auto;align-items:center;gap:2px;padding:3px 3px 3px 10px;background:#1b1f27;border:1px solid var(--ln);border-radius:8px;box-shadow:0 4px 14px #0008;white-space:nowrap}
-#al-menu span{max-width:150px;overflow:hidden;text-overflow:ellipsis;margin-right:6px}#al-menu button{width:36px;height:34px;border:0;background:none}
-#al-plus{display:none;width:28px;height:28px;margin-top:-14px;padding:0;border-radius:50%;background:#2962ff;border:0;font-size:18px}
-#al-dlg label>*:last-child{width:170px}#al-dlg select{background:#1b1f27;color:var(--fg);border:1px solid var(--ln);border-radius:6px;padding:6px}
-#al-dlg .ah{border:0;padding:8px 0 0;justify-content:flex-end}`));
+@media (min-width:760px){#main{flex-direction:row}#ap{height:auto;width:340px;border:0;border-left:1px solid ${LINE}}}
+#ap button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.al-h{display:flex;align-items:center;gap:2px;flex:none;height:48px;padding:0 6px 0 14px}.al-h b{flex:1;font-size:16px;font-weight:600}
+.al-ib{display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:6px;background:none;cursor:pointer}.al-ib:hover{background:${BAR}}
+.al-tabs{display:flex;gap:6px;flex:none;padding:0 10px;border-bottom:1px solid ${LINE}}
+.al-tabs button{height:34px;padding:0 6px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);cursor:pointer}
+.al-tabs button[aria-selected=true]{color:#dbdbdb;border-bottom-color:#dbdbdb}
+#al-list{flex:1;overflow:auto;overscroll-behavior:contain}
+.al-row{display:flex;align-items:center;gap:2px;padding:8px 4px 8px 14px;border-bottom:1px solid #2a2a2a;cursor:pointer;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.al-row:hover{background:#262626}.al-row.off .al-ri{opacity:.75}
+.al-ri{flex:1;min-width:0}.al-ri>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.al-ri b{font-weight:600}.al-ri .c{margin-left:6px;font-weight:400;color:#b8b8b8}
+.al-st{margin-top:1px;font-size:12px}.al-sub{margin-top:1px;font-size:12px;color:var(--mut)}
+.al-row .al-ib{width:32px;height:32px;color:#b8b8b8}.al-row .al-ib:hover{color:#fff}
+.al-empty{padding:28px 20px;text-align:center;color:var(--mut)}
+#al-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:4;--alc:#f5a623}
+.al-ui{pointer-events:auto}
+.al-mk{position:absolute;width:40px;height:40px;margin-top:-20px;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:ns-resize}
+.al-chip{display:grid;place-items:center;width:26px;height:20px;border-radius:4px;background:var(--alc);color:#131722;box-shadow:0 0 0 2px var(--chart-bg,#0f0f0f);transition:transform .1s}
+.al-mk:hover .al-chip,.al-mk.drag .al-chip{transform:scale(1.12)}
+.al-mk.blink .al-chip{animation:al-blink .5s steps(2,jump-none) infinite}
+@keyframes al-blink{50%{opacity:.2}}
+#al-plus{position:absolute;display:none;place-items:center;width:24px;height:24px;margin-top:-12px;padding:0;border:1px solid #4a4a4a;border-radius:4px;background:#2a2a2a;color:#dbdbdb;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#al-plus:hover{background:#3a3a3a;color:#fff}
+.al-menu{position:fixed;z-index:30;min-width:200px;max-width:min(320px,calc(100vw - 16px));padding:6px 0;border-radius:6px;background:#1f1f1f;color:#dbdbdb;box-shadow:0 2px 12px #000c,0 0 0 1px ${LINE};font:14px/1.3 system-ui,sans-serif}
+.al-menu button{display:flex;align-items:center;gap:10px;width:100%;min-height:38px;padding:0 14px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.al-menu button:hover{background:${BAR}}.al-menu .dg{color:#f23645}.al-menu button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.al-menu kbd{margin-left:18px;font:12px system-ui,sans-serif;color:#8c8c8c}.al-menu hr{margin:6px 0;border:0;border-top:1px solid ${LINE}}
+.al-menu .hd{padding:6px 14px;font-size:12px;color:#8c8c8c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.al-menu i{display:grid;width:16px;place-items:center}
+#al-pops{position:fixed;z-index:25;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;width:min(360px,calc(100vw - 16px));pointer-events:none}
+.al-pop{display:flex;gap:10px;align-items:flex-start;padding:10px 6px 10px 12px;border-radius:6px;border-left:3px solid #f5a623;background:#1f1f1f;color:#dbdbdb;box-shadow:0 2px 12px #000c;font:13px/1.35 system-ui,sans-serif;pointer-events:auto}
+.al-pop>i{color:#f5a623;margin-top:1px}.al-pop div{flex:1;min-width:0;word-break:break-word}.al-pop b{display:block;font-size:14px}
+dialog.ad{--ln:#4a4a4a;--fg:#dbdbdb;--mut:#8c8c8c;width:min(460px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 32px);margin:auto;padding:0;border:0;border-radius:8px;background:#1f1f1f;color:var(--fg);font:14px/1.3 system-ui,sans-serif;box-shadow:0 8px 24px #0009;overflow:hidden}
+dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{background:#00000059}
+.ad button,.ad select,.ad input,.ad textarea{font:inherit;color:var(--fg);-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.ad :focus-visible{outline:2px solid #2962ff;outline-offset:1px}
+.ad-h{display:flex;align-items:center;justify-content:space-between;flex:none;height:56px;padding:0 10px 0 20px;border-bottom:1px solid ${LINE}}.ad-h h2{margin:0;font-size:18px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ad-x{display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:8px;background:none;cursor:pointer}.ad-x:hover{background:${BAR}}
+.ad-tabs{display:flex;gap:14px;flex:none;padding:0 20px;border-bottom:1px solid ${LINE}}
+.ad-tabs button{height:40px;padding:0 2px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);cursor:pointer}
+.ad-tabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--fg)}
+.ad-c{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px 20px 14px}
+.ad-r{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;min-height:52px}.ad-r>label:first-child{flex:0 0 96px;margin:0;color:var(--mut)}
+.ad-v{flex:1 1 200px;display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}.ad-v small{color:var(--mut)}
+.ad select,.ad input[type=number],.ad input[type=text],.ad input[type=datetime-local],.ad textarea{width:100%;min-height:36px;padding:0 10px;border:1px solid var(--ln);border-radius:6px;background:#1f1f1f}
+.ad textarea{padding:8px 10px;min-height:92px;resize:vertical}.ad-v input[type=datetime-local]{flex:1 1 180px;width:auto}
+.ad-r.col{flex-direction:column;align-items:stretch;padding:6px 0}.ad-r.col>label:first-child{flex:none}.ad-hint{margin:0 0 6px;font-size:12px;color:var(--mut)}
+.ad-ck{display:flex;align-items:center;justify-content:flex-start;gap:10px;flex:1 1 auto;margin:0;min-height:48px;cursor:pointer}.ad-ck small{display:block}
+.ad input[type=checkbox]{appearance:none;-webkit-appearance:none;flex:none;width:18px;height:18px;margin:0;border:1px solid #707070;border-radius:4px;background:none;cursor:pointer}
+.ad input[type=checkbox]:checked{border-color:#dbdbdb;background:#dbdbdb url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%230f0f0f' stroke-width='2'%3E%3Cpath d='M4 9.5l3.2 3L14 5.8'/%3E%3C/svg%3E") center/16px no-repeat}
+.ad-f{display:flex;align-items:center;gap:10px;flex:none;padding:12px 20px;border-top:1px solid ${LINE}}.ad-err{flex:1;min-width:0;color:#f23645;font-size:13px}
+.ad-f button{height:36px;padding:0 16px;border:1px solid var(--ln);border-radius:8px;background:none;cursor:pointer}.ad-f button:hover{background:${BAR}}
+.ad .ad-ok,.ad .ad-ok:hover{border-color:#f2f2f2;background:#f2f2f2;color:#0f0f0f;min-width:72px}
+@media (max-width:520px){dialog.ad{width:100vw;height:100dvh;max-height:none;border-radius:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}.ad-c{padding:4px 14px 12px}.ad-f,.ad-tabs{padding-left:14px;padding-right:14px}.ad-h{padding-left:14px}}`));
 
-  const wrap = $('wrap'), main = el('div'), panel = el('div'), layer = el('div'), plus = el('button', '', '+');
-  main.id = 'main'; panel.id = 'ap'; layer.id = 'al-layer'; plus.id = 'al-plus'; plus.title = 'Add alert at this price';
+  /* ---------- structure ---------- */
+  const wrap = $('wrap'), main = el('div'), panel = el('div'), layer = el('div'), plus = el('button', 'al-ui');
+  main.id = 'main'; panel.id = 'ap'; layer.id = 'al-layer'; plus.id = 'al-plus'; plus.type = 'button'; plus.innerHTML = svg(I.plus, 16);
+  plus.setAttribute('aria-label', 'Add alert at this price');
   wrap.before(main); main.append(wrap, panel); layer.append(plus); wrap.append(layer);
-  panel.innerHTML = `<div class="ah"><b>Alerts</b><button id="al-scope"></button><button id="al-new">+ New</button><button id="al-x" aria-label="Close">✕</button></div><div id="al-list"></div>`;
-  const dlg = el('dialog'); dlg.id = 'al-dlg';
-  dlg.innerHTML = `<b></b>
-<label>Condition<select name="cond">${Object.entries(COND).map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>
-<label>Price<input name="price" type="number" step="any" inputmode="decimal"></label>
-<label>Trigger<select name="repeat"><option value="">Only once</option><option value="1">Every time (max 1/min)</option></select></label>
-<label>Note<input name="note" maxlength="140" placeholder="Optional"></label>
-<div class="ah"><button data-a="no">Cancel</button><button data-a="ok" class="on">Save</button></div>`;
-  document.body.append(dlg);
-  const menu = el('div'), about = el('span'); menu.id = 'al-menu'; layer.append(menu);
-  let picked = null; // the dot whose toolbar is open
-  const pick = (t) => { picked?.tag.classList.remove('sel'); picked = t; t?.tag.classList.add('sel'); place(); };
-  const tool = (icon, title, fn) => { const b = el('button', '', icon, () => { const a = picked.a; pick(null); fn(a); }); b.title = title; b.setAttribute('aria-label', title); return b; };
-  menu.append(about, tool('✎', 'Edit alert', (a) => edit(a)), tool('⏸', 'Pause alert', (a) => send('PATCH', a.id, { status: 'paused' })), tool('🗑', 'Delete alert', (a) => remove(a)));
-  addEventListener('pointerdown', (e) => { if (picked && !menu.contains(e.target) && e.target !== picked.tag) pick(null); }, true);
-  const field = (n) => dlg.querySelector(`[name=${n}]`);
+  panel.innerHTML = `<div class="al-h"><b>Alerts</b><button class="al-ib" id="al-new" type="button" title="Create alert" aria-label="Create alert">${svg(I.plus)}</button><button class="al-ib" id="al-sort" type="button" title="Sorting" aria-label="Sorting">${svg(I.sort)}</button><button class="al-ib" id="al-x" type="button" title="Close" aria-label="Close">${svg(I.x)}</button></div>
+<div class="al-tabs" role="tablist"><button type="button" role="tab" data-v="alerts">Alerts</button><button type="button" role="tab" data-v="log">Log</button></div><div id="al-list"></div>`;
+  const pops = el('div'); pops.id = 'al-pops'; document.body.append(pops);
 
-  let list = [], all = false, drag = null, seq = 0;
-  const tags = new Map(); // id -> { a, line, tag }
+  let list = [], logList = [], view = 'alerts', drag = null, seq = 0, onlyHere = false, sortBy = read('al.sort', 'created');
+  if (!SORTS[sortBy]) sortBy = 'created';
+  const marks = new Map(); // id -> { a, line, el }
+  const blink = new Map(); // id -> time until its mark stops blinking
   const here = (a) => a.src === st.src && a.symbol === key(st.sym);
   const fmt = (a, p = a.price) => (here(a) && candles.length ? p.toFixed(prec) : String(p));
+  const busy = () => !!window.Draw?.state?.().tool; // a drawing tool is armed: the chart belongs to it
+  const psw = () => chart.priceScale('right').width();
+  const cond = (a) => `${OP[a.cond] || OP.cross} ${fmt(a)}`;
 
   /* ---------- server ---------- */
   async function refresh() {
     const n = ++seq;
     try { const l = await api('/api/alerts'); if (n === seq) { list = l; render(); } } catch {}
+    if (view === 'log' && panel.classList.contains('open')) refreshLog();
   }
+  async function refreshLog() { try { logList = await api('/api/alerts?log=1'); if (view === 'log') renderList(); } catch {} }
   async function send(method, id, body) {
     try {
       await api('/api/alerts' + (id ? `?id=${id}` : ''), { method, body: body && JSON.stringify(body) });
       return true;
     } catch (e) { toast(e.message); return false; } finally { await refresh(); }
   }
+  const FIELDS = ['cond', 'price', 'repeat', 'expires', 'name', 'message', 'push', 'popup', 'sound'];
+  const copy = (a) => Object.fromEntries(FIELDS.map((k) => [k, a[k]]));
   async function create(a) {
-    if (await send('POST', '', a)) toast(`Alert set: ${a.symbol} ${a.price}`);
+    if (await send('POST', '', a)) toast(`Alert created: ${a.symbol} ${OP[a.cond] || OP.cross} ${a.price}`);
   }
   async function remove(a) {
     if (await send('DELETE', a.id)) toast('Alert deleted', 'Undo', async () => {
-      if (!(await send('POST', '', a))) return;
-      if (a.status !== 'active') send('PATCH', list[list.length - 1].id, { status: 'paused' });
+      if (!(await send('POST', '', { src: a.src, symbol: a.symbol, ...copy(a), expires: a.expires > Date.now() ? a.expires : null }))) return;
+      if (a.status === 'paused') send('PATCH', list[list.length - 1].id, { status: 'paused' });
     });
+  }
+  const stop = (a) => send('PATCH', a.id, { status: 'paused' });
+  async function restart(a) {
+    if (a.status === 'expired' || (a.expires && a.expires <= Date.now())) toast('Restarted without an expiration');
+    return send('PATCH', a.id, { status: 'active' });
   }
   async function move(a, price) {
     const old = a.price;
@@ -79,25 +151,113 @@ window.Alerts = (() => {
     if (await send('PATCH', a.id, { price })) toast(`Alert moved to ${price}`, 'Undo', () => send('PATCH', a.id, { price: old }));
   }
 
-  /* ---------- editor ---------- */
-  function edit(a) {
-    const price = a?.price ?? candles[candles.length - 1]?.close;
-    if (!price) return toast('Wait for the chart to load');
-    const t = a || { src: st.src, symbol: key(st.sym), cond: 'cross', repeat: false, note: '' };
-    dlg.querySelector('b').textContent = `${a ? 'Edit' : 'New'} alert · ${t.symbol}`;
-    field('cond').value = t.cond; field('price').value = a ? price : price.toFixed(dataPrec);
-    field('repeat').value = t.repeat ? '1' : ''; field('note').value = t.note;
-    dlg.querySelector('[data-a=no]').onclick = () => dlg.close();
-    dlg.querySelector('[data-a=ok]').onclick = () => {
-      const o = { cond: field('cond').value, price: +field('price').value, repeat: !!field('repeat').value, note: field('note').value.trim() };
-      if (!(o.price > 0)) return toast('Enter a price');
+  /* ---------- menus (TradingView's context menu look) ---------- */
+  let menuEl = null, echoAt = 0; // echoAt: when a touch long press opened the chart menu (the browser then fires its own contextmenu)
+  function closeMenu() { menuEl?.remove(); menuEl = null; }
+  /* items: { label, hint, icon, danger, fn } | { head } | '-'; x, y in viewport pixels */
+  function menu(items, x, y) {
+    closeMenu();
+    const m = el('div', 'al-menu al-ui'); m.setAttribute('role', 'menu');
+    for (const it of items) {
+      if (it === '-') { m.append(el('hr')); continue; }
+      if (it.head) { m.append(el('div', 'hd', it.head)); continue; }
+      const b = el('button', it.danger ? 'dg' : '', '', () => { closeMenu(); it.fn(); });
+      b.type = 'button'; b.setAttribute('role', 'menuitem');
+      const ic = el('i'); if (it.icon) ic.innerHTML = svg(I[it.icon], 16);
+      b.append(ic, el('span', '', it.label)); if (it.hint) b.append(el('kbd', '', it.hint));
+      m.append(b);
+    }
+    document.body.append(m);
+    const mw = m.offsetWidth, mh = m.offsetHeight;
+    m.style.left = `${Math.max(8, Math.min(x, innerWidth - mw - 8))}px`;
+    m.style.top = `${Math.max(8, Math.min(y, innerHeight - mh - 8))}px`;
+    menuEl = m;
+  }
+  addEventListener('pointerdown', (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+  addEventListener('resize', closeMenu);
+  const alertItems = (a) => [
+    { head: `${a.name || a.symbol} · ${cond(a)}` },
+    { icon: 'edit', label: 'Edit alert…', fn: () => edit(a) },
+    a.status === 'active' ? { icon: 'stop', label: 'Stop alert', fn: () => stop(a) } : { icon: 'play', label: 'Restart alert', fn: () => restart(a) },
+    '-',
+    { icon: 'trash', label: 'Delete alert', danger: true, fn: () => remove(a) },
+  ];
+  const addItem = (price) => ({ icon: 'bell', label: `Add alert on ${key(st.sym)} at ${price}`, hint: fine ? 'Alt + A' : '', fn: () => edit(null, +price) });
+
+  /* ---------- Create / Edit alert dialog: tabs Settings, Message, Notifications ---------- */
+  const dlg = el('dialog', 'ad'); dlg.id = 'al-dlg';
+  dlg.innerHTML = `<div class="ad-h"><h2></h2><button type="button" class="ad-x" aria-label="Close">${svg(I.x)}</button></div>
+<div class="ad-tabs" role="tablist"><button type="button" role="tab" data-t="s">Settings</button><button type="button" role="tab" data-t="m">Message</button><button type="button" role="tab" data-t="n">Notifications</button></div>
+<div class="ad-c">
+<div data-p="s">
+<div class="ad-r"><label>Symbol</label><div class="ad-v"><span data-f="sym"></span><small data-f="src"></small></div></div>
+<div class="ad-r"><label for="ad-cond">Condition</label><div class="ad-v"><select id="ad-cond" name="cond">${Object.entries(OP).map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div></div>
+<div class="ad-r"><label for="ad-price">Value</label><div class="ad-v"><input id="ad-price" name="price" type="number" step="any" inputmode="decimal"></div></div>
+<div class="ad-r"><label for="ad-trig">Trigger</label><div class="ad-v"><select id="ad-trig" name="repeat"><option value="">Only once</option><option value="1">Once per minute</option></select></div></div>
+<div class="ad-r"><label>Expiration</label><div class="ad-v"><label class="ad-ck"><input type="checkbox" name="open"><span>Open-ended alert</span></label><input type="datetime-local" name="expires" aria-label="Expiration date and time"></div></div>
+</div>
+<div data-p="m" hidden>
+<div class="ad-r col"><label for="ad-name">Alert name</label><input id="ad-name" name="name" type="text" maxlength="100" autocomplete="off"></div>
+<div class="ad-r col"><label for="ad-msg">Message</label><textarea id="ad-msg" name="message" maxlength="500"></textarea><p class="ad-hint">Placeholders: {{ticker}} {{close}} {{exchange}} {{time}}</p></div>
+</div>
+<div data-p="n" hidden>
+<label class="ad-ck"><input type="checkbox" name="push"><span>Notify on phone<small class="ad-hint">Termux notification with sound</small></span></label>
+<label class="ad-ck"><input type="checkbox" name="popup"><span>Show pop-up</span></label>
+<label class="ad-ck"><input type="checkbox" name="sound"><span>Play sound</span></label>
+</div>
+</div>
+<div class="ad-f"><span class="ad-err" role="alert"></span><button type="button" data-a="no">Cancel</button><button type="button" data-a="ok" class="ad-ok">Create</button></div>`;
+  document.body.append(dlg);
+  const F = (n) => dlg.querySelector(`[name=${n}]`), T = (f) => dlg.querySelector(`[data-f=${f}]`), err = dlg.querySelector('.ad-err');
+  const tabTo = (t) => {
+    for (const b of dlg.querySelectorAll('.ad-tabs button')) b.setAttribute('aria-selected', String(b.dataset.t === t));
+    for (const p of dlg.querySelectorAll('[data-p]')) p.hidden = p.dataset.p !== t;
+  };
+  for (const b of dlg.querySelectorAll('.ad-tabs button')) b.onclick = () => tabTo(b.dataset.t);
+  const localInput = (ms) => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 16); };
+  const syncExp = () => { F('expires').disabled = F('open').checked; };
+  F('open').onchange = () => {
+    syncExp();
+    if (!F('open').checked && !F('expires').value) F('expires').value = localInput(Date.now() + 7 * 864e5); // a week, until the user picks
+  };
+  dlg.querySelector('.ad-x').onclick = dlg.querySelector('[data-a=no]').onclick = () => dlg.close();
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+
+  function edit(a, price) {
+    const last = candles[candles.length - 1]?.close, p = a ? a.price : price ?? last;
+    if (!(p > 0)) return toast('Wait for the chart to load');
+    closeMenu();
+    const t = a || { src: st.src, symbol: key(st.sym), cond: 'cross', repeat: false, name: '', message: '', push: true, popup: true, sound: true, expires: null };
+    const live = here(t);
+    dlg.querySelector('h2').textContent = `${a ? 'Edit' : 'Create'} alert on ${t.symbol}`;
+    dlg.querySelector('[data-a=ok]').textContent = a ? 'Save' : 'Create';
+    T('sym').textContent = t.symbol; T('src').textContent = sources.find((s) => s.id === t.src)?.label || t.src;
+    F('cond').value = t.cond; F('price').value = a ? String(p) : p.toFixed(live ? dataPrec : 5);
+    F('repeat').value = t.repeat ? '1' : '';
+    F('open').checked = !t.expires; F('expires').value = t.expires ? localInput(t.expires) : ''; syncExp();
+    F('name').value = t.name || ''; F('message').value = t.message || '';
+    F('name').placeholder = `${t.symbol} ${OP[t.cond]} ${p}`; F('message').placeholder = F('name').placeholder;
+    F('push').checked = t.push !== false; F('popup').checked = t.popup !== false; F('sound').checked = t.sound !== false;
+    err.textContent = ''; tabTo('s');
+    const submit = () => {
+      const price = +F('price').value, ms = F('open').checked ? null : new Date(F('expires').value).getTime();
+      if (!(price > 0)) { tabTo('s'); err.textContent = 'Enter a price'; return F('price').focus(); }
+      if (ms !== null && !(ms > Date.now())) { tabTo('s'); err.textContent = 'The expiration must be in the future'; return F('expires').focus(); }
+      const o = { cond: F('cond').value, price, repeat: !!F('repeat').value, expires: ms, name: F('name').value.trim(), message: F('message').value.trim(),
+        push: F('push').checked, popup: F('popup').checked, sound: F('sound').checked };
       dlg.close();
-      if (a) send('PATCH', a.id, o); else create({ src: t.src, symbol: t.symbol, ...o });
+      if (!a) return create({ src: t.src, symbol: t.symbol, ...o });
+      if (a.status === 'triggered' || a.status === 'expired') o.status = 'active'; // saving a stopped alert sets it again
+      send('PATCH', a.id, o);
     };
+    dlg.querySelector('[data-a=ok]').onclick = submit;
+    dlg.onkeydown = (e) => { if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON') { e.preventDefault(); submit(); } };
     dlg.showModal();
+    if (fine) { F('price').focus(); F('price').select(); }
   }
 
-  /* ---------- panel ---------- */
+  /* ---------- the panel (TradingView's Alerts manager and Log) ---------- */
   function goto(a) {
     if (here(a)) return;
     if (!sources.some((s) => s.id === a.src && s.configured)) return toast('That source is not set up');
@@ -105,122 +265,239 @@ window.Alerts = (() => {
     if (a.src !== st.src) return setSource(a.src);
     save(); candles = []; load(); subscribe();
   }
+  const ibtn = (icon, title, fn) => { const b = el('button', 'al-ib', '', (e) => { e.stopPropagation(); fn(); }); b.type = 'button'; b.innerHTML = svg(I[icon], 17); b.title = title; b.setAttribute('aria-label', title); return b; };
   function row(a) {
-    const r = el('div', `row${a.status === 'active' ? '' : ' off'}`, '', () => goto(a)), info = el('div');
+    const r = el('div', `al-row${a.status === 'active' ? '' : ' off'}`, '', () => goto(a)), info = el('div', 'al-ri');
     const now = here(a) && candles.length ? candles[candles.length - 1].close : a.bid;
-    const state = a.status === 'triggered' ? `Triggered ${dt.format(a.firedAt)}` : a.status === 'paused' ? 'Paused'
-      : now ? `${((a.price / now - 1) * 100).toFixed(2)}% away` : 'Active';
+    const [label, color] = STATUS[a.status] || STATUS.paused;
+    const title = el('span'); title.append(el('b', '', a.name || a.symbol), el('span', 'c', a.name ? `${a.symbol} ${cond(a)}` : cond(a)));
+    const st1 = el('span', 'al-st', label); st1.style.color = color;
     const source = sources.find((s) => s.id === a.src)?.label || a.src;
-    info.append(el('b', '', `${a.symbol} ${ICON[a.cond]} ${fmt(a)}`),
-      el('small', '', [state, a.repeat && 'repeats', all && source, a.note].filter(Boolean).join(' · ')));
-    const btn = (icon, title, fn) => {
-      const b = el('button', '', icon, (e) => { e.stopPropagation(); fn(); });
-      b.title = title; b.setAttribute('aria-label', title);
-      return b;
-    };
+    const bits = [a.status === 'triggered' && a.firedAt && dtf.format(a.firedAt), a.status === 'active' && now && `${((a.price / now - 1) * 100).toFixed(2)}% away`,
+      a.status === 'active' && a.expires && `expires ${dtf.format(a.expires)}`, a.repeat && 'once per minute', source, a.message].filter(Boolean);
+    info.append(title, st1, el('span', 'al-sub', bits.join(' · ')));
     const on = a.status === 'active';
-    r.append(info,
-      btn(on ? '⏸' : '▶', on ? 'Pause' : 'Restart', () => send('PATCH', a.id, { status: on ? 'paused' : 'active' })),
-      btn('✎', 'Edit', () => edit(a)), btn('🗑', 'Delete', () => remove(a)));
+    r.append(info, ibtn(on ? 'stop' : 'play', on ? 'Stop alert' : 'Restart alert', () => (on ? stop(a) : restart(a))), ibtn('edit', 'Edit alert', () => edit(a)), ibtn('trash', 'Delete alert', () => remove(a)));
+    r.ondblclick = () => edit(a);
+    r.oncontextmenu = (e) => { e.preventDefault(); menu(alertItems(a), e.clientX, e.clientY); }; // right-click, or a long tap on a phone
     return r;
   }
-  function renderList() {
-    $('al-scope').textContent = all ? 'All symbols' : 'This symbol';
-    const rows = list.filter((a) => all || here(a)).reverse().sort((a, b) => (b.status === 'active') - (a.status === 'active'));
-    $('al-list').replaceChildren(...(rows.length ? rows.map(row) : [el('div', 'empty', 'No alerts. Tap the chart, then the blue + button.')]));
+  function logRow(e) {
+    const r = el('div', 'al-row'), info = el('div', 'al-ri');
+    r.style.cursor = 'default';
+    info.append(el('b', '', e.name || e.symbol), el('span', 'al-st', e.text), el('span', 'al-sub', dtf.format(e.t)));
+    info.children[1].style.color = '#dbdbdb'; info.children[1].style.whiteSpace = 'normal';
+    r.append(info); return r;
   }
+  function renderList() {
+    for (const b of panel.querySelectorAll('.al-tabs button')) b.setAttribute('aria-selected', String(b.dataset.v === view));
+    $('al-sort').title = view === 'log' ? 'Log options' : 'Sorting';
+    let rows;
+    if (view === 'log') rows = logList.length ? logList.map(logRow) : [el('div', 'al-empty', 'No alerts have fired yet.')];
+    else {
+      const shown = list.filter((a) => !onlyHere || here(a)).sort(SORTS[sortBy][1]);
+      rows = shown.length ? shown.map(row) : [el('div', 'al-empty', onlyHere ? 'No alerts on this symbol.' : 'No alerts yet. Hover the price scale and click +, or right-click the chart.')];
+    }
+    $('al-list').replaceChildren(...rows);
+  }
+  panel.querySelectorAll('.al-tabs button').forEach((b) => { b.onclick = () => { view = b.dataset.v; renderList(); if (view === 'log') refreshLog(); }; });
+  $('al-sort').onclick = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    if (view === 'log') return menu([{ icon: 'trash', label: 'Clear log', danger: true, fn: async () => { try { await api('/api/alerts?log=1', { method: 'DELETE' }); } catch (x) { toast(x.message); } refreshLog(); } }], r.right - 200, r.bottom + 4);
+    menu([{ head: 'Sort by' }, ...Object.entries(SORTS).map(([k, [name]]) => ({ icon: k === sortBy ? 'check' : '', label: name, fn: () => { sortBy = k; write('al.sort', k); renderList(); } })),
+      '-', { icon: onlyHere ? 'check' : '', label: 'Only this symbol', fn: () => { onlyHere = !onlyHere; renderList(); } }], r.right - 200, r.bottom + 4);
+  };
 
-  /* ---------- chart lines and handles (active alerts of the chart's symbol) ---------- */
+  /* ---------- chart lines and marks (the active alerts of the chart's symbol) ---------- */
+  const lineOpts = (price) => ({ price, color: S.alertColor, lineStyle: 2, lineWidth: 1, lineVisible: S.alertLines, axisLabelVisible: true, title: '' });
+  let blinkT = 0;
   function render() {
-    const want = new Map(list.filter((a) => here(a) && a.status === 'active').map((a) => [a.id, a]));
-    for (const [id, t] of tags) if (!want.has(id)) { cs.removePriceLine(t.line); t.tag.remove(); tags.delete(id); if (drag?.t === t) drag = null; if (picked === t) picked = null; }
+    const now = Date.now();
+    for (const [id, until] of blink) if (until <= now) blink.delete(id);
+    const want = new Map(list.filter((a) => here(a) && (a.status === 'active' || blink.has(a.id))).map((a) => [a.id, a]));
+    for (const [id, t] of marks) if (!want.has(id)) { cs.removePriceLine(t.line); t.el.remove(); marks.delete(id); if (drag?.t === t) drag = null; }
     for (const [id, a] of want) {
-      let t = tags.get(id);
+      let t = marks.get(id);
       if (!t) {
-        t = { tag: el('div', 'dot'), line: cs.createPriceLine({ price: a.price, color: '#f5a623', lineStyle: 2, lineWidth: 1, axisLabelVisible: true, title: '' }) };
-        layer.append(t.tag); tags.set(id, t); dragging(t);
+        t = { el: el('div', 'al-mk al-ui'), line: cs.createPriceLine(lineOpts(a.price)) };
+        const chip = el('i', 'al-chip'); chip.innerHTML = svg(I.bell, 14); t.el.append(chip);
+        layer.append(t.el); marks.set(id, t); dragging(t);
       }
       t.a = a;
+      t.el.classList.toggle('blink', blink.has(id));
       if (drag?.t !== t) t.line.applyOptions({ price: a.price });
     }
     const active = list.filter((a) => a.status === 'active').length;
     const nb = $('al-n'); nb.textContent = active || ''; nb.hidden = !active;
-    if (panel.classList.contains('open')) renderList();
+    if (panel.classList.contains('open') && view === 'alerts') renderList();
+    clearTimeout(blinkT);
+    if (blink.size) blinkT = setTimeout(render, Math.max(50, Math.min(...blink.values()) - now + 20));
     place();
   }
+  function restyle() {
+    layer.style.setProperty('--alc', S.alertColor);
+    for (const t of marks.values()) t.line.applyOptions({ color: S.alertColor, lineVisible: S.alertLines });
+  }
   function place() {
-    const right = chart.priceScale('right').width(), height = chart.paneSize().height, used = [];
-    for (const t of tags.values()) {
+    const right = psw(), height = chart.paneSize().height, used = [];
+    for (const t of marks.values()) {
       const price = drag?.t === t ? drag.price : t.a.price, y = cs.priceToCoordinate(price);
       const seen = candles.length && y !== null && y >= 0 && y <= height;
-      t.tag.style.display = seen ? '' : 'none';
+      t.el.style.display = seen ? '' : 'none';
       if (!seen) continue;
-      let col = 0; // dots close in price step further left, so each stays grabbable
-      while (used.some((u) => u.col === col && Math.abs(u.y - y) < 36)) col++;
+      let col = 0; // marks close in price step further left, so each stays grabbable
+      while (used.some((u) => u.col === col && Math.abs(u.y - y) < 40)) col++;
       used.push({ y, col });
-      t.tag.style.top = `${y}px`; t.tag.style.right = `${right + 34 + col * 36}px`; // clear of the + button
-      t.tag.title = `${COND[t.a.cond]} ${price.toFixed(prec)}`;
-    }
-    const open = picked && picked.tag.style.display !== 'none';
-    menu.style.display = open ? 'flex' : 'none';
-    if (open) {
-      const y = parseFloat(picked.tag.style.top);
-      about.textContent = [COND[picked.a.cond], picked.a.note].filter(Boolean).join(' · ');
-      menu.style.right = `${parseFloat(picked.tag.style.right)}px`;
-      menu.style.top = `${y > 70 ? y - 62 : y + 20}px`;
+      t.el.style.top = `${y}px`; t.el.style.right = `${right + 30 + col * 36}px`; // clear of the + button
+      t.el.title = `${t.a.name ? t.a.name + ' · ' : ''}${OP[t.a.cond]} ${price.toFixed(prec)}${t.a.message ? ' · ' + t.a.message : ''}`;
     }
     plus.style.right = `${right + 2}px`;
   }
-  /* A drag moves the handle and its line; release saves. A tap without movement opens the toolbar. */
+  /* A drag moves the mark and its line; release saves. A tap on a phone opens the menu, a double-click edits. */
   function dragging(t) {
-    const g = t.tag;
-    g.oncontextmenu = (e) => e.preventDefault();
+    const g = t.el;
+    let lastTap = 0;
+    g.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); menu(alertItems(t.a), e.clientX, e.clientY); };
+    g.ondblclick = () => edit(t.a);
     g.onpointerdown = (e) => {
-      if (drag) return;
-      g.setPointerCapture(e.pointerId);
-      drag = { t, y: e.clientY, from: cs.priceToCoordinate(t.a.price), price: t.a.price, moved: false };
+      if (drag || e.button > 0) return;
+      closeMenu(); g.setPointerCapture(e.pointerId);
+      drag = { t, y: e.clientY, from: cs.priceToCoordinate(t.a.price), price: t.a.price, moved: false, touch: e.pointerType !== 'mouse' };
     };
     g.onpointermove = (e) => {
       if (drag?.t !== t) return;
       const dy = e.clientY - drag.y;
       if (!drag.moved && Math.abs(dy) < 5) return;
-      drag.moved = true; pick(null); g.classList.add('drag'); plus.style.display = 'none';
+      drag.moved = true; g.classList.add('drag'); hidePlus();
       const p = cs.coordinateToPrice(Math.max(0, Math.min(chart.paneSize().height, drag.from + dy)));
       if (p > 0) { drag.price = +p.toFixed(dataPrec); t.line.applyOptions({ price: drag.price }); place(); }
     };
-    const end = (cancel) => () => {
+    const end = (cancel) => (e) => {
       if (drag?.t !== t) return;
       const d = drag;
       drag = null; g.classList.remove('drag');
       if (cancel) { t.line.applyOptions({ price: t.a.price }); place(); }
-      else if (!d.moved) pick(picked === t ? null : t);
-      else if (d.price !== t.a.price) move(t.a, d.price);
+      else if (d.moved) { if (d.price !== t.a.price) move(t.a, d.price); }
+      else if (d.touch) { // a tap: the menu; a second tap soon after edits
+        const now = Date.now();
+        if (now - lastTap < 350) { lastTap = 0; closeMenu(); edit(t.a); }
+        else { lastTap = now; const r = g.getBoundingClientRect(); menu(alertItems(t.a), r.left - 150, r.top - 8); }
+      }
     };
     g.onpointerup = end(false); g.onpointercancel = end(true);
   }
-  /* Redraws (scroll, zoom, price-scale drag, new ticks) move the handles with their lines */
+  /* Redraws (scroll, zoom, price-scale drag, new ticks) move the marks with their lines */
   let frame = 0;
   cs.attachPrimitive({ updateAllViews() { frame ||= requestAnimationFrame(() => { frame = 0; place(); }); } });
 
-  /* ---------- "+" beside the price scale: follows the crosshair (mouse), or appears where you tap (touch) ---------- */
-  let hide = 0;
-  const showPlus = (p) => {
-    if (!p.point || drag || !candles.length) return;
-    const price = cs.coordinateToPrice(p.point.y);
-    if (!(price > 0) || p.paneIndex > 0) return;
-    plus.dataset.price = price.toFixed(dataPrec); plus.style.top = `${p.point.y}px`; plus.style.display = 'block';
-    clearTimeout(hide); hide = setTimeout(() => (plus.style.display = 'none'), 4000);
+  /* ---------- the + beside the price scale, the context menu and the shortcut ----------
+     Read on the window in the capture phase: a drawing under the finger takes the touch for itself (it stops the event
+     before the chart sees it), but never before these listeners, so the + and the menu work over any drawing. */
+  let plusT = 0;
+  const skip = (t) => !!t?.closest?.('.al-ui, .dw-ui, #tools, #legend button, #l-pop, #jl, #sc, #ap, dialog, #al-pops');
+  const at = (cx, cy) => { const r = layer.getBoundingClientRect(), z = chart.paneSize(); return { x: cx - r.left, y: cy - r.top, w: z.width, h: z.height }; };
+  function showPlus(y, hideAfter) {
+    if (!candles.length) return;
+    const price = cs.coordinateToPrice(y);
+    if (!(price > 0)) return;
+    plus.dataset.price = price.toFixed(dataPrec);
+    plus.style.top = `${y}px`; plus.style.display = 'grid';
+    plus.title = `Add alert on ${key(st.sym)} at ${plus.dataset.price}`;
+    clearTimeout(plusT); if (hideAfter) plusT = setTimeout(hidePlus, hideAfter);
+  }
+  function hidePlus() { plus.style.display = 'none'; clearTimeout(plusT); }
+  plus.onclick = () => {
+    const price = plus.dataset.price, r = plus.getBoundingClientRect();
+    if (!(+price > 0)) return;
+    menu([addItem(price)], r.left - 230, r.top - 4);
   };
-  chart.subscribeCrosshairMove(showPlus); chart.subscribeClick(showPlus);
-  plus.onclick = () => { plus.style.display = 'none'; create({ src: st.src, symbol: key(st.sym), price: +plus.dataset.price }); };
+  function chartMenu(cx, cy) {
+    const { y } = at(cx, cy), price = cs.coordinateToPrice(y);
+    if (!(price > 0) || !candles.length) return;
+    menu([addItem(price.toFixed(dataPrec))], cx, cy);
+  }
 
-  const toggle = (open) => { if (open) window.Watch?.close(); panel.classList.toggle('open', open); $('al').classList.toggle('on', open); if (open) refresh(); };
+  addEventListener('pointermove', (e) => { // a mouse: the + follows the cursor over the chart and the price scale
+    if (e.pointerType !== 'mouse' || drag || skip(e.target) || busy()) return;
+    const p = at(e.clientX, e.clientY);
+    if (p.x >= 0 && p.x < p.w + psw() && p.y >= 0 && p.y < p.h) showPlus(p.y); else hidePlus();
+  }, { capture: true, passive: true });
+  wrap.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !e.relatedTarget?.closest?.('.al-ui')) hidePlus(); });
+
+  let tp = null; // the touch in progress: a tap shows the +, a long press opens the menu, a move is the chart's or a drawing's
+  addEventListener('touchstart', (e) => {
+    if (tp) { clearTimeout(tp.lp); tp = null; }
+    if (e.touches.length !== 1) return hidePlus();
+    if (skip(e.target) || busy() || drag) return;
+    const t = e.touches[0], p = at(t.clientX, t.clientY);
+    if (p.x < 0 || p.y < 0 || p.x >= p.w || p.y >= p.h) return;
+    tp = { cx: t.clientX, cy: t.clientY, y: p.y, moved: false, menu: false };
+    tp.lp = setTimeout(() => { if (tp && !tp.moved) { tp.menu = true; echoAt = performance.now(); chartMenu(tp.cx, tp.cy); } }, 500);
+  }, { capture: true, passive: true });
+  addEventListener('touchmove', (e) => {
+    const t = e.touches[0];
+    if (!tp || !t || tp.moved || Math.hypot(t.clientX - tp.cx, t.clientY - tp.cy) < 8) return;
+    tp.moved = true; clearTimeout(tp.lp); hidePlus();
+  }, { capture: true, passive: true });
+  const touchEnd = (e) => {
+    if (!tp) return;
+    const k = tp; clearTimeout(k.lp); tp = null;
+    if (e.type === 'touchend' && !k.moved && !k.menu) showPlus(k.y, 6000);
+  };
+  addEventListener('touchend', touchEnd, { capture: true, passive: true });
+  addEventListener('touchcancel', touchEnd, { capture: true, passive: true });
+
+  addEventListener('contextmenu', (e) => { // a mouse's right button (a long press on a phone is handled above, then this is the browser's own echo)
+    if (skip(e.target)) return;
+    const p = at(e.clientX, e.clientY);
+    if (p.x < 0 || p.y < 0 || p.x >= p.w + psw() || p.y >= p.h) return;
+    e.preventDefault();
+    if (performance.now() - echoAt < 900 || busy()) return; // a mouse's right button is never held back
+    chartMenu(e.clientX, e.clientY);
+  }, true);
+
+  addEventListener('keydown', (e) => {
+    if (!(e.altKey && e.code === 'KeyA') || dlg.open) return;
+    e.preventDefault();
+    edit(null, plus.style.display !== 'none' && +plus.dataset.price > 0 ? +plus.dataset.price : undefined); // at the cursor, else the last price
+  });
+
+  /* ---------- a firing: pop-up, sound, blinking mark ---------- */
+  let ac;
+  function beep() {
+    try {
+      ac ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+      const t0 = ac.currentTime;
+      [880, 1175].forEach((f, i) => {
+        const o = ac.createOscillator(), g = ac.createGain(), s = t0 + i * 0.2;
+        o.frequency.value = f; g.gain.setValueAtTime(0.15, s); g.gain.exponentialRampToValueAtTime(0.0001, s + 0.18);
+        o.connect(g).connect(ac.destination); o.start(s); o.stop(s + 0.19);
+      });
+    } catch {}
+  }
+  function popup(a, text) {
+    const p = el('div', 'al-pop'), ic = el('i'), body = el('div'), x = el('button', 'al-ib', '', () => p.remove());
+    ic.innerHTML = svg(I.bell, 18); x.type = 'button'; x.innerHTML = svg(I.x, 16); x.setAttribute('aria-label', 'Dismiss'); x.style.color = '#8c8c8c';
+    body.append(el('b', '', a.name || 'Alert triggered'), el('span', '', text));
+    p.append(ic, body, x); pops.prepend(p);
+    while (pops.children.length > 3) pops.lastChild.remove();
+    setTimeout(() => p.remove(), 10000);
+  }
+  function fired(m) {
+    const a = m.alert || {};
+    if (a.id) blink.set(a.id, Date.now() + 6000); // the mark blinks, as on TradingView
+    if (a.popup !== false) popup(a, m.text); else if (m.text) toast('🔔 ' + m.text);
+    if (a.sound !== false) beep();
+    refresh();
+  }
+
+  const toggle = (open) => { if (open) window.Watch?.close(); panel.classList.toggle('open', open); $('al').classList.toggle('on', open); if (open) { refresh(); renderList(); } };
   $('al').onclick = () => toggle(!panel.classList.contains('open'));
   $('al-x').onclick = () => toggle(false);
   $('al-new').onclick = () => edit();
-  $('al-scope').onclick = () => { all = !all; renderList(); };
-  addEventListener('keydown', (e) => { if (e.altKey && e.code === 'KeyA') { e.preventDefault(); if (!dlg.open) edit(); } });
   setInterval(() => { if (panel.classList.contains('open') && !document.hidden && !drag) refresh(); }, 5000); // distances
+  restyle();
   refresh();
-  return { refresh, close: () => panel.classList.contains('open') && toggle(false) };
+  return { refresh, restyle, fired, close: () => panel.classList.contains('open') && toggle(false) };
 })();

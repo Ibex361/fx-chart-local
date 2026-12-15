@@ -1,8 +1,10 @@
 /* The price alerts. Active ones are indexed by "src:symbol", so a price update for a symbol without alerts costs one
    Map lookup. Paused and triggered alerts stay in the list but out of the index.
 
-   { id, src, symbol, price, cond: 'cross'|'up'|'down', repeat, note, status: 'active'|'paused'|'triggered',
-     dir, armed, created, firedAt }
+   { id, src, symbol, price, cond: 'cross'|'up'|'down', repeat, name, message, push, popup, sound, expires,
+     status: 'active'|'paused'|'triggered'|'expired', dir, armed, created, firedAt }
+   repeat = TradingView's trigger "Once per minute" (false = "Only once"). expires: ms timestamp, null = open-ended.
+   name, message and the push / popup / sound switches are TradingView's Message and Notifications tabs.
    dir: the direction being waited for (1 rising, -1 falling, 0 not known until a price arrives). armed: a price has
    been seen on the near side, so reaching the level now is a real crossing. */
 
@@ -19,9 +21,21 @@ export function arm(a, bid) {
 
 /* Fills in alerts saved by older versions ({ id, src, symbol, price, dir }), which were armed one-shot alerts */
 const upgrade = (a) => {
-  a.cond ??= 'cross'; a.repeat ??= false; a.note ??= ''; a.status ??= 'active'; a.armed ??= !!a.dir;
+  a.cond ??= 'cross'; a.repeat ??= false; a.status ??= 'active'; a.armed ??= !!a.dir;
+  a.name ??= ''; a.message ??= a.note ?? ''; delete a.note; // "note" was the one free-text field before name and message
+  a.push ??= true; a.popup ??= true; a.sound ??= true; a.expires ??= null;
   return a;
 };
+
+/* TradingView's operator names and its default alert text ("EURUSD Crossing Up 1.10000") */
+export const OP = Object.freeze({ cross: 'Crossing', up: 'Crossing Up', down: 'Crossing Down' });
+export const describe = (a) => `${a.symbol} ${OP[a.cond] || OP.cross} ${a.price}`;
+/* The text of a firing: the message with its {{placeholders}} filled in, or the default text. Unknown ones stay as typed. */
+export function render(a, ctx = {}) {
+  const at = new Date(ctx.now ?? Date.now()).toISOString();
+  const v = { ticker: a.symbol, exchange: ctx.exchange ?? a.src, close: ctx.close, price: a.price, time: at, timenow: at };
+  return (a.message || describe(a)).replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) => (v[k] === undefined || v[k] === null ? m : String(v[k])));
+}
 
 export function createAlertBook(initial = []) {
   const all = new Map(); // id -> alert, in the order added
@@ -49,12 +63,20 @@ export function createAlertBook(initial = []) {
       if (a) { unindex(a); all.delete(id); }
       return a;
     },
-    /* The alerts this bid fires. One-shot ones become 'triggered'; repeating ones wait for the next crossing. */
+    /* Active alerts whose expiration has passed become 'expired'; returns them. */
+    sweep(now = Date.now()) {
+      const out = [];
+      for (const a of all.values()) if (a.status === 'active' && a.expires && now >= a.expires) { a.status = 'expired'; index(a); out.push(a); }
+      return out;
+    },
+    /* The alerts this bid fires. One-shot ones become 'triggered'; repeating ones wait for the next crossing.
+       An alert past its expiration does not fire: it becomes 'expired' and comes back as { alert, expired: true }. */
     take(src, sym, bid, now = Date.now()) {
       const s = by.get(`${src}:${sym}`);
       if (!s) return NONE;
       let hit;
       for (const a of s) {
+        if (a.expires && now >= a.expires) { a.status = 'expired'; (hit ||= []).push({ alert: a, expired: true }); continue; }
         if (!a.dir) { arm(a, bid); continue; }
         if (!a.armed) { a.armed = !reached(a, bid); continue; }
         if (!reached(a, bid)) continue;
@@ -72,14 +94,28 @@ export function createAlertBook(initial = []) {
   };
 }
 
+/* The record of firings (TradingView's Alerts log): the newest `cap`, oldest first */
+export function createLog(initial = [], cap = 500) {
+  const items = initial.slice(-cap);
+  return {
+    add(e) { items.push(e); if (items.length > cap) items.splice(0, items.length - cap); return e; },
+    list: () => items.slice(),
+    clear() { items.length = 0; },
+  };
+}
+
 /* Checks the editable fields of a request body; returns only those present */
-export function fields(body) {
+export function fields(body, now = Date.now()) {
   const o = {};
   const bad = () => { throw Object.assign(new Error('Bad alert'), { status: 400 }); };
   if (body.price !== undefined) o.price = +body.price > 0 && Number.isFinite(+body.price) ? +body.price : bad();
   if (body.cond !== undefined) o.cond = ['cross', 'up', 'down'].includes(body.cond) ? body.cond : bad();
   if (body.repeat !== undefined) o.repeat = !!body.repeat;
-  if (body.note !== undefined) o.note = String(body.note).slice(0, 140);
+  if (body.name !== undefined) o.name = String(body.name).trim().slice(0, 100);
+  if (body.message !== undefined) o.message = String(body.message).slice(0, 500);
+  else if (body.note !== undefined) o.message = String(body.note).slice(0, 500); // older pages
+  for (const k of ['push', 'popup', 'sound']) if (body[k] !== undefined) o[k] = !!body[k];
+  if (body.expires !== undefined) o.expires = body.expires === null ? null : Number.isFinite(+body.expires) && +body.expires > now ? Math.round(+body.expires) : bad();
   if (body.status !== undefined) o.status = ['active', 'paused'].includes(body.status) ? body.status : bad();
   return o;
 }

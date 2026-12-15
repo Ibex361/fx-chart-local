@@ -14,12 +14,12 @@ export function createNotifier({ run = spawn, timeout = 5000 } = {}) {
   };
   const ready = new Promise((done) => start('termux-notification-channel', [CHANNEL, 'FX-alerts'], done));
   return {
-    /* done(ms): how long the phone took to accept the notification */
-    send(text, done = () => {}) {
+    /* done(ms): how long the phone took to accept the notification; title: the alert's name (default "Price alert") */
+    send(text, done = () => {}, { title = 'Price alert' } = {}) {
       ready.then((code) => {
         const t = Date.now();
         start('termux-notification', [
-          '--title', 'Price alert', '--content', text, '--sound', '--priority', 'high', '--vibrate', '300,200,300',
+          '--title', title, '--content', text, '--sound', '--priority', 'high', '--vibrate', '300,200,300',
           ...(code === 0 ? ['--channel', CHANNEL] : []),
         ], () => done(Date.now() - t));
       });

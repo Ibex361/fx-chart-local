@@ -29,6 +29,8 @@
     watermark: false, watermarkColor: '#9598a126',
     textColor: '#dbdbdb', fontSize: 12, lineColor: '#f2f2f200',
     navButtons: 'always',
+    /* Alerts */
+    alertLines: true, alertColor: '#f5a623',
     marginTop: 10, marginBottom: 8, rightBars: 10,
   });
 

@@ -85,6 +85,7 @@ window.Appear = (() => {
       localization: { timeFormatter: (t) => A.timeLabel(S, t, TFS[st.tf]) },
       timeScale: { borderColor: S.lineColor, tickMarkFormatter: (t, type) => A.tickLabel(S, t, type, TFS[st.tf]) } });
     cs.applyOptions(A.seriesOptions(S));
+    if (changed('alertLines', 'alertColor')) window.Alerts?.restyle(); // the alert lines and marks follow the Alerts tab
     if (changed('marginTop', 'marginBottom')) cs.priceScale().applyOptions({ scaleMargins: { top: S.marginTop / 100, bottom: S.marginBottom / 100 } });
     if (prev && changed('rightBars')) chart.timeScale().applyOptions({ rightOffset: S.rightBars }); // moves the view to the newest bar, so only when changed
     $('wrap').classList.toggle('light', A.isLight(S.bg));
@@ -175,6 +176,10 @@ window.Appear = (() => {
       ['row', 'Top', [number('marginTop', 'Top margin', '%')]],
       ['row', 'Bottom', [number('marginBottom', 'Bottom margin', '%')]],
       ['row', 'Right', [number('rightBars', 'Right margin', 'bars')]],
+    ] },
+    { id: 'alerts', name: 'Alerts', icon: svg('<path d="M7 20h14l-2-3v-5.500a5 5 0 0 0-10 0V17z"/><path d="M12 23a2 2 0 0 0 4 0"/>'), rows: () => [
+      ['h', 'Chart line visibility'],
+      ['row', 'Alert lines', [color('alertColor', 'Alert lines')], 'alertLines'],
     ] },
   ];
 

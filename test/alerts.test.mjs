@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAlertBook, arm, fields, COOLDOWN_MS } from '../alerts.js';
+import { createAlertBook, createLog, arm, fields, render, describe, COOLDOWN_MS } from '../alerts.js';
 
 const al = (o = {}) => arm({ id: 'a', src: 'x', symbol: 'S', price: 10, cond: 'cross', status: 'active', ...o }, o.bid ?? 9);
 const fire = (b, bid, now) => b.take('x', 'S', bid, now).length;
@@ -48,4 +48,54 @@ test('request fields are validated', () => {
   assert.deepEqual(fields({ price: '2', id: 'zz', src: 'q' }), { price: 2 });
   assert.throws(() => fields({ price: -1 }));
   assert.throws(() => fields({ status: 'triggered' }));
+});
+
+test('an alert past its expiration never fires: it becomes expired and is reported once', () => {
+  const b = createAlertBook([al({ expires: 5000 })]);
+  assert.equal(fire(b, 10, 4999), 1, 'still valid');
+  const c = createAlertBook([al({ expires: 5000 })]);
+  const hit = c.take('x', 'S', 10, 5000);
+  assert.equal(hit.length, 1); assert.equal(hit[0].expired, true);
+  assert.equal(c.get('a').status, 'expired');
+  assert.equal(c.take('x', 'S', 11, 6000).length, 0, 'out of the index');
+});
+
+test('sweep expires quiet markets and leaves open-ended and paused alerts alone', () => {
+  const b = createAlertBook([al({ id: '1', expires: 100 }), al({ id: '2' }), al({ id: '3', expires: 100, status: 'paused' })]);
+  assert.deepEqual(b.sweep(200).map((a) => a.id), ['1']);
+  assert.equal(b.get('1').status, 'expired'); assert.equal(b.get('2').status, 'active'); assert.equal(b.get('3').status, 'paused');
+  assert.equal(b.sweep(300).length, 0);
+});
+
+test('TradingView default text and {{placeholders}}', () => {
+  const a = al({ symbol: 'EURUSD', cond: 'up', price: 1.1 });
+  assert.equal(describe(a), 'EURUSD Crossing Up 1.1');
+  assert.equal(render(a), 'EURUSD Crossing Up 1.1');
+  a.message = '{{ticker}} hit {{close}} on {{exchange}} ({{ nope }})';
+  assert.equal(render(a, { close: 1.1002, exchange: 'cTrader' }), 'EURUSD hit 1.1002 on cTrader ({{ nope }})');
+  assert.match(render({ ...a, message: '{{time}}' }, { now: 0 }), /^1970-01-01T00:00:00/);
+});
+
+test('older alerts keep working: note becomes the message, switches default on', () => {
+  const b = createAlertBook([{ id: 'old', src: 'x', symbol: 'S', price: 10, dir: 1, note: 'hello' }]);
+  const a = b.get('old');
+  assert.equal(a.message, 'hello'); assert.ok(!('note' in a));
+  assert.deepEqual([a.name, a.push, a.popup, a.sound, a.expires], ['', true, true, true, null]);
+});
+
+test('name, message, switches and expiration are validated', () => {
+  assert.deepEqual(fields({ name: '  Gold break  ', message: 'm', push: 0, popup: 1, sound: false }), { name: 'Gold break', message: 'm', push: false, popup: true, sound: false });
+  assert.equal(fields({ note: 'legacy' }).message, 'legacy');
+  assert.equal(fields({ expires: null }).expires, null);
+  assert.equal(fields({ expires: 9000 }, 1000).expires, 9000);
+  assert.throws(() => fields({ expires: 500 }, 1000), 'in the past');
+  assert.throws(() => fields({ expires: 'soon' }));
+  assert.equal(fields({ name: 'x'.repeat(300) }).name.length, 100);
+});
+
+test('the log keeps the newest entries only', () => {
+  const l = createLog([], 3);
+  for (let i = 1; i <= 5; i++) l.add({ t: i });
+  assert.deepEqual(l.list().map((e) => e.t), [3, 4, 5]);
+  l.clear(); assert.equal(l.list().length, 0);
 });

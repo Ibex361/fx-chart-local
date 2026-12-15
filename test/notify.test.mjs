@@ -33,3 +33,13 @@ test('still notifies when the channel cannot be created', async () => {
   assert.equal(cmd, 'termux-notification');
   assert.ok(!args.includes('--channel'));
 });
+
+test('the title is the alert name, "Price alert" when it has none', async () => {
+  const calls = [];
+  const run = (cmd, args) => { calls.push([cmd, args]); const p = new EventEmitter(); queueMicrotask(() => p.emit('close', 0)); return p; };
+  const n = createNotifier({ run });
+  n.send('a'); n.send('b', () => {}, { title: 'Gold break' });
+  await new Promise((ok) => setImmediate(ok));
+  const titles = calls.filter((c) => c[0] === 'termux-notification').map((c) => c[1][c[1].indexOf('--title') + 1]);
+  assert.deepEqual(titles, ['Price alert', 'Gold break']);
+});
