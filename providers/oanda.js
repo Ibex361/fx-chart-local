@@ -1,4 +1,4 @@
-import { norm, fail, backoff, fetchJSON, tickMs } from './util.js';
+import { norm, fail, backoff, fetchJSON, tickMs, Prices } from './util.js';
 
 const GRAN = { M1: 'M1', M5: 'M5', M15: 'M15', M30: 'M30', H1: 'H1', H4: 'H4', D1: 'D', W1: 'W' };
 
@@ -9,15 +9,19 @@ export default function oanda({ env, emit, status, log }) {
   const STREAM = env.OANDA_STREAM_URL || (live ? 'https://stream-fxtrade.oanda.com' : 'https://stream-fxpractice.oanda.com');
   const headers = { Authorization: `Bearer ${token}`, 'Accept-Datetime-Format': 'UNIX' };
   let account = OANDA_ACCOUNT_ID, ready = false, timer;
-  const map = new Map(), want = new Set();
+  const map = new Map(), want = new Set(), dig = new Map(); // dig: symbol -> decimals (the instrument's displayPrecision)
   const get = async (path) => (await fetchJSON(API + path, { headers })).j;
 
   async function init(retry = 0) {
     try {
       account ||= (await get('/v3/accounts')).accounts?.[0]?.id;
       if (!account) throw new Error('No OANDA account found for this token');
-      map.clear();
-      for (const i of (await get(`/v3/accounts/${account}/instruments`)).instruments || []) map.set(norm(i.name), i.name);
+      map.clear(); dig.clear();
+      for (const i of (await get(`/v3/accounts/${account}/instruments`)).instruments || []) {
+        map.set(norm(i.name), i.name);
+        const d = Prices.valid(i.displayPrecision);
+        if (d !== null) dig.set(norm(i.name), d);
+      }
       ready = true; status(true);
       log(`ready: ${map.size} instruments, account ${account}`);
       restart();
@@ -111,6 +115,7 @@ export default function oanda({ env, emit, status, log }) {
     start: init,
     ready: () => ready,
     async symbols() { need(); return [...map.keys()].sort(); },
+    digits: (sym) => dig.get(sym) ?? null,
     async bars(sym, tf, to, count) {
       need();
       const name = map.get(sym);

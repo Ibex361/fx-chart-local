@@ -187,6 +187,12 @@ already there, and the message has an Undo. Copies keep their original prices, s
 screen. A new tool is
 one `reg()` call in `public/drawings.js`.
 
+## Price decimals
+Each symbol shows the decimals its broker quotes (cTrader `digits`, OANDA `displayPrecision`, Deriv `pip_size`,
+Capital.com `decimalPlacesFactor`, Exness `point_digits`), so very small prices such as 0.00001234 stay readable. If a
+source does not say, or is slow to answer, the decimals are read from the bars. Settings > Symbol > Precision overrides
+it, up to 8 decimals.
+
 ## Chart settings
 Tap the gear (toolbar; on a phone, under the price axis beside **A**) or double-click a candle. The dialog follows
 TradingView's: **Symbol** (body, borders and wick colours, colour by previous close, precision, timezone), **Status

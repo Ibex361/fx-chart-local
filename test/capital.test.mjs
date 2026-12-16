@@ -72,3 +72,16 @@ test('if the windowed fetch stalls, one plain request is used instead; CAPITAL_P
   await q.bars('GOLD', 'H1', Date.UTC(2026, 5, 1), 2500);
   assert.equal(windows, w0, 'no windows with CAPITAL_PAR=1');
 });
+
+test('digits: asked from the market details once per market', async () => {
+  const p = make(); await until(p);
+  const old = globalThis.fetch;
+  let asked = 0;
+  globalThis.fetch = async (url) => (String(url).endsWith('/markets/GOLD') ? (asked++, Response.json({ snapshot: { decimalPlacesFactor: 2 } })) : old(url));
+  try {
+    assert.equal(await p.digits('GOLD'), 2);
+    assert.equal(await p.digits('GOLD'), 2);
+    assert.equal(asked, 1);
+    assert.equal(p.digits('NOPE'), null);
+  } finally { globalThis.fetch = old; }
+});

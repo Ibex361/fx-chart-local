@@ -1,4 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import '../public/prices.js'; // the page's price helpers: what a broker says about decimals is checked the same way everywhere
+
+export const Prices = globalThis.Prices;
 
 /* How urgent the request being served is: 'high' (default) or 'low' (older-bars pages). Set once where a request
    comes in (server.js) and read where a broker queues its calls (exness.js), so it reaches through the caches and
@@ -10,6 +13,19 @@ export const priority = () => prio.getStore() || 'high';
 export const norm = (s) => String(s || '').replace(/[^a-z0-9]/gi, '').toUpperCase();
 export const fail = (msg, status = 500) => Object.assign(new Error(msg), { status });
 export const backoff = (n) => Math.min(30000, 1000 * 2 ** n);
+/* Remember an async lookup by key (a symbol's decimals): one request per key at a time, an answer kept for `ttl`, and
+   an empty answer or a failure remembered for `bad` only, so a broken endpoint is not asked again at every chart. */
+export function memo(fn, { ttl = 24 * 3600e3, bad = 60e3, now = Date.now } = {}) {
+  const hit = new Map();
+  return (key) => {
+    const h = hit.get(key);
+    if (h && now() < h.until) return h.p;
+    const e = { p: Promise.resolve().then(() => fn(key)), until: now() + ttl };
+    hit.set(key, e);
+    e.p.then((v) => { if (v == null) e.until = now() + bad; }, () => { e.until = now() + bad; });
+    return e.p;
+  };
+}
 /* A broker's own tick time -> epoch ms. Takes seconds or milliseconds (number or numeric string) or an ISO
    string; undefined when unusable. The server ignores it unless it is close to "now", so a wrong guess
    about the unit is harmless: the tick then just gets its arrival time. */

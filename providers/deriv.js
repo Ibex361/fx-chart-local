@@ -1,12 +1,12 @@
 import { WebSocket } from 'ws';
-import { norm, fail, backoff, tickMs } from './util.js';
+import { norm, fail, backoff, tickMs, Prices } from './util.js';
 
 const GRAN = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
 
 export default function deriv({ env, emit, status, log }) {
   const URL_WS = env.DERIV_WS_URL || 'wss://api.derivws.com/trading/v1/options/ws/public'; // public market data, no auth
   let ws, ready = false, nextId = 1, retry = 0;
-  const pending = new Map(), map = new Map(), rev = new Map(), want = new Set(), subIds = new Map();
+  const pending = new Map(), map = new Map(), rev = new Map(), want = new Set(), subIds = new Map(), dig = new Map(); // dig: symbol -> decimals
 
   const call = (msg) =>
     new Promise((res, rej) => {
@@ -39,12 +39,14 @@ export default function deriv({ env, emit, status, log }) {
       hb = setInterval(() => ws.readyState === WebSocket.OPEN && call({ ping: 1 }).catch(() => {}), 30000);
       try {
         const r = await call({ active_symbols: 'brief' });
-        map.clear(); rev.clear();
+        map.clear(); rev.clear(); dig.clear();
         for (const s of r.active_symbols || []) {
           const id = s.underlying_symbol || s.symbol; // current API name, with the legacy one as fallback
           if (!id || s.is_trading_suspended) continue;
           const k = norm(id.replace(/^frx/, ''));
           map.set(k, id); rev.set(id, k);
+          const dg = Prices.fromStep(s.pip_size ?? s.pip); // the price step: 0.0001 -> 4 decimals
+          if (dg !== null) dig.set(k, dg);
         }
         for (const s of want) if (map.has(s)) sub(s);
         ready = true; retry = 0; status(true);
@@ -66,6 +68,7 @@ export default function deriv({ env, emit, status, log }) {
     start: connect,
     ready: () => ready,
     async symbols() { if (!ready) throw fail('Connecting to Deriv…', 503); return [...map.keys()].sort(); },
+    digits: (sym) => dig.get(sym) ?? null,
     async bars(sym, tf, to, count) {
       if (!ready) throw fail('Connecting to Deriv…', 503);
       const native = map.get(sym);

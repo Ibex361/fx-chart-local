@@ -176,6 +176,7 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 </div>
 <div id="toast"></div>
 <script src="/lw.js"></script>
+<script src="/prices.js"></script>
 <script src="/candles.js"></script>
 <script src="/indicators.js"></script>
 <script src="/mtf.js"></script>
@@ -199,7 +200,7 @@ let S = A.sanitize(read('ap', {})); // appearance settings (the Settings dialog,
 const colOf = (up) => A.barColor(S, up);
 const upAt = (i) => A.isUp(S, candles[i], candles[i - 1]);
 
-let candles = [], prec = 5, dataPrec = 5; // prec: decimals shown (Settings can override); dataPrec: the symbol's own
+let candles = [], prec = 5, dataPrec = 5, known = null; // prec: decimals shown (Settings can override); dataPrec: the symbol's own; known: what the broker says they are (null: not said, read from the bars)
 let synced = false; // false while saved bars are on screen and the broker's newest bars have not been merged yet
 let gen = 0, loadingMore = false, exhausted = false, dirty = false, raf = 0;
 
@@ -317,10 +318,14 @@ function paint() {
   window.Ind?.reset(); window.Draw?.reset(); quote(); window.Appear?.bars(); // indicators: computed once for the whole series
   requestAnimationFrame(scLayout); // the price labels may have changed width
 }
-function digits(bars) {
-  let d = 0;
-  for (const c of bars.slice(-50)) d = Math.max(d, (c.close.toFixed(5).replace(/0+$/, '').split('.')[1] || '').length);
-  return Math.min(5, Math.max(2, d));
+/* The symbol's decimals come from the broker (sent with the bars, saved with them); only a source that does not say
+   has them read from the bars (prices.js). A broker's answer that differs from what is shown corrects it at once. */
+function learn(d) {
+  d = Prices.valid(d);
+  if (d === null) return;
+  known = d;
+  if (d === dataPrec) return;
+  dataPrec = d; setPrecision(); paint(); window.Alerts?.refresh();
 }
 
 /* Live ticks only extend the newest bar between broker syncs (see sync below); candles.js has the rules.
@@ -440,7 +445,7 @@ const ckey = (tf = st.tf) => `${st.src}|${key(st.sym)}|${tf}|${cur()?.rev || ''}
 function persist() {
   saveDirty = false;
   if (!candles.length || !synced) return;
-  Saved.put(ckey(), { v: 1, at: Date.now(), born, buf: Candles.pack(candles.slice(-SAVE_MAX)) });
+  Saved.put(ckey(), { v: 1, at: Date.now(), born, buf: Candles.pack(candles.slice(-SAVE_MAX)), d: known });
 }
 setInterval(() => saveDirty && persist(), SAVE_MS);
 document.addEventListener('visibilitychange', () => document.hidden && persist());
@@ -459,8 +464,8 @@ function toast(msg, label, act) {
 }
 const q = () => `src=${st.src}&symbol=${encodeURIComponent(st.sym)}&tf=${st.tf}`;
 
-function show(bars) { // a full set of bars replaces the chart
-  candles = bars; exhausted = false; dataPrec = digits(bars);
+function show(bars, digits) { // a full set of bars replaces the chart; digits: the broker's decimals for the symbol, when known
+  candles = bars; exhausted = false; known = Prices.valid(digits); dataPrec = Prices.pick(known, bars);
   setPrecision();
   paint();
   chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, candles.length - 150), to: candles.length - 1 + S.rightBars });
@@ -482,17 +487,18 @@ async function load() {
     const t0 = saved && saved.v === 1 ? saved.born || saved.at : 0;
     const old = t0 && Date.now() - t0 < TTL ? Candles.unpack(saved.buf) : null;
     born = old ? t0 : Date.now();
-    if (old) show(old); // instant: the broker's newest bars follow below
+    if (old) show(old, saved.d); // instant: the broker's newest bars follow below
     const count = old ? Candles.deltaCount(old[old.length - 1].time, Date.now() / 1000, TFS[st.tf]) : 1000;
-    let { bars } = await api(`/api/bars?${q()}&count=${count}`);
+    let { bars, digits } = await api(`/api/bars?${q()}&count=${count}`);
     if (g !== gen) return;
     if (old && Candles.joins(old, bars)) {
       synced = true; // before adopt(), which may flush a tick-free repaint
       adopt(Candles.merge(candles, bars, false));
+      learn(digits);
     } else {
-      if (old && count < 1000) ({ bars } = await api(`/api/bars?${q()}&count=1000`)); // saved bars do not reach the broker's window
+      if (old && count < 1000) ({ bars, digits } = await api(`/api/bars?${q()}&count=1000`)); // saved bars do not reach the broker's window
       if (g !== gen) return;
-      show(bars); synced = true;
+      show(bars, digits); synced = true;
     }
     if (newSym) fitOnce(); // saved bars may be old: fit again on the broker's newest
     saveDirty = true; persist(); quote(); dayEnsure();
@@ -567,7 +573,8 @@ async function runSync() {
   const g = gen, count = syncCount, url = `/api/bars?${q()}&count=${count}`;
   syncCount = 3;
   try {
-    const { bars } = await api(url);
+    const { bars, digits } = await api(url);
+    if (g === gen) learn(digits);
     if (g === gen) adopt(Candles.merge(candles, bars, Date.now() - lastTickAt < 15000, Date.now() / 1000 - TFS[st.tf] - SETTLE_S));
   } catch (e) { if (g === gen && (!e.status || e.status >= 500)) sync(5000, count); } // transient: retry quietly
   finally { syncBusy = false; if (syncAgain) { syncAgain = false; sync(); } }

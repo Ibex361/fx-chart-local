@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 38,
+    "revision": 39,
     "updated": "2026-12-16",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -281,6 +281,13 @@
       "title": "Drawings belong to one symbol on one source; importing is optional",
       "decision": "A board is one symbol on one source (key dr:<SOURCE>.<SYMBOL>, e.g. dr:OANDA.XAUUSD; file drawings/OANDA.XAUUSD.json; source id upper-cased, underscore kept). Exness XAUUSD and OANDA XAUUSD no longer share drawings; timeframes of the same board still do. Drawings are copied between boards only by the person, in Drawing tools > Import drawings: it lists every other board, any symbol or source (never limit it to the same ticker: brokers name instruments differently), grouped as same symbol, likely same instrument (alias table and sameInstrument in drawings.js, a hint only) and other, with search; it adds copies with new ids and unchanged prices, skips drawings identical to ones already there (same tool, points, style), keeps the 300 cap, and offers Undo in the toast. Import only adds; Remove all first if a clean copy is wanted. The older per-symbol shared set (dr:<SYMBOL>, drawings/<SYMBOL>.json, drclaim) is removed, not adopted or offered: the server and browser delete it at start. Do not bring it back. The page saves drawings on pagehide only when an edit is still waiting, so a board shown unchanged cannot overwrite a newer copy saved from another device. New pure logic (boardId, parseBoard, sameInstrument, mergeImport) is in drawings.js; GET /api/store/drawings/list lists all boards. Refines data_storage (rev 34), whose drawing key was per symbol.",
       "rationale": "User requirement: drawings on Exness XAUUSD must not appear on OANDA XAUUSD automatically; bringing them across must be a choice. Prices differ slightly between brokers, so a copy, not a link. Tests: test/drawings.test.mjs, test/datastore.test.mjs, test/store.test.mjs."
+    },
+    "price_decimals": {
+      "since_revision": 39,
+      "status": "active",
+      "title": "Price decimals come from the broker",
+      "decision": "Sources give a symbol's decimals through digits(sym), sent as `digits` with /api/bars without delaying the bars. public/prices.js is the one place for decimals and price text: reading them from the bars is only the fallback, and prices are never written in exponent form.",
+      "rationale": "Guessing from recent closes, capped at 5, showed very small prices wrongly."
     }
   }
 }

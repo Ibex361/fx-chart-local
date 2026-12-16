@@ -127,7 +127,7 @@ window.Appear = (() => {
       ['row', 'Borders', [color('borderUp', 'Up border'), color('borderDown', 'Down border')], 'borders'],
       ['row', 'Wick', [color('wickUp', 'Up wick'), color('wickDown', 'Down wick')], 'wick'],
       ['h', 'Data modification'],
-      ['row', 'Precision', [select('precision', 'Precision', [['default', 'Default'], ...['0', '1', '2', '3', '4', '5'].map((n) => [n, n === '0' ? '1' : `1/1${'0'.repeat(+n)}`])])]],
+      ['row', 'Precision', [select('precision', 'Precision', [['default', 'Default'], ...['0', '1', '2', '3', '4', '5', '6', '7', '8'].map((n) => [n, n === '0' ? '1' : `1/1${'0'.repeat(+n)}`])])]],
       ['row', 'Timezone', [select('timezone', 'Timezone', zones())]],
     ] },
     { id: 'status', name: 'Status line', icon: svg('<path d="M5 8h18M5 14h18M5 20h11"/>'), rows: () => [

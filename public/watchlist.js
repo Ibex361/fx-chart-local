@@ -105,8 +105,8 @@
     return ids.includes(want) ? want : fallback;
   }
 
-  /* Decimals a broker quotes a symbol with, seen from its prices. */
-  const decimals = (values, max = 6) => values.reduce((d, v) => {
+  /* Decimals a broker quotes a symbol with, seen from its prices (only when the broker does not say: see /api/bars digits). */
+  const decimals = (values, max = 10) => values.reduce((d, v) => {
     if (!Number.isFinite(v)) return d;
     const t = v.toFixed(max).replace(/0+$/, '');
     return Math.max(d, t.length - t.indexOf('.') - 1);

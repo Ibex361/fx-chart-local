@@ -34,7 +34,8 @@ log(`data folder: ${data.dir}`);
 
 /* ---------- Data sources ----------
    Every provider implements: id, label, tfs, volume, tickVolume (false when its volume is not our tick count), configured, start(), ready(),
-   symbols(), bars(sym, tf, toMs, count), watch(sym), unwatch(sym).
+   symbols(), bars(sym, tf, toMs, count), watch(sym), unwatch(sym); optional digits(sym): the symbol's own price decimals (a
+   whole number, or null when unknown; may be a promise), sent with the bars so the page need not guess them.
    Providers are built up front (cheap) but only connect when first used. */
 const providers = new Map();
 const started = new Set();
@@ -222,6 +223,21 @@ const feed = createWatchFeed({
   send: (c, o) => c.readyState === WebSocket.OPEN && c.bufferedAmount < 16384 && (c.send(JSON.stringify(o)), true),
 });
 
+/* A symbol's own price decimals from its source, or null: the source does not say, the answer failed, or it is later
+   than DIGITS_MS (the source keeps it, so the next request has it; the page reads decimals from the bars meanwhile).
+   Never makes the bars wait. A failure is logged once per symbol. */
+const DIGITS_MS = 4000, digitsLogged = new Set();
+function digitsFor(p, sym) {
+  if (!p.digits) return Promise.resolve(null);
+  let t;
+  const late = new Promise((ok) => { t = setTimeout(() => ok(null), DIGITS_MS); });
+  const ask = Promise.resolve().then(() => p.digits(sym)).catch((e) => {
+    if (!digitsLogged.has(`${p.id}:${sym}`)) { digitsLogged.add(`${p.id}:${sym}`); log(`[${p.id}] decimals of ${sym} unknown: ${e.message}`); }
+    return null;
+  });
+  return Promise.race([ask, late]).then((d) => { clearTimeout(t); return Number.isInteger(d) ? d : null; });
+}
+
 /* ---------- HTTP + browser WebSocket ---------- */
 const page = readFileSync(here('./public/index.html'));
 const comparePage = readFileSync(here('./public/compare.html'));
@@ -237,6 +253,7 @@ const colorPickerJs = readFileSync(here('./public/colorpicker.js'));
 const appearanceJs = readFileSync(here('./public/appearance.js'));
 const appearanceUi = readFileSync(here('./public/appearance-ui.js'));
 const legendJs = readFileSync(here('./public/legend.js'));
+const pricesJs = readFileSync(here('./public/prices.js'));
 const watchlistJs = readFileSync(here('./public/watchlist.js'));
 const watchlistUi = readFileSync(here('./public/watchlist-ui.js'));
 const storeJs = readFileSync(here('./public/store.js'));
@@ -320,6 +337,8 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(appearanceJs);
       case '/appearance-ui.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(appearanceUi);
+      case '/prices.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(pricesJs);
       case '/legend.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(legendJs);
       case '/watchlist.js':
@@ -350,7 +369,11 @@ const server = http.createServer(async (req, res) => {
         if (!p.tfs.includes(tf)) throw fail(`${p.label} has no ${tf} timeframe`, 400);
         const count = Math.min(+q.get('count') || 1000, 5000), to = +q.get('to') || Date.now();
         // pri=low (older bars) queues behind what the chart is waiting on, for sources that pace their requests
-        return json(res, 200, { bars: await withPriority(q.get('pri'), () => p.bars(sym, tf, to, count)) });
+        return json(res, 200, await withPriority(q.get('pri'), async () => {
+          const d = digitsFor(p, sym); // asked alongside the bars; never makes them wait more than DIGITS_MS
+          const bars = await p.bars(sym, tf, to, count);
+          return { bars, digits: await d };
+        }));
       }
       case '/api/alerts': {
         const quote = (a) => quotes.get(`${a.src}:${a.symbol}`)?.b;

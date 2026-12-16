@@ -44,7 +44,7 @@
     'Australia/Adelaide', 'Australia/Sydney', 'Pacific/Auckland',
   ];
   const ENUMS = {
-    titleMode: ['description', 'ticker', 'both'], precision: ['default', '0', '1', '2', '3', '4', '5'], timezone: TIMEZONES,
+    titleMode: ['description', 'ticker', 'both'], precision: ['default', '0', '1', '2', '3', '4', '5', '6', '7', '8'], timezone: TIMEZONES,
     dateFormat: DATE_FORMATS, hours: ['24', '12'], bgType: ['solid', 'gradient'], grid: ['both', 'vert', 'horz', 'none'],
     navButtons: ['always', 'hover', 'never'], fontSize: [10, 11, 12, 14, 16, 20, 24],
     priceLineStyle: [0, 1, 2], prevDayStyle: [0, 1, 2], highLowStyle: [0, 1, 2], bidAskStyle: [0, 1, 2], crossStyle: [0, 1, 2],

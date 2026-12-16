@@ -1,6 +1,6 @@
 import { createPrivateKey, createHash, sign as edSign } from 'node:crypto';
 import { WebSocket } from 'ws';
-import { norm, fail, backoff, tickMs, priority } from './util.js';
+import { norm, fail, backoff, tickMs, priority, memo, Prices } from './util.js';
 import { createLane } from './lane.js';
 
 /* Exness Trading API (read-only use): signed REST for instruments + candles, signed WebSocket for ticks.
@@ -211,12 +211,19 @@ export default function exness({ env, emit, status, log }) {
   }
 
   const need = () => { if (!ready) throw fail('Connecting to Exness…', 503); };
+  /* The instrument list is names only; an instrument's conditions carry point_digits, the decimals of its prices
+     (the server checks trade prices against it). Asked once per instrument, in the lane like every Exness request. */
+  const digitsOf = memo(async (name) => {
+    const r = await getPaced(host, `/v1/configuration/accounts/${account}/instruments/${encodeURIComponent(name)}/conditions`, { prio: priority() });
+    return Prices.valid(r.point_digits ?? r.conditions?.point_digits ?? r.instrument?.point_digits);
+  });
   return {
     id: 'exness', label: 'Exness', volume: true, tickVolume: false, tfs: Object.keys(TF), // its volume is ~2x the ticks we receive
     configured,
     start: init,
     ready: () => ready,
     async symbols() { need(); return [...map.keys()].sort(); },
+    digits: (sym) => (ready && map.has(sym) ? digitsOf(map.get(sym)) : null),
     bars(sym, tf, to, count) {
       need();
       const latest = to >= Date.now() - 5000, k = `${sym}|${tf}|${count}|${latest ? 'latest' : to}`, hit = recent.get(k);

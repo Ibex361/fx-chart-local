@@ -157,6 +157,11 @@ dialog.wm::backdrop{background:#0009}
     if (!streamed.has(k) && now - m.at > 60000) return true;
     return now / 1000 >= m.start + 86400 && now - m.at > (m.same ? 600000 : 60000);
   }
+  /* A row's decimals: the broker's own when it says (fixed: ticks never change them), else the most seen so far */
+  const rowDecimals = (digits, old, bars) => {
+    const d = Prices.valid(digits);
+    return d !== null ? { dec: d, fixed: true } : { dec: Math.max(old?.dec || 0, W.decimals(bars.flatMap((b) => [b.open, b.close]))) };
+  };
   const busy = new Set();
   async function read1(src) {
     if (busy.has(src)) return;
@@ -165,11 +170,11 @@ dialog.wm::backdrop{background:#0009}
       for (let r; (r = shown().find((x) => x.src === src && due(W.key(x.src, x.s)))); ) {
         const k = W.key(src, r.s), old = meta.get(k);
         try {
-          const { bars } = await api(`/api/bars?src=${src}&symbol=${r.s}&tf=D1&count=3&pri=low`);
+          const { bars, digits } = await api(`/api/bars?src=${src}&symbol=${r.s}&tf=D1&count=3&pri=low`);
           const ref = Candles.dayRef(bars);
           if (!ref) throw Object.assign(new Error('no daily bars'), { status: 404 });
           const last = bars[bars.length - 1].close;
-          meta.set(k, { start: ref.start, close: ref.close, last, same: old?.start === ref.start, at: Date.now(), dec: Math.max(old?.dec || 0, W.decimals(bars.flatMap((b) => [b.open, b.close]))) });
+          meta.set(k, { start: ref.start, close: ref.close, last, same: old?.start === ref.start, at: Date.now(), ...rowDecimals(digits, old, bars) });
           if (!streamed.has(k)) live.delete(k);
           saveMeta(); paintRow(k);
         } catch (e) {
@@ -193,7 +198,7 @@ dialog.wm::backdrop{background:#0009}
     for (const [src, s, b] of q) {
       const k = W.key(src, s), was = price(k), m = meta.get(k);
       live.set(k, b);
-      if (m && !m.bad) { m.dec = Math.max(m.dec || 0, W.decimals([b])); m.last = b; }
+      if (m && !m.bad) { if (!m.fixed) m.dec = Math.max(m.dec || 0, W.decimals([b])); m.last = b; }
       if (was !== b) paintRow(k, was === null ? 0 : b - was);
     }
     saveMeta(); resort();

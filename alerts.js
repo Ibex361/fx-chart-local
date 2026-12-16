@@ -8,6 +8,8 @@
    dir: the direction being waited for (1 rising, -1 falling, 0 not known until a price arrives). armed: a price has
    been seen on the near side, so reaching the level now is a real crossing. armedAt: since when dir and armed hold;
    seen, unchecked and gap belong to the check against the broker's bars (alert-recovery.js). */
+import './public/prices.js'; // price text that never turns into 1e-7
+const { plain } = globalThis.Prices;
 
 export const COOLDOWN_MS = 60000; // a repeating alert notifies at most once a minute
 const NONE = Object.freeze([]);
@@ -33,12 +35,12 @@ const upgrade = (a) => {
 
 /* TradingView's operator names and its default alert text ("EURUSD Crossing Up 1.10000") */
 export const OP = Object.freeze({ cross: 'Crossing', up: 'Crossing Up', down: 'Crossing Down' });
-export const describe = (a) => `${a.symbol} ${OP[a.cond] || OP.cross} ${a.price}`;
+export const describe = (a) => `${a.symbol} ${OP[a.cond] || OP.cross} ${plain(a.price)}`;
 /* The text of a firing: the message with its {{placeholders}} filled in, or the default text. Unknown ones stay as typed. */
 export function render(a, ctx = {}) {
   const at = new Date(ctx.now ?? Date.now()).toISOString();
   const v = { ticker: a.symbol, exchange: ctx.exchange ?? a.src, close: ctx.close, price: a.price, time: at, timenow: at };
-  return (a.message || describe(a)).replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) => (v[k] === undefined || v[k] === null ? m : String(v[k])));
+  return (a.message || describe(a)).replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) => (v[k] === undefined || v[k] === null ? m : typeof v[k] === 'number' ? plain(v[k]) : String(v[k])));
 }
 
 /* A tick is about to change what an alert is waiting for. The history up to now may not have been checked yet (ticks

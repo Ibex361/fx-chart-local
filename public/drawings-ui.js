@@ -917,7 +917,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
       const c = mkCtx(), ax = tl.move || 'xy';
       d.pts.forEach((p, i) => {
         const ct = [];
-        if (ax.includes('y')) { const n = el('input'); n.type = 'number'; n.step = String(1 / 10 ** dataPrec); n.value = +p.p.toFixed(dataPrec + 2); n.setAttribute('aria-label', `Point ${i + 1} price`); n.onchange = () => { const v = n.valueAsNumber; if (Number.isFinite(v)) { p.p = v; change(d); } }; ct.push(n); }
+        if (ax.includes('y')) { const n = el('input'); n.type = 'number'; n.step = Prices.step(dataPrec); n.value = Prices.plain(+p.p.toFixed(dataPrec + 2)); n.setAttribute('aria-label', `Point ${i + 1} price`); n.onchange = () => { const v = n.valueAsNumber; if (Number.isFinite(v)) { p.p = v; change(d); } }; ct.push(n); }
         if (ax.includes('x')) { const n = el('input'); n.type = 'number'; n.step = '1'; n.value = Math.round(c.idx(p.t)); n.setAttribute('aria-label', `Point ${i + 1} bar`); n.onchange = () => { const v = n.valueAsNumber; if (Number.isFinite(v)) { p.t = c.at(Math.round(v)); change(d); } }; ct.push(n); }
         body.push(trow(`#${i + 1} (${ax === 'xy' ? 'price, bar' : ax === 'y' ? 'price' : 'bar'})`, ...ct));
       });

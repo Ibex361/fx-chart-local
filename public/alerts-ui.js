@@ -122,7 +122,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   const marks = new Map(); // id -> { a, line, el }
   const blink = new Map(); // id -> time until its mark stops blinking
   const here = (a) => a.src === st.src && a.symbol === key(st.sym);
-  const fmt = (a, p = a.price) => (here(a) && candles.length ? p.toFixed(prec) : String(p));
+  const fmt = (a, p = a.price) => (here(a) && candles.length ? p.toFixed(prec) : Prices.plain(p));
   const busy = () => !!window.Draw?.state?.().tool; // a drawing tool is armed: the chart belongs to it
   const psw = () => chart.priceScale('right').width();
   /* The scale's text size, its crosshair label's height (measured per size: the + chip is exactly as tall) and its colour */
@@ -149,7 +149,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   const FIELDS = ['cond', 'price', 'repeat', 'expires', 'name', 'message', 'push', 'popup', 'sound'];
   const copy = (a) => Object.fromEntries(FIELDS.map((k) => [k, a[k]]));
   async function create(a) {
-    if (await send('POST', '', a)) toast(`Alert created: ${a.symbol} ${OP[a.cond] || OP.cross} ${a.price}`);
+    if (await send('POST', '', a)) toast(`Alert created: ${a.symbol} ${OP[a.cond] || OP.cross} ${Prices.plain(a.price)}`);
   }
   async function remove(a) {
     if (await send('DELETE', a.id)) toast('Alert deleted', 'Undo', async () => {
@@ -250,15 +250,14 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     if (!(p > 0)) return toast('Wait for the chart to load');
     closeMenu();
     const t = a || { src: st.src, symbol: key(st.sym), cond: 'cross', repeat: false, name: '', message: '', push: true, popup: true, sound: true, expires: null };
-    const live = here(t);
     dlg.querySelector('h2').textContent = `${a ? 'Edit' : 'Create'} alert on ${t.symbol}`;
     dlg.querySelector('[data-a=ok]').textContent = a ? 'Save' : 'Create';
     T('sym').textContent = t.symbol; T('src').textContent = sources.find((s) => s.id === t.src)?.label || t.src;
-    F('cond').value = t.cond; F('price').value = a ? String(p) : p.toFixed(live ? dataPrec : 5);
+    F('cond').value = t.cond; F('price').value = a ? Prices.plain(p) : p.toFixed(dataPrec);
     F('repeat').value = t.repeat ? '1' : '';
     F('open').checked = !t.expires; F('expires').value = t.expires ? localInput(t.expires) : ''; syncExp();
     F('name').value = t.name || ''; F('message').value = t.message || '';
-    F('name').placeholder = `${t.symbol} ${OP[t.cond]} ${p}`; F('message').placeholder = F('name').placeholder;
+    F('name').placeholder = `${t.symbol} ${OP[t.cond]} ${Prices.plain(p)}`; F('message').placeholder = F('name').placeholder;
     F('push').checked = t.push !== false; F('popup').checked = t.popup !== false; F('sound').checked = t.sound !== false;
     err.textContent = ''; tabTo('s');
     const submit = () => {

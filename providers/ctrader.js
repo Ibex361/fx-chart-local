@@ -1,5 +1,5 @@
 import { WebSocket } from 'ws';
-import { norm, fail, backoff, tickMs } from './util.js';
+import { norm, fail, backoff, tickMs, memo, Prices } from './util.js';
 
 const SCALE = 1e5;
 const PERIOD = { M1: 1, M5: 5, M15: 7, M30: 8, H1: 9, H4: 10, D1: 12, W1: 13 };
@@ -135,12 +135,21 @@ export default function ctrader({ env, emit, emitBar, status, log }) {
     });
   }
 
+  /* The symbol list (2114) is the light form without decimals; the symbol's own record (2116 -> 2117) has `digits`,
+     "number of price digits to be displayed". Asked once per symbol. */
+  const digitsOf = memo(async (symbolId) => {
+    const r = await send(2116, { ctidTraderAccountId: accountId, symbolId: [symbolId] });
+    const s = (r.symbol || []).find((x) => +x.symbolId === symbolId) || r.symbol?.[0];
+    return Prices.valid(s?.digits);
+  });
+
   return {
     id: 'ctrader', label: 'cTrader', volume: true, tickVolume: true, tfs: Object.keys(PERIOD),
     configured: !!(CT_CLIENT_ID && CT_CLIENT_SECRET && CT_ACCESS_TOKEN),
     start: connect,
     ready: () => ready,
     async symbols() { if (!ready) throw fail('Connecting to cTrader…', 503); return [...symbols.keys()].sort(); },
+    digits: (sym) => (ready && symbols.has(sym) ? digitsOf(symbols.get(sym)) : null),
     async bars(sym, tf, to, count) {
       if (!ready) throw fail('Connecting to cTrader…', 503);
       const symbolId = symbols.get(sym);

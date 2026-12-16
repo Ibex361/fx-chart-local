@@ -2,7 +2,7 @@ import { WebSocket } from 'ws';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { norm, fail, backoff, fetchJSON, tickMs } from './util.js';
+import { norm, fail, backoff, fetchJSON, tickMs, memo, Prices } from './util.js';
 
 const RES = { M1: 'MINUTE', M5: 'MINUTE_5', M15: 'MINUTE_15', M30: 'MINUTE_30', H1: 'HOUR', H4: 'HOUR_4', D1: 'DAY', W1: 'WEEK' };
 const SEC = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400, W1: 604800 };
@@ -118,12 +118,16 @@ export default function capital({ env, emit, status, log }) {
   }
 
   const need = () => { if (!ready) throw fail('Connecting to Capital.com…', 503); };
+  /* The market list has no decimals; one market's details do: snapshot.decimalPlacesFactor, "number of decimal
+     positions for market levels". Asked once per market. */
+  const digitsOf = memo(async (epic) => Prices.valid((await api(`/markets/${encodeURIComponent(epic)}`)).snapshot?.decimalPlacesFactor));
   return {
     id: 'capital', label: 'Capital.com', volume: true, tickVolume: true, tfs: Object.keys(RES),
     configured: !!(key && email && password),
     start: init,
     ready: () => ready,
     async symbols() { need(); return [...map.keys()].sort(); },
+    digits: (sym) => (ready && map.has(sym) ? digitsOf(map.get(sym)) : null),
     batch: WIN * PAR, // bars the tools and the borrowing code ask for per call
     async bars(sym, tf, to, count) {
       need();
