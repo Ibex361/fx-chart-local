@@ -2,8 +2,8 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 33,
-    "updated": "2026-12-15",
+    "revision": 34,
+    "updated": "2026-12-16",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
   "environment": {
@@ -260,6 +260,13 @@
       "title": "Alerts imitate TradingView and never compete with drawings",
       "decision": "Ways in: the + beside the price axis (follows the mouse; on a phone it shows with the crosshair after a press and hold, as on TradingView, and a tap dismisses it), right-click on the chart with a mouse (a long press on a phone deliberately does nothing: the + chip is the touch way in), Alt+A, the Alerts panel; all open the Create alert dialog (Settings, Message, Notifications). On the chart each active alert is a dashed line with a bell mark: drag to move, double-click to edit, tap or right-click for the menu; a fired alert blinks. The panel is TradingView's manager: status text, stop, restart, edit, delete, sort, and a Log of firings (alerts-log.json, newest 500). Fields: condition, value, trigger (only once or once per minute), expiration (expired alerts stop and are reported once), name, message placeholders, push, pop-up, sound. Line colour and visibility are the Alerts tab in Settings. Every alert control sits in the .al-ui layer, which drawings never hit-test, and touches are read on the window in the capture phase ahead of the drawing layer. A touch long press sets its own echo guard; a mouse right-click is never held back.",
       "rationale": "User requirement: 1:1 with TradingView. Adding an alert over a drawing used to fail because the drawing layer took the touch first. Researched from TradingView's help centre (Introduction, Manage alerts, Configure alerts); Advanced Charts ships no alert UI, so none could be copied. Tests: test/alerts.test.mjs, test/notify.test.mjs, test/appearance.test.mjs."
+    },
+    "data_storage": {
+      "status": "active",
+      "since_revision": 34,
+      "title": "The server owns what the person creates; localStorage is only a cache",
+      "decision": "Everything the person creates lives in DATA_DIR (default ~/.fx-chart, outside the repo, so a re-clone or git clean cannot delete it): settings.json, drawings/<SYMBOL>.json (one file per symbol, max 300), alerts.json, alerts-log.json, watchlists.json, warm.json. settings.json and the drawing files are wrapped as {v, rev, updated, data}; every file is written to a temporary file and renamed; a file that cannot be read is renamed aside (.corrupt-<time>), never overwritten. No .bak files. Synced across devices: appearance 'ap', templates 'apt', indicators 'ind', autoscale 'asc', drawing preferences 'dopt' 'dfav' 'ddef', favourites 'favs', and drawings 'dr:<SYMBOL>'. Per device, in localStorage only: panel and bar positions, sort orders, collapsed states, price caches, and the last chart 'fx'. The server puts its settings into the page it serves (window.__SET) so the page paints with them; public/store.js (Store.read/write) writes the cache at once, sends to the server about 300 ms later, retries every 5 s, sends the last changes with the beacon as the page closes, and keeps a 'sync.dirty' list so an unsent local change beats the server copy at the next start. A synced key the server has never seen is sent once (migration from the localStorage-only versions; old alerts, watchlists and warm files are copied from the repo folder once and left in place). Other tabs and devices hear of a save over the WebSocket: drawings refresh live unless being edited; settings show a Reload prompt. New synced settings go in SETTING_KEYS (datastore.js) and SYNC (public/store.js). Alerts, watchlists and warm start keep their own file formats for now. Export/Import and an R2 copy are a later step.",
+      "rationale": "Drawings and settings used to live only in one browser's localStorage, so clearing site data or switching browser lost them, and write errors were swallowed. User decisions: appearance and indicators follow the person across devices; no local .bak files; backup comes in a later step. Tests: test/datastore.test.mjs, test/store.test.mjs."
     }
   }
 }

@@ -1,15 +1,14 @@
 'use strict';
 /* The chart's Settings dialog, laid out as TradingView's (tabs Symbol, Status line, Scales and lines, Canvas; Template,
    Cancel, Ok), and everything that puts the settings on the chart. Changes show at once; Cancel, the cross, Escape and a
-   tap outside take them back; only Ok saves (localStorage 'ap', templates 'apt').
+   tap outside take them back; only Ok saves ('ap', templates 'apt': synced to the server by store.js).
    Uses the page's globals (chart, cs, candles, st, S, A, prec, TFS, synced, paintBars, setPrecision, legend, quote,
    dayRef, cur, colOf, upAt, volume). Settings and their defaults live in appearance.js.
    Cost: the dialog is built on the first open; lines and watermark exist only while switched on. */
 window.Appear = (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  const { read, write } = Store; // 'ap' and 'apt' are synced to the server (store.js)
   const { createTextWatermark } = LightweightCharts;
 
   /* ================= apply ================= */

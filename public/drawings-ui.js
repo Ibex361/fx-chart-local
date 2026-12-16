@@ -16,8 +16,7 @@ window.Draw = (() => {
   const D = Drawings;
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  const { read, write } = Store; // drawings ('dr:<SYMBOL>') and the drawing preferences are synced to the server; the bars' positions are not (store.js)
   const svg = (inner, w = 20) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
   const ICON = {
     trend: svg('<path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.7"/><circle cx="19" cy="5" r="1.7"/>'),
@@ -71,8 +70,9 @@ window.Draw = (() => {
   const symKey = () => key(st.sym);
   const shown = (d) => !opts.hide && D.visibleOn(d.vis, TFS[st.tf]);
   const saveOpts = () => write('dopt', opts);
-  const persist = () => write('dr:' + loaded, items.filter((d) => !d.draft && !d.temp).map(({ id, type, pts, s, vis, lock, name }) => ({ id, type, pts, s, vis, lock, name })));
-  const save = (now) => { clearTimeout(saveT); if (loaded == null) return; if (now) persist(); else saveT = setTimeout(persist, 300); };
+  let unsaved = false; // an edit is waiting for its 300 ms save: a copy arriving from the server must not replace it
+  const persist = () => { unsaved = false; write('dr:' + loaded, items.filter((d) => !d.draft && !d.temp).map(({ id, type, pts, s, vis, lock, name }) => ({ id, type, pts, s, vis, lock, name }))); };
+  const save = (now) => { clearTimeout(saveT); if (loaded == null) return; unsaved = true; if (now) persist(); else saveT = setTimeout(persist, 300); };
   addEventListener('pagehide', () => save(true));
   const redraw = () => layer?.req?.();
 
@@ -878,12 +878,23 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
   }
 
   /* ---------- loading per symbol ---------- */
-  function load(k) {
-    cancelDraft(); loaded = k; sel = null;
+  /* The cache paints at once; then the server's copy is fetched and, if it differs (another device drew), replaces it. */
+  function fill(k) {
     const raw = read('dr:' + k, []);
     items = (Array.isArray(raw) ? raw : []).slice(0, 300).map((r) => D.sanitize(r, TFS)).filter(Boolean);
     if (items.length) ensureLayer();
     syncBar();
+  }
+  function sync(k) {
+    Store.pull('dr:' + k).then((r) => {
+      if (!r.changed || k !== loaded || draft || unsaved) return; // this one is stale or being edited: the next load catches up
+      sel = null; fill(k); redraw();
+    });
+  }
+  function load(k) {
+    cancelDraft(); loaded = k; sel = null;
+    fill(k);
+    sync(k);
   }
   function reset() { // called after every repaint of the bars
     const k = symKey();
@@ -893,5 +904,6 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
 
   $('drawbtn').onclick = openDialog;
   favs_();
-  return { reset, open: openDialog, setTool, select, items: () => items, state: () => ({ tool, sel, draft: !!draft, opts }), place, pick, mkCtx };
+  /* refresh: another device saved this symbol and store.js already put its copy in the cache */
+  return { reset, refresh: (k) => { if (k === loaded && !draft && !unsaved) { sel = null; fill(k); redraw(); } }, open: openDialog, setTool, select, items: () => items, state: () => ({ tool, sel, draft: !!draft, opts }), place, pick, mkCtx };
 })();

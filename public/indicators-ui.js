@@ -35,7 +35,7 @@ window.Ind = (() => {
   let saveT = 0;
   const save = (now) => {
     clearTimeout(saveT);
-    const go = () => { try { localStorage.setItem('ind', JSON.stringify(items.map((i) => ({ id: i.id, t: i.type, on: i.on, p: i.p, s: i.s })))); } catch {} };
+    const go = () => Store.write('ind', items.map((i) => ({ id: i.id, t: i.type, on: i.on, p: i.p, s: i.s }))); // synced to the server (store.js)
     if (now) go(); else saveT = setTimeout(go, 300);
   };
   addEventListener('pagehide', () => save(true));

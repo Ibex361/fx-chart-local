@@ -184,6 +184,7 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 <script src="/appearance.js"></script>
 <script src="/legend.js"></script>
 <script src="/watchlist.js"></script>
+<script src="/store.js"></script>
 <script>
 'use strict';
 const { createChart, CandlestickSeries, HistogramSeries, CrosshairMode, createSeriesMarkers } = LightweightCharts;
@@ -252,7 +253,7 @@ setTimeout(cdLoop, 0); // after the whole script has run, so every binding it us
 
 /* ---------- price autoscale: the A button ----------
    While autoscale is on the price scale fits the visible bars. Only the A button turns it on or off (TradingView's Auto
-   button; its API is isAutoScale / setAutoScale). The choice is kept in localStorage 'asc' and is the same for every
+   button; its API is isAutoScale / setAutoScale). The choice is kept through Store ('asc', synced to the server) and is the same for every
    symbol, timeframe and source, except that a new symbol is fitted once while off. Lightweight Charts would also flip it by itself: dragging the price axis turns it off and
    a double-click on the axis turns it on. Both are closed here: the axis scales by drag only while autoscale is off, and
    a double-click never resets it. A vertical drag in the pane moves the price only while it is off (the library ignores
@@ -270,7 +271,7 @@ function setAuto(on, keep = true) {
   if (on) for (let i = 1; i < chart.panes().length; i++) chart.priceScale('right', i).applyOptions({ autoScale: true }); // an indicator pane's axis dragged while off
   chart.applyOptions({ handleScale: { axisPressedMouseMove: { price: !on }, axisDoubleClickReset: { price: false } } });
   $('sc-a').setAttribute('aria-pressed', String(on));
-  if (keep) try { localStorage.setItem('asc', JSON.stringify(on)); } catch {}
+  if (keep) Store.write('asc', on);
 }
 $('sc-a').onclick = () => setAuto(!autoScale);
 setAuto(autoScale, false);
@@ -540,6 +541,7 @@ function connect() {
     else if (m.q) window.Watch?.quotes(m.q);
     else if (m.watching) window.Watch?.watching(m.watching);
     else if (m.watchlists !== undefined) window.Watch?.saved(m.watchlists);
+    else if (m.store) window.Store?.remote(m);
     else if (m.status) { ups[m.src] = m.status === 'up'; dot(); }
   };
   sock.onclose = () => { for (const k in ups) ups[k] = false; dot(); setTimeout(connect, 1500); };

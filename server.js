@@ -1,5 +1,6 @@
 import http from 'node:http';
-import { readFileSync, writeFileSync, existsSync, renameSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { norm, fail, withPriority } from './providers/util.js';
@@ -16,12 +17,19 @@ import { createNotifier } from './notify.js';
 import { createThrottle } from './backpressure.js';
 import { createAlertBook, createLog, arm, fields, render } from './alerts.js';
 import { createWatchFeed } from './watchfeed.js';
+import { createStore, dataDir, validSymbol } from './datastore.js';
 import './public/watchlist.js'; // the list model, shared with the page: what is saved is what it can read
 
 const env = process.env;
 const PORT = +env.PORT || 3000;
 const here = (p) => new URL(p, import.meta.url);
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+
+/* Everything the person creates lives in DATA_DIR (default ~/.fx-chart), outside the repo; see datastore.js.
+   Files an older version kept next to the code are copied there once. */
+const data = createStore(dataDir(env), { log });
+data.migrate(fileURLToPath(here('./')), ['alerts.json', 'alerts-log.json', 'watchlists.json', 'warm.json']);
+log(`data folder: ${data.dir}`);
 
 /* ---------- Data sources ----------
    Every provider implements: id, label, tfs, volume, tickVolume (false when its volume is not our tick count), configured, start(), ready(),
@@ -32,7 +40,7 @@ const started = new Set();
 const up = new Map(); // id -> boolean
 const throttle = createThrottle({ onStall: () => log('closed a client whose socket stayed backed up for 30 s; the page reconnects') }); // keeps a slow client from queueing ticks in memory (see backpressure.js)
 const gate = createGate(); // holds a request for a source that is still connecting (see startup.js)
-const last = createLast(here('./warm.json')); // source, symbol and timeframe last shown: connected again at the next start
+const last = createLast(data.path('warm.json')); // source, symbol and timeframe last shown: connected again at the next start
 
 /* Closed bars of every plain source are cached in Cloudflare R2 (optional: R2_* in .env), see barcache.js.
    The scope names the account the bars come from; the composite "Exness + <source>" providers are not wrapped,
@@ -129,18 +137,18 @@ function onBar(src, sym, tf, bar) {
 }
 
 /* ---------- Price alerts (persisted, notify through Termux:API) ---------- */
-const AFILE = here('./alerts.json');
+const AFILE = data.path('alerts.json');
 let saved = [];
 try {
   if (existsSync(AFILE)) saved = JSON.parse(readFileSync(AFILE, 'utf8')).map((a) => ({ ...a, src: canon(a.src || 'ctrader') }));
 } catch { log('alerts.json unreadable, starting empty'); }
 const book = createAlertBook(saved); // indexed by src:symbol, see alerts.js
-const saveAlerts = () => writeFileSync(AFILE, JSON.stringify(book.list()));
-const LFILE = here('./alerts-log.json'); // the Alerts log: what fired, newest 500
+const saveAlerts = () => data.writeAtomic(AFILE, JSON.stringify(book.list()));
+const LFILE = data.path('alerts-log.json'); // the Alerts log: what fired, newest 500
 let firedSaved = [];
 try { if (existsSync(LFILE)) firedSaved = JSON.parse(readFileSync(LFILE, 'utf8')); } catch { log('alerts-log.json unreadable, starting empty'); }
 const fired = createLog(Array.isArray(firedSaved) ? firedSaved : []);
-const saveLog = () => writeFileSync(LFILE, JSON.stringify(fired.list()));
+const saveLog = () => data.writeAtomic(LFILE, JSON.stringify(fired.list()));
 
 const notifier = createNotifier(); // see notify.js; creates the channel now
 
@@ -169,13 +177,12 @@ setInterval(() => {
 }, 30000).unref();
 
 /* ---------- Watchlists (saved here, so every browser on the phone sees the same lists) ---------- */
-const WFILE = here('./watchlists.json');
+const WFILE = data.path('watchlists.json');
 let lists = null; // null until the page saves some
 try { if (existsSync(WFILE)) lists = globalThis.Watchlist.sanitize(JSON.parse(readFileSync(WFILE, 'utf8'))); } catch { log('watchlists.json unreadable, starting empty'); }
 function saveLists(doc) {
   lists = globalThis.Watchlist.sanitize(doc);
-  const tmp = here('./watchlists.json.tmp');
-  writeFileSync(tmp, JSON.stringify(lists)); renameSync(tmp, WFILE); // never a half-written file
+  data.writeAtomic(WFILE, JSON.stringify(lists)); // never a half-written file
 }
 const feed = createWatchFeed({
   prepare: async (src, sym) => { const p = await useReady(src); return (await p.symbols()).includes(sym); },
@@ -202,6 +209,12 @@ const appearanceUi = readFileSync(here('./public/appearance-ui.js'));
 const legendJs = readFileSync(here('./public/legend.js'));
 const watchlistJs = readFileSync(here('./public/watchlist.js'));
 const watchlistUi = readFileSync(here('./public/watchlist-ui.js'));
+const storeJs = readFileSync(here('./public/store.js'));
+/* The page starts with the server's settings already in it (window.__SET), so it paints with them and needs no extra request. */
+const MARK = '<script src="/store.js"></script>';
+const pageHtml = page.toString();
+if (!pageHtml.includes(MARK)) throw new Error('index.html must load /store.js');
+const pageNow = () => pageHtml.replace(MARK, `<script>window.__SET=${JSON.stringify(data.getSettings()).replace(/</g, '\\u003c')}</script>${MARK}`);
 const lib = readFileSync(here('./node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js'));
 const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
 const readBody = (req, max = 1e4) => new Promise((ok, no) => {
@@ -224,7 +237,27 @@ const server = http.createServer(async (req, res) => {
   try {
     switch (u.pathname) {
       case '/':
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(page);
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(pageNow());
+      case '/store.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(storeJs);
+      case '/api/store/settings': {
+        if (req.method === 'PUT') {
+          const body = await readBody(req, 2e6), r = data.putSettings(body.set);
+          broadcast({ store: 'settings', from: String(body.from || '') });
+          return json(res, 200, { rev: r.rev });
+        }
+        return json(res, 200, data.getSettings());
+      }
+      case '/api/store/drawings': {
+        if (req.method === 'PUT') {
+          const body = await readBody(req, 2e6), r = data.putDrawings(body.sym, body.items);
+          broadcast({ store: 'drawings', sym: body.sym, from: String(body.from || '') });
+          return json(res, 200, r);
+        }
+        const sym = q.get('sym');
+        if (!validSymbol(sym)) throw fail('Bad symbol', 400);
+        return json(res, 200, data.getDrawings(sym) || { items: null });
+      }
       case '/compare':
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(comparePage);
       case '/api/compare': {

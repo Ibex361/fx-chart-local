@@ -46,7 +46,7 @@
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const fav = new Set(read('favs', [])); // "source|SYMBOL"
   const favKey = (src, s) => `${src}|${s}`;
-  const saveFav = () => { try { localStorage.setItem('favs', JSON.stringify([...fav])); } catch {} };
+  const saveFav = () => Store.write('favs', [...fav]); // synced to the server (store.js)
   const labelOf = (id) => A.sources().find((x) => x.id === id)?.label || id;
 
   /* A dialog that opens as a floating card centred on the screen, on a phone and on a wide screen alike (CSS decides). */

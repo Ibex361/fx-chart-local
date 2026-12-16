@@ -75,7 +75,7 @@ The first open after starting the server waits only for the broker's own connect
 - **In parallel:** the page loads the bars and the symbol list at the same time and subscribes to live prices as soon
   as it connects, instead of one step after another. A symbol the source does not have is replaced by EURUSD when the
   list arrives, as before.
-- **Warm start:** the source, symbol and timeframe you last looked at are remembered in `warm.json` (git-ignored). At
+- **Warm start:** the source, symbol and timeframe you last looked at are remembered in `warm.json` (in the data folder, see [Where your data lives](#where-your-data-lives)). At
   the next start that source connects at once and its symbol is watched for a minute, so by the time the page opens
   the connection and the price stream are already up. Add `WARM_START=off` to `.env` to turn this off.
 
@@ -146,8 +146,7 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
 ## Indicators
 Tap the indicators button in the toolbar (or press `i`) to add RSI, VWAP, EMA, SMA or the EMA cloud. Tap an
 indicator's name in the chart legend for its settings (inputs and style tabs, defaults, remove; a tap on a colour swatch opens the colour card: palette, recent colours, any colour by area, hue or hex, and opacity for fills); the eye hides it and
-the cross removes it. RSI gets its own pane under the price; several can be added (at most 12). Choices are kept in
-this browser (localStorage `ind`); the old EMA-cloud settings are carried over. A new indicator is one `register()`
+the cross removes it. RSI gets its own pane under the price; several can be added (at most 12). Choices are saved on the server and follow you across devices (`ind`); the old EMA-cloud settings are carried over. A new indicator is one `register()`
 call in `public/indicators.js`: the dialogs, legend, panes and saving read its description.
 - EMA, SMA and RSI start from the plain average of the first `length` values, as TradingView does; RSI is Wilder's.
 - VWAP restarts every day, week or month (setting) and has optional standard-deviation bands. Bars without volume add nothing.
@@ -174,8 +173,8 @@ Whatever you change on a drawing (there or in the settings) is where the next dr
 no "save as default" step; its text, lock and intervals are not carried over, and Reset in the settings brings back the
 original style. Text above or below a shape (Top, Bottom) sits outside it, Middle inside, as on TradingView.
 Deleting a locked drawing asks first ("Don't show again" remembers the answer; the dialog's "Remove locked" switches
-between ask, always and never); Remove all skips locked drawings unless that is set to always. Measure disappears with the next tap. Drawings are kept per
-symbol in this browser (localStorage `dr:SYMBOL`) and follow the symbol across timeframes and sources. A new tool is
+between ask, always and never); Remove all skips locked drawings unless that is set to always. Measure disappears with the next tap. Drawings are saved on the server, one file per
+symbol (`drawings/SYMBOL.json`), so every device shows them, and follow the symbol across timeframes and sources. A new tool is
 one `reg()` call in `public/drawings.js`.
 
 ## Chart settings
@@ -184,7 +183,7 @@ TradingView's: **Symbol** (body, borders and wick colours, colour by previous cl
 line** (what the legend shows), **Scales and lines** (last price, countdown, previous day close, high/low, bid/ask,
 date and time formats) and **Canvas** (background, grid, crosshair, separators, watermark, scale text, margins).
 Changes preview at once; **Ok** keeps them, **Cancel** takes them back. **Template** applies the defaults or saves and
-loads your own. Settings stay in this browser (localStorage `ap`, templates `apt`).
+loads your own. Settings and templates are saved on the server and follow you across devices (`ap`, `apt`).
 
 ## Layout
 ```
@@ -215,3 +214,27 @@ test/*.test.mjs        run with npm test
 diff.py                compares two revisions of chart_project_rules_and_context.json
 chart_project_rules_and_context.json   standing rules and decisions for feature work
 ```
+
+## Where your data lives
+Everything you create is saved by the server in one folder, **`DATA_DIR`** (default `~/.fx-chart`, outside the repo, so
+re-cloning or `git clean` cannot delete it). Set `DATA_DIR` in `.env` to put it elsewhere.
+
+| File | What |
+| --- | --- |
+| `settings.json` | appearance and templates, indicators, autoscale, drawing preferences, favourites |
+| `drawings/SYMBOL.json` | the drawings of one symbol |
+| `alerts.json`, `alerts-log.json` | alerts and their log |
+| `watchlists.json`, `warm.json` | watchlists, last source/symbol/timeframe for the warm start |
+
+- **Synced:** the first two rows follow you to every device and browser. Panel and bar positions, sort orders and the
+  last chart stay in the browser they were set in.
+- **Browser cache:** the page keeps a copy in localStorage so it paints at once and keeps working if the server is
+  briefly out of reach; changes made meanwhile are sent as soon as it is back (a warning shows, and it retries every 5 s).
+  If both sides changed, the last save wins per setting; drawings of the symbol on screen refresh when another device
+  saves them, and a settings change elsewhere offers a Reload.
+- **Safe writes:** every file is written to a temporary file and then renamed. A file that cannot be read is renamed
+  to `*.corrupt-<time>` instead of being overwritten.
+- **Upgrading:** on first start `alerts.json`, `alerts-log.json`, `watchlists.json` and `warm.json` are copied from the
+  repo folder into the data folder (the old copies stay; delete them when you are happy). Settings and drawings already
+  in the browser are sent to the server the first time that browser opens the page.
+- Export/Import and a cloud copy are planned as the next step.
