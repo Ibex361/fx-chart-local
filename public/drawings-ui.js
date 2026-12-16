@@ -249,7 +249,7 @@ window.Draw = (() => {
     if (e.type === 'mousedown' && e.button !== 0) return;
     if (e.touches && e.touches.length > 1) { if (g) endGesture(true); return; } // a second finger is the chart's pinch
     if (ed && !e.target.closest?.('.dw-ed')) closeEditor(false); // a tap anywhere else finishes the text being typed
-    if (e.target.closest?.('.dw-ui, .al-ui, .dw-ed, #jl, #legend button, #l-pop, #tools')) return; // bars, the text editor, the jump-to-latest button and the alert marks and + keep their own taps
+    if (e.target.closest?.('.dw-ui, .al-ui, .dw-ed, #jl, #legend button, #l-pop, #tools, #ev-pop') || (!tool && !draft && e.target.closest?.('.ev-ui'))) return; // bars, the text editor, the jump-to-latest button and the alert marks and + keep their own taps
     const p = pos(e);
     if (!inPane(p)) return;
     if (tool) { stop(e); if (p.touch) curDown(p); else down(p); return; }
@@ -388,12 +388,12 @@ window.Draw = (() => {
     let id = null;
     if (!g && !draft && !tool && !ed && items.some((d) => D.TOOLS[d.type].hover)) {
       const p = pos(e);
-      if (inPane(p) && !e.target.closest?.('.dw-ui, .al-ui, #tools')) { const h = pick(p.x, p.y, false); if (h && D.TOOLS[h.d.type].hover) id = h.d.id; }
+      if (inPane(p) && !e.target.closest?.('.dw-ui, .al-ui, .ev-ui, #tools')) { const h = pick(p.x, p.y, false); if (h && D.TOOLS[h.d.type].hover) id = h.d.id; }
     }
     if (id !== hov) { hov = id; redraw(); }
   });
   wrap.addEventListener('dblclick', (e) => { // a double-click on a drawing with text edits that text
-    if (tool || e.target.closest?.('.dw-ui, .al-ui, .dw-ed, #tools')) return;
+    if (tool || e.target.closest?.('.dw-ui, .al-ui, .ev-ui, .dw-ed, #tools')) return;
     const p = pos(e), h = inPane(p) && pick(p.x, p.y, false);
     if (h && D.TOOLS[h.d.type].editable && !h.d.lock) { stop(e); lastTap = { id: null, at: 0 }; editText(h.d); }
   }, { capture: true });

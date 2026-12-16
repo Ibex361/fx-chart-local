@@ -258,6 +258,14 @@ diff.py                compares two revisions of chart_project_rules_and_context
 chart_project_rules_and_context.json   standing rules and decisions for feature work
 ```
 
+## Economic events
+
+Upcoming High-impact events for the symbol's currencies are drawn along the bottom of the chart, as on TradingView: a flag for one event, a number for several on the same candle. Tap a marker for the name, time, forecast and prior value. Past events are not shown.
+
+- Source: ForexFactory's weekly calendar export, read by the server at most once an hour and saved in `calendar.json` in the data folder. It covers the current week only, so next week's events appear once the feed rolls over (Sunday).
+- Which events: a pair shows both its currencies (EURUSD: EUR and USD), gold, oil, crypto and US indices show USD, DE40 shows EUR, and so on. Synthetic indices show none.
+- Turn them off in Settings, Events.
+
 ## Where your data lives
 Everything you create is saved by the server in one folder, **`DATA_DIR`** (default `~/.fx-chart`, outside the repo, so
 re-cloning or `git clean` cannot delete it). Set `DATA_DIR` in `.env` to put it elsewhere.

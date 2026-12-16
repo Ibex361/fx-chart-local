@@ -1,5 +1,5 @@
 'use strict';
-/* The chart's Settings dialog, laid out as TradingView's (tabs Symbol, Status line, Scales and lines, Canvas; Template,
+/* The chart's Settings dialog, laid out as TradingView's (tabs Symbol, Status line, Scales and lines, Canvas, Alerts, Events; Template,
    Cancel, Ok), and everything that puts the settings on the chart. Changes show at once; Cancel, the cross, Escape and a
    tap outside take them back; only Ok saves ('ap', templates 'apt': synced to the server by store.js).
    Uses the page's globals (chart, cs, candles, st, S, A, prec, TFS, synced, paintBars, setPrecision, legend, quote,
@@ -85,6 +85,7 @@ window.Appear = (() => {
       timeScale: { borderColor: S.lineColor, tickMarkFormatter: (t, type) => A.tickLabel(S, t, type, TFS[st.tf]) } });
     cs.applyOptions(A.seriesOptions(S));
     if (changed('alertLines', 'alertColor')) window.Alerts?.restyle(); // the alert lines and marks follow the Alerts tab
+    if (prev && changed('econEvents', 'timezone', 'dateFormat', 'hours')) window.Econ?.settings();
     if (changed('marginTop', 'marginBottom')) cs.priceScale().applyOptions({ scaleMargins: { top: S.marginTop / 100, bottom: S.marginBottom / 100 } });
     if (prev && changed('rightBars')) chart.timeScale().applyOptions({ rightOffset: S.rightBars }); // moves the view to the newest bar, so only when changed
     $('wrap').classList.toggle('light', A.isLight(S.bg));
@@ -179,6 +180,10 @@ window.Appear = (() => {
     { id: 'alerts', name: 'Alerts', icon: svg('<path d="M7 20h14l-2-3v-5.500a5 5 0 0 0-10 0V17z"/><path d="M12 23a2 2 0 0 0 4 0"/>'), rows: () => [
       ['h', 'Chart line visibility'],
       ['row', 'Alert lines', [color('alertColor', 'Alert lines')], 'alertLines'],
+    ] },
+    { id: 'events', name: 'Events', icon: svg('<rect x="5" y="6" width="18" height="17" rx="2"/><path d="M5 11h18M10 4v4M18 4v4M10 15.500h2M16 15.500h2M10 19h2M16 19h2"/>'), rows: () => [
+      ['h', 'Events'],
+      ['check', 'econEvents', 'Economic events'],
     ] },
   ];
 

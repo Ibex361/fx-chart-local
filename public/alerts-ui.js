@@ -421,7 +421,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
      Read on the window in the capture phase: a drawing under the finger takes the touch for itself (it stops the event
      before the chart sees it), but never before these listeners, so the + and the menu work over any drawing. */
   let plusT = 0;
-  const skip = (t) => !!t?.closest?.('.al-ui, .dw-ui, #tools, #legend button, #l-pop, #jl, #sc, #ap, dialog, #al-pops');
+  const skip = (t) => !!t?.closest?.('.al-ui, .dw-ui, .ev-ui, #tools, #legend button, #l-pop, #jl, #sc, #ap, dialog, #al-pops');
   const at = (cx, cy) => { const r = layer.getBoundingClientRect(), z = chart.paneSize(); return { x: cx - r.left, y: cy - r.top, w: z.width, h: z.height }; };
   let crossOn = false;
   /* TradingView puts the crosshair where a finger taps and the + beside its price label: the chart's own crosshair does it,

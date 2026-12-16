@@ -20,6 +20,7 @@ import { createAlertBook, createLog, arm, fields, render } from './alerts.js';
 import { createWatchFeed } from './watchfeed.js';
 import { createRecovery, when } from './alert-recovery.js';
 import { createStore, dataDir, validBoard } from './datastore.js';
+import { createCalendar, FEED } from './calendar.js';
 import './public/watchlist.js'; // the list model, shared with the page: what is saved is what it can read
 
 const env = process.env;
@@ -239,6 +240,9 @@ function digitsFor(p, sym) {
   return Promise.race([ask, late]).then((d) => { clearTimeout(t); return Number.isInteger(d) ? d : null; });
 }
 
+/* Economic events for the chart (calendar.js). CALENDAR_URL replaces the feed, for testing. */
+const calendar = createCalendar({ file: data.path('calendar.json'), write: data.writeAtomic, url: env.CALENDAR_URL || FEED, log });
+
 /* ---------- HTTP + browser WebSocket ---------- */
 const page = readFileSync(here('./public/index.html'));
 const comparePage = readFileSync(here('./public/compare.html'));
@@ -258,6 +262,8 @@ const pricesJs = readFileSync(here('./public/prices.js'));
 const watchlistJs = readFileSync(here('./public/watchlist.js'));
 const watchlistUi = readFileSync(here('./public/watchlist-ui.js'));
 const storeJs = readFileSync(here('./public/store.js'));
+const eventsJs = readFileSync(here('./public/events.js'));
+const eventsUi = readFileSync(here('./public/events-ui.js'));
 /* The page starts with the server's settings already in it (window.__SET), so it paints with them and needs no extra request. */
 const MARK = '<script src="/store.js"></script>';
 const pageHtml = page.toString();
@@ -346,6 +352,12 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(watchlistJs);
       case '/watchlist-ui.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(watchlistUi);
+      case '/events.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(eventsJs);
+      case '/events-ui.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(eventsUi);
+      case '/api/calendar':
+        return json(res, 200, await calendar.events());
       case '/api/watchlists': {
         if (req.method === 'PUT') {
           const body = await readBody(req, 2e6);
