@@ -2,8 +2,7 @@
 /* Where the page keeps what the person creates. The server owns it (DATA_DIR, see datastore.js); localStorage is only this
    browser's cache, so the page still paints at once and still works when the server is briefly out of reach.
    - Synced: appearance, templates, indicators, autoscale, drawing preferences, favourites ('ap' 'apt' 'ind' 'asc' 'dopt'
-     'dfav' 'ddef' 'favs'), which symbols' older shared drawings were adopted ('drclaim'), and every board's drawings
-     ('dr:<SOURCE>.<SYMBOL>': one symbol on one source; 'dr:<SYMBOL>' is the older set shared by all sources, now only read).
+     'dfav' 'ddef' 'favs'), and every board's drawings ('dr:<SOURCE>.<SYMBOL>': one symbol on one source).
      Everything else (panel positions, sort orders, the last chart) stays in this browser.
    - Start: the server puts its settings into the page (window.__SET). They replace the cache, except a key this browser
      changed and could not send yet (the 'sync.dirty' list): that one wins and is sent again. A synced key the server has
@@ -12,9 +11,9 @@
      last changes are sent as the page closes. Other tabs and devices are told through the page's WebSocket (remote()).
    Pure of the page: create() takes its storage, fetch and callbacks, so test/store.test.mjs runs it in Node. */
 (() => {
-  const SYNC = ['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs', 'drclaim'];
-  const isDr = (k) => /^dr:(?:[A-Z0-9_]{1,30}\.)?[A-Z0-9]{1,40}$/.test(k);
-  const isShared = (k) => /^dr:[A-Z0-9]{1,40}$/.test(k); // the older set kept per symbol for every source
+  const SYNC = ['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs'];
+  const isDr = (k) => /^dr:[A-Z0-9_]{1,30}\.[A-Z0-9]{1,40}$/.test(k);
+  const isOld = (k) => k === 'drclaim' || /^dr:[A-Z0-9]{1,40}$/.test(k); // left by versions that shared one set across sources
   const synced = (k) => SYNC.includes(k) || isDr(k);
   const DIRTY = 'sync.dirty';
 
@@ -72,6 +71,9 @@
 
     /* ---------- start ---------- */
     function init() {
+      for (const k of keys().filter(isOld)) try { ls.removeItem(k); } catch {}
+      for (const k of dirty) if (!synced(k)) dirty.delete(k); // an unsent change to something no longer synced
+      saveDirty();
       const data = boot && boot.data && typeof boot.data === 'object' ? boot.data : null;
       if (!data) { for (const k of dirty) queue(k); return; } // the server did not answer: keep working from the cache
       for (const k of SYNC) {
@@ -99,7 +101,7 @@
         return { changed: true, found: true };
       } catch { return { changed: false, found: null }; }
     }
-    /* The saved drawings of any board, read without touching the cache (for the Import dialog and the one-time adoption).
+    /* The saved drawings of any board, read without touching the cache (for the Import dialog).
        An array, or null when there are none. Falls back to this browser's copy when the server cannot be reached. */
     async function peek(board) {
       try { const r = await request(`/api/store/drawings?sym=${board}`); return r && Array.isArray(r.items) ? r.items : null; }
@@ -114,22 +116,12 @@
           if (!isDr(k)) continue;
           const v = read(k, null); if (!Array.isArray(v) || !v.length) continue;
           const types = {}; for (const x of v) if (x && typeof x.type === 'string') types[x.type] = (types[x.type] || 0) + 1;
-          const id = k.slice(3), dot = id.indexOf('.');
-          out.push({ id, src: dot < 0 ? null : id.slice(0, dot), sym: id.slice(dot + 1), count: v.length, types, updated: 0 });
+          const id = k.slice(3), [src, sym] = id.split('.');
+          out.push({ id, src, sym, count: v.length, types, updated: 0 });
         }
         return out;
       }
     }
-    /* Drawings an older version cached in this browser as 'dr:<SYMBOL>' and never sent (a symbol not opened since the server copy
-       existed): send each whose server copy does not exist. Once per start; nothing is overwritten. */
-    async function sendOldShared() {
-      for (const k of keys().filter(isShared)) {
-        if (dirty.has(k) || pending.has(k)) continue;
-        const s = get(k); if (!s || s === '[]') continue;
-        try { const r = await request(`/api/store/drawings?sym=${k.slice(3)}`); if (r && !Array.isArray(r.items)) queue(k); } catch { return; }
-      }
-    }
-
     /* A message from the WebSocket: another tab or device saved something. */
     async function remote(m) {
       if (!m || m.from === from) return;
@@ -151,11 +143,10 @@
     }
 
     init();
-    if (boot && boot.data) sendOldShared();
     return { read, write, pull, peek, boards, remote, flush, leave, cache: put, dirty: () => [...dirty], pending: () => [...pending] };
   }
 
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { create, SYNC, isDr, isShared }; return; }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { create, SYNC, isDr }; return; }
 
   /* ---------- browser part ---------- */
   const me = Math.random().toString(36).slice(2, 10);
@@ -166,7 +157,7 @@
     return r.json();
   };
   const mem = new Map(); // when the browser refuses localStorage (private mode, blocked site data) the page still works until it is closed
-  const ls = (() => { try { localStorage.getItem('x'); return localStorage; } catch { return { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }; } })();
+  const ls = (() => { try { localStorage.getItem('x'); return localStorage; } catch { return { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) }; } })();
   const store = create({
     ls, request, from: me, boot: window.__SET, keys: () => { try { return Object.keys(ls); } catch { return []; } }, hidden: () => document.hidden,
     beacon: (url, text) => navigator.sendBeacon && navigator.sendBeacon(url, new Blob([text], { type: 'text/plain' })),

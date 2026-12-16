@@ -360,11 +360,10 @@ test('boardId: one symbol on one source; the source keeps its underscore; nothin
   assert.equal(D.boardId('', 'XAUUSD'), ''); assert.equal(D.boardId('oanda', ''), ''); assert.equal(D.boardId(null, null), '');
 });
 
-test('parseBoard: source and symbol, or just a symbol for the older shared set', () => {
+test('parseBoard: source and symbol, both required', () => {
   assert.deepEqual(D.parseBoard('OANDA.XAUUSD'), { src: 'OANDA', sym: 'XAUUSD' });
   assert.deepEqual(D.parseBoard('EXNESS_CTRADER.EURUSD'), { src: 'EXNESS_CTRADER', sym: 'EURUSD' });
-  assert.deepEqual(D.parseBoard('XAUUSD'), { src: null, sym: 'XAUUSD' });
-  for (const bad of ['', null, undefined, 'oanda.XAUUSD', 'A.B.C', 'OANDA.', '.X']) assert.equal(D.parseBoard(bad), null, String(bad));
+  for (const bad of ['XAUUSD', '', null, undefined, 'oanda.XAUUSD', 'A.B.C', 'OANDA.', '.X']) assert.equal(D.parseBoard(bad), null, String(bad));
 });
 
 test('mergeImport: copies with new ids after the current ones, nothing else changes', () => {

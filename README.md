@@ -184,8 +184,7 @@ Import drawings** copies drawings from any other chart onto the one you are on, 
 name one instrument differently (`USTEC`, `NAS100USD`). The list has three groups: the same symbol, likely the same instrument
 under another name, and other symbols; the search box narrows it. Pick one and Import. It adds copies, skips any that are
 already there, and the message has an Undo. Copies keep their original prices, so a different instrument's drawings may sit off
-screen. Drawings you made before sources were separated are given to the first source you open that symbol on (once), and stay
-on offer in the Import list as "Earlier drawings". A new tool is
+screen. A new tool is
 one `reg()` call in `public/drawings.js`.
 
 ## Chart settings

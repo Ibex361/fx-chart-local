@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
-import { createStore, dataDir, validSymbol, validBoard, SETTING_KEYS, MAX_DRAWINGS } from '../datastore.js';
+import { createStore, dataDir, validBoard, SETTING_KEYS, MAX_DRAWINGS } from '../datastore.js';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'fxdata-'));
 const throws400 = (fn) => assert.throws(fn, (e) => e.status === 400);
@@ -39,29 +39,29 @@ test('settings: only the known keys, with usable values', () => {
   assert.equal(s.getSettings().rev, before);
 });
 
-test('drawings: one file per symbol; never saved is null, saved empty is []', () => {
+test('drawings: one file per board; never saved is null, saved empty is []', () => {
   const d = tmp(), s = createStore(d);
-  assert.equal(s.getDrawings('EURUSD'), null);
-  assert.equal(s.putDrawings('EURUSD', [{ type: 'trend', pts: [] }]).rev, 1);
-  assert.equal(s.putDrawings('EURUSD', []).rev, 2);
-  assert.deepEqual(s.getDrawings('EURUSD'), { rev: 2, items: [] });
-  s.putDrawings('XAUUSD', [{ type: 'hline' }]);
-  assert.deepEqual(readdirSync(join(d, 'drawings')).sort(), ['EURUSD.json', 'XAUUSD.json']);
-  assert.equal(s.getDrawings('GBPUSD'), null);
+  assert.equal(s.getDrawings('OANDA.EURUSD'), null);
+  assert.equal(s.putDrawings('OANDA.EURUSD', [{ type: 'trend', pts: [] }]).rev, 1);
+  assert.equal(s.putDrawings('OANDA.EURUSD', []).rev, 2);
+  assert.deepEqual(s.getDrawings('OANDA.EURUSD'), { rev: 2, items: [] });
+  s.putDrawings('OANDA.XAUUSD', [{ type: 'hline' }]);
+  assert.deepEqual(readdirSync(join(d, 'drawings')).sort(), ['OANDA.EURUSD.json', 'OANDA.XAUUSD.json']);
+  assert.equal(s.getDrawings('OANDA.GBPUSD'), null);
 });
 
 test('drawings: bad symbols (path tricks included) and bad bodies are refused', () => {
   const s = createStore(tmp());
   for (const sym of ['', '../x', 'eurusd', 'EUR/USD', 'A'.repeat(41), 'EUR USD', null, undefined, 5]) {
-    assert.equal(validSymbol(sym), false);
+    assert.equal(validBoard(sym), false);
     throws400(() => s.putDrawings(sym, []));
     throws400(() => s.getDrawings(sym));
   }
-  throws400(() => s.putDrawings('EURUSD', 'x'));
-  throws400(() => s.putDrawings('EURUSD', [1]));
-  throws400(() => s.putDrawings('EURUSD', [{ pts: [] }])); // no type
-  throws400(() => s.putDrawings('EURUSD', Array.from({ length: MAX_DRAWINGS + 1 }, () => ({ type: 't' }))));
-  assert.equal(s.putDrawings('EURUSD', Array.from({ length: MAX_DRAWINGS }, () => ({ type: 't' }))).rev, 1);
+  throws400(() => s.putDrawings('OANDA.EURUSD', 'x'));
+  throws400(() => s.putDrawings('OANDA.EURUSD', [1]));
+  throws400(() => s.putDrawings('OANDA.EURUSD', [{ pts: [] }])); // no type
+  throws400(() => s.putDrawings('OANDA.EURUSD', Array.from({ length: MAX_DRAWINGS + 1 }, () => ({ type: 't' }))));
+  assert.equal(s.putDrawings('OANDA.EURUSD', Array.from({ length: MAX_DRAWINGS }, () => ({ type: 't' }))).rev, 1);
 });
 
 test('a file that cannot be read is moved aside, not overwritten', () => {
@@ -74,8 +74,8 @@ test('a file that cannot be read is moved aside, not overwritten', () => {
   s.putSettings({ ap: 1 });
   assert.equal(readFileSync(join(d, 'settings.json.corrupt-42'), 'utf8'), '{ half a file'); // still there
   // an unknown format counts as unreadable too
-  mkdirSyncDrawings(d, 'EURUSD', JSON.stringify({ v: 99, rev: 1, data: [] }));
-  assert.equal(s.getDrawings('EURUSD'), null);
+  mkdirSyncDrawings(d, 'OANDA.EURUSD', JSON.stringify({ v: 99, rev: 1, data: [] }));
+  assert.equal(s.getDrawings('OANDA.EURUSD'), null);
 });
 function mkdirSyncDrawings(d, sym, text) { writeFileSync(join(d, 'drawings', `${sym}.json`), text); }
 
@@ -99,10 +99,10 @@ test('migrate copies the old files once, never over a newer copy, and leaves the
   assert.deepEqual(s.migrate(from, ['alerts.json']), []); // second start: nothing to do
 });
 
-test('boards: the same symbol on two sources are two files; the older shared file is still readable', () => {
+test('boards: the same symbol on two sources are two files; a bare symbol is not a board', () => {
   const d = tmp(), s = createStore(d);
-  for (const id of ['EXNESS.XAUUSD', 'OANDA.XAUUSD', 'EXNESS_CTRADER.XAUUSD', 'XAUUSD']) assert.ok(validBoard(id), id);
-  for (const id of ['', '.XAUUSD', 'OANDA.', 'oanda.XAUUSD', 'A.B.C', '../XAUUSD', 'OANDA/XAUUSD', 'A'.repeat(31) + '.X', null]) assert.ok(!validBoard(id), String(id));
+  for (const id of ['EXNESS.XAUUSD', 'OANDA.XAUUSD', 'EXNESS_CTRADER.XAUUSD']) assert.ok(validBoard(id), id);
+  for (const id of ['', 'XAUUSD', '.XAUUSD', 'OANDA.', 'oanda.XAUUSD', 'A.B.C', '../XAUUSD', 'OANDA/XAUUSD', 'A'.repeat(31) + '.X', null]) assert.ok(!validBoard(id), String(id));
   s.putDrawings('EXNESS.XAUUSD', [{ type: 'hline' }]);
   s.putDrawings('OANDA.XAUUSD', [{ type: 'trend' }, { type: 'trend' }]);
   assert.deepEqual(s.getDrawings('EXNESS.XAUUSD').items, [{ type: 'hline' }]);
@@ -114,12 +114,23 @@ test('boards: the same symbol on two sources are two files; the older shared fil
 test('listDrawings: every board that has drawings, any symbol or source; empty boards and stray files left out', () => {
   let t = 100;
   const d = tmp(), s = createStore(d, { now: () => ++t });
-  s.putDrawings('XAUUSD', [{ type: 'fib' }]); // the older shared set
   s.putDrawings('EXNESS.USTEC', [{ type: 'hline' }, { type: 'hline' }, { type: 'rect' }]);
   s.putDrawings('OANDA.XAUUSD', []); // saved empty
   s.putDrawings('EXNESS_CTRADER.NAS100USD', [{ type: 'trend' }]);
   writeFileSync(join(d, 'drawings', 'notes.txt'), 'x');
   const l = s.listDrawings();
-  assert.deepEqual(l.map((b) => [b.id, b.src, b.sym]), [['EXNESS_CTRADER.NAS100USD', 'EXNESS_CTRADER', 'NAS100USD'], ['EXNESS.USTEC', 'EXNESS', 'USTEC'], ['XAUUSD', null, 'XAUUSD']]); // newest first
+  assert.deepEqual(l.map((b) => [b.id, b.src, b.sym]), [['EXNESS_CTRADER.NAS100USD', 'EXNESS_CTRADER', 'NAS100USD'], ['EXNESS.USTEC', 'EXNESS', 'USTEC']]); // newest first
   assert.deepEqual(l[1].types, { hline: 2, rect: 1 }); assert.equal(l[1].count, 3);
+});
+
+test('start: old shared drawing files and the adoption record are deleted; per-source boards stay', () => {
+  const d = tmp();
+  createStore(d).putDrawings('OANDA.XAUUSD', [{ type: 'hline' }]);
+  const file = (n) => join(d, 'drawings', n);
+  writeFileSync(file('XAUUSD.json'), '{"v":1,"rev":1,"updated":1,"data":[{"type":"fib"}]}');
+  writeFileSync(join(d, 'settings.json'), '{"v":1,"rev":3,"updated":1,"data":{"asc":true,"drclaim":{"XAUUSD":"OANDA.XAUUSD"}}}');
+  const s = createStore(d);
+  assert.ok(!existsSync(file('XAUUSD.json')));
+  assert.ok(existsSync(file('OANDA.XAUUSD.json')));
+  assert.deepEqual(s.getSettings().data, { asc: true });
 });

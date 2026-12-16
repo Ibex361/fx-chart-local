@@ -739,13 +739,13 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
   const summary = (types) => Object.entries(types || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t, n]) => `${D.TOOLS[t]?.name || t}${n > 1 ? ` × ${n}` : ''}`).join(' · ');
   /* a board's source is saved upper-case (OANDA, EXNESS_CTRADER): find the source it names */
   const srcId = (up) => (window.App?.sources?.().find((x) => D.boardId(x.id, 'A') === up + '.A') || { id: up }).id;
-  const impName = (b) => `${b.sym} · ${b.src ? srcLabel(srcId(b.src)) : 'Earlier drawings'}`;
+  const impName = (b) => `${b.sym} · ${srcLabel(srcId(b.src))}`;
   const impRank = (b, p) => (b.sym === p.sym ? 0 : D.sameInstrument(b.sym, p.sym) ? 1 : 2);
   const IMP_NOTE = 'Copies: later changes on either chart do not affect the other. Drawings already here are skipped.';
   const IMP_WARN = ['', ' Another name for the same instrument: broker prices can differ a little, so check the levels.', ' A different instrument: drawings keep their original prices, so they may sit off screen here.'];
   async function openImport() {
     const k = loaded, p = D.parseBoard(k);
-    if (!p || !p.src) return toast('Open a chart first');
+    if (!p) return toast('Open a chart first');
     if (!impDlg) {
       impDlg = mkDialog('draw-imp', 'dwimp', `<div class="sh-h"><b>Import drawings</b><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="dwt" id="im-h"></div><div class="dws0"><input type="search" id="im-s" placeholder="Search symbol or source" autocomplete="off" aria-label="Search symbol or source"></div><div class="dwl" id="im-l" role="radiogroup" aria-label="Drawings to import"></div><div class="dwt" id="im-n"></div><div class="dwf"><span class="grow"></span><button id="im-no">Cancel</button><button id="im-ok" class="ok" disabled>Import</button></div>`);
       $('im-s').oninput = drawImport;
@@ -969,25 +969,9 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
   }
   function sync(k) {
     Store.pull('dr:' + k).then((r) => {
-      if (r.found === false) return adopt(k);
       if (!r.changed || k !== loaded || draft || unsaved) return; // this one is stale or being edited: the next load catches up
       sel = null; fill(k); redraw();
     });
-  }
-  /* Before sources were separated, one set per symbol was shown on every source. The first board of a symbol that is opened and
-     is empty takes that set over (once per symbol: 'drclaim' remembers which board did), so nothing a person drew disappears
-     on upgrade. From then on boards are independent; Import drawings copies the old set (or another source's) elsewhere. */
-  async function adopt(k) {
-    const p = D.parseBoard(k); if (!p || !p.src) return;
-    const claims = read('drclaim', {});
-    if (claims[p.sym]) return;
-    const old = await Store.peek(p.sym);
-    if (!old || !old.length || k !== loaded || items.length || unsaved || read('drclaim', {})[p.sym]) return;
-    const r = D.mergeImport(items, old, TFS);
-    if (!r.added.length) return;
-    write('drclaim', { ...read('drclaim', {}), [p.sym]: k });
-    items = r.added; ensureLayer(); save(true); syncBar(); redraw();
-    toast(`Your earlier ${p.sym} drawings are now on ${srcLabel(st.src)}. Import drawings copies them to other sources`);
   }
   function load(k) {
     cancelDraft(); loaded = k; sel = null;

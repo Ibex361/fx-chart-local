@@ -395,13 +395,12 @@ globalThis.Drawings = (() => {
 
   /* ---------- boards: which set of drawings a chart shows ----------
      A board is one symbol on one source ("OANDA.XAUUSD"), so Exness XAUUSD and OANDA XAUUSD have their own drawings; bringing
-     drawings across is the Import dialog's job (mergeImport). Older versions kept one set per symbol for every source ("XAUUSD"):
-     that "shared" board is only read, to be adopted once or imported from. */
+     drawings across is the Import dialog's job (mergeImport). */
   const boardId = (src, sym) => {
     const a = String(src || '').toUpperCase().replace(/[^A-Z0-9_]/g, '').slice(0, 30), b = String(sym || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 40);
     return a && b ? `${a}.${b}` : '';
   };
-  const parseBoard = (id) => { const m = /^(?:([A-Z0-9_]{1,30})\.)?([A-Z0-9]{1,40})$/.exec(id || ''); return m ? { src: m[1] || null, sym: m[2] } : null; };
+  const parseBoard = (id) => { const m = /^([A-Z0-9_]{1,30})\.([A-Z0-9]{1,40})$/.exec(id || ''); return m ? { src: m[1], sym: m[2] } : null; };
   /* Brokers name the same instrument differently (USTEC, NAS100USD, US100). These groups let the Import dialog suggest the likely match
      first; it is only a hint, every board stays selectable. Names are compared as upper-case letters and digits. */
   const SAME = [

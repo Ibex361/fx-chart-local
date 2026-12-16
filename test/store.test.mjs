@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 // public/store.js is a browser file; with `module` defined it exports create() instead of touching the page
 const m = { exports: {} };
 new Function('module', readFileSync(new URL('../public/store.js', import.meta.url), 'utf8'))(m);
-const { create, SYNC, isDr, isShared } = m.exports;
+const { create, SYNC, isDr } = m.exports;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mem = (init = {}) => { const o = { ...init }; return { getItem: (k) => (k in o ? o[k] : null), setItem: (k, v) => { o[k] = String(v); }, o }; };
@@ -29,10 +29,9 @@ function server({ settings = {}, drawings = {}, fail = false } = {}) {
 const mk = (ls, srv, extra = {}) => create({ ls, request: srv.request, boot: { rev: 1, data: srv.settings }, from: 'me', delay: 5, retry: 20, ...extra });
 
 test('isDr and the synced keys', () => {
-  assert.ok(isDr('dr:EURUSD')); assert.ok(isDr('dr:OANDA.XAUUSD')); assert.ok(isDr('dr:EXNESS_CTRADER.XAUUSD'));
+  assert.ok(!isDr('dr:EURUSD')); assert.ok(isDr('dr:OANDA.XAUUSD')); assert.ok(isDr('dr:EXNESS_CTRADER.XAUUSD'));
   assert.ok(!isDr('dr:eur')); assert.ok(!isDr('dr:')); assert.ok(!isDr('dbar')); assert.ok(!isDr('dr:OANDA.')); assert.ok(!isDr('dr:A.B.C'));
-  assert.ok(isShared('dr:XAUUSD')); assert.ok(!isShared('dr:OANDA.XAUUSD'));
-  assert.deepEqual(SYNC, ['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs', 'drclaim']);
+  assert.deepEqual(SYNC, ['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs']);
 });
 
 test('start: the server settings replace the cache', () => {
@@ -83,10 +82,10 @@ test('write: cache at once, one request later, repeated writes coalesce', async 
 
 test('write: drawings go to their symbol; a key that is not synced never leaves the browser', async () => {
   const ls = mem(), srv = server(), st = mk(ls, srv);
-  st.write('dr:EURUSD', [{ type: 'hline' }]); st.write('dbar', { x: 1 }); st.write('wlui', 1);
+  st.write('dr:OANDA.EURUSD', [{ type: 'hline' }]); st.write('dbar', { x: 1 }); st.write('wlui', 1);
   await sleep(40);
   assert.deepEqual(srv.puts.map((p) => p[0]), ['/api/store/drawings']);
-  assert.deepEqual(srv.drawings.EURUSD, [{ type: 'hline' }]);
+  assert.deepEqual(srv.drawings['OANDA.EURUSD'], [{ type: 'hline' }]);
   assert.equal(ls.o.dbar, '{"x":1}');
 });
 
@@ -140,47 +139,47 @@ test('leave: sends what is pending with the beacon, and keeps it pending until a
 test('write while the page is hidden goes out at once (the modules save in their own pagehide handlers)', () => {
   const ls = mem(), srv = server(), sent = [];
   const st = mk(ls, srv, { beacon: (u, t) => sent.push(JSON.parse(t)), hidden: () => true, delay: 1000 });
-  st.write('dr:EURUSD', [{ type: 'hline' }]);
+  st.write('dr:OANDA.EURUSD', [{ type: 'hline' }]);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].sym, 'EURUSD');
+  assert.equal(sent[0].sym, 'OANDA.EURUSD');
 });
 
 test('pull: the server copy replaces the cache and says so; the same copy says nothing', async () => {
-  const ls = mem({ 'dr:EURUSD': '[]' }), srv = server({ drawings: { EURUSD: [{ type: 'a' }] } }), st = mk(ls, srv);
-  assert.deepEqual(await st.pull('dr:EURUSD'), { changed: true, found: true });
-  assert.equal(ls.o['dr:EURUSD'], '[{"type":"a"}]');
-  assert.deepEqual(await st.pull('dr:EURUSD'), { changed: false, found: true });
+  const ls = mem({ 'dr:OANDA.EURUSD': '[]' }), srv = server({ drawings: { 'OANDA.EURUSD': [{ type: 'a' }] } }), st = mk(ls, srv);
+  assert.deepEqual(await st.pull('dr:OANDA.EURUSD'), { changed: true, found: true });
+  assert.equal(ls.o['dr:OANDA.EURUSD'], '[{"type":"a"}]');
+  assert.deepEqual(await st.pull('dr:OANDA.EURUSD'), { changed: false, found: true });
 });
 
 test('pull: never saved on the server -> our local drawings are sent (migration); nothing local -> nothing sent', async () => {
-  const ls = mem({ 'dr:EURUSD': '[{"type":"a"}]' }), srv = server(), st = mk(ls, srv);
-  assert.deepEqual(await st.pull('dr:EURUSD'), { changed: false, found: true }); // ours exists: it is sent
-  assert.deepEqual(await st.pull('dr:GBPUSD'), { changed: false, found: false }); // nowhere: a new board
+  const ls = mem({ 'dr:OANDA.EURUSD': '[{"type":"a"}]' }), srv = server(), st = mk(ls, srv);
+  assert.deepEqual(await st.pull('dr:OANDA.EURUSD'), { changed: false, found: true }); // ours exists: it is sent
+  assert.deepEqual(await st.pull('dr:OANDA.GBPUSD'), { changed: false, found: false }); // nowhere: a new board
   await sleep(40);
-  assert.deepEqual(srv.drawings, { EURUSD: [{ type: 'a' }] });
+  assert.deepEqual(srv.drawings, { 'OANDA.EURUSD': [{ type: 'a' }] });
 });
 
 test('pull: an unsent local edit is never overwritten', async () => {
-  const ls = mem(), srv = server({ drawings: { EURUSD: [{ type: 'server' }] } }), st = mk(ls, srv, { delay: 1000 });
-  st.write('dr:EURUSD', [{ type: 'mine' }]);
-  assert.deepEqual(await st.pull('dr:EURUSD'), { changed: false, found: true });
-  assert.equal(ls.o['dr:EURUSD'], '[{"type":"mine"}]');
+  const ls = mem(), srv = server({ drawings: { 'OANDA.EURUSD': [{ type: 'server' }] } }), st = mk(ls, srv, { delay: 1000 });
+  st.write('dr:OANDA.EURUSD', [{ type: 'mine' }]);
+  assert.deepEqual(await st.pull('dr:OANDA.EURUSD'), { changed: false, found: true });
+  assert.equal(ls.o['dr:OANDA.EURUSD'], '[{"type":"mine"}]');
 });
 
 test('pull: a server error changes nothing', async () => {
-  const ls = mem({ 'dr:EURUSD': '[1]' }), srv = server({ fail: true }), st = mk(ls, srv);
-  assert.deepEqual(await st.pull('dr:EURUSD'), { changed: false, found: null }); // could not ask: nothing is concluded
-  assert.equal(ls.o['dr:EURUSD'], '[1]');
+  const ls = mem({ 'dr:OANDA.EURUSD': '[1]' }), srv = server({ fail: true }), st = mk(ls, srv);
+  assert.deepEqual(await st.pull('dr:OANDA.EURUSD'), { changed: false, found: null }); // could not ask: nothing is concluded
+  assert.equal(ls.o['dr:OANDA.EURUSD'], '[1]');
 });
 
 test('remote: another device saved drawings -> cache updated and the page told; our own echo is ignored', async () => {
-  const ls = mem({ 'dr:EURUSD': '[]' }), srv = server({ drawings: { EURUSD: [{ type: 'a' }] } }), told = [];
+  const ls = mem({ 'dr:OANDA.EURUSD': '[]' }), srv = server({ drawings: { 'OANDA.EURUSD': [{ type: 'a' }] } }), told = [];
   const st = mk(ls, srv, { onRemote: (w, x) => told.push([w, x]) });
-  await st.remote({ store: 'drawings', sym: 'EURUSD', from: 'me' });
+  await st.remote({ store: 'drawings', sym: 'OANDA.EURUSD', from: 'me' });
   assert.deepEqual(told, []);
-  await st.remote({ store: 'drawings', sym: 'EURUSD', from: 'phone' });
-  assert.deepEqual(told, [['drawings', 'EURUSD']]);
-  assert.equal(ls.o['dr:EURUSD'], '[{"type":"a"}]');
+  await st.remote({ store: 'drawings', sym: 'OANDA.EURUSD', from: 'phone' });
+  assert.deepEqual(told, [['drawings', 'OANDA.EURUSD']]);
+  assert.equal(ls.o['dr:OANDA.EURUSD'], '[{"type":"a"}]');
 });
 
 test('remote: settings from another device update the cache except keys we have unsent changes for', async () => {
@@ -220,14 +219,17 @@ test('boards: asks the server; offline it lists every board this browser cached'
   assert.deepEqual((await st.boards()).map((b) => b.id), ['EXNESS.XAUUSD']);
   srv.fail = true;
   const off = await st.boards();
-  assert.deepEqual(off.map((b) => [b.id, b.src, b.sym, b.count]).sort(), [['OANDA.EURUSD', 'OANDA', 'EURUSD', 1], ['OANDA.XAUUSD', 'OANDA', 'XAUUSD', 3], ['XAUUSD', null, 'XAUUSD', 1]]); // empty boards left out
+  assert.deepEqual(off.map((b) => [b.id, b.src, b.sym, b.count]).sort(), [['OANDA.EURUSD', 'OANDA', 'EURUSD', 1], ['OANDA.XAUUSD', 'OANDA', 'XAUUSD', 3]]); // empty boards left out
   assert.deepEqual(off.find((b) => b.id === 'OANDA.XAUUSD').types, { hline: 2, rect: 1 });
 });
 
-test('start: old shared drawings only this browser has are sent; ones the server has are not overwritten', async () => {
-  const ls = mem({ 'dr:XAUUSD': '[{"type":"mine"}]', 'dr:EURUSD': '[{"type":"local"}]', 'dr:GBPUSD': '[]' });
-  const srv = server({ drawings: { EURUSD: [{ type: 'server' }] } });
-  create({ ls, keys: () => Object.keys(ls.o), request: srv.request, boot: { rev: 1, data: srv.settings }, from: 'me', delay: 5 });
-  await sleep(60);
-  assert.deepEqual(srv.drawings, { EURUSD: [{ type: 'server' }], XAUUSD: [{ type: 'mine' }] });
+test('start: the old shared sets and their records are removed from this browser and never sent', async () => {
+  const ls = mem({ 'dr:XAUUSD': '[{"type":"old"}]', drclaim: '{}', 'dr:OANDA.XAUUSD': '[{"type":"mine"}]', 'sync.dirty': '["dr:XAUUSD","drclaim"]' });
+  ls.removeItem = (k) => { delete ls.o[k]; };
+  const sent = [];
+  create({ ls, keys: () => Object.keys(ls.o), request: async (u, o) => { sent.push(o?.body || u); return {}; }, boot: { rev: 1, data: {} }, from: 'me', delay: 5 });
+  await sleep(30);
+  assert.deepEqual(Object.keys(ls.o).sort(), ['dr:OANDA.XAUUSD', 'sync.dirty']);
+  assert.equal(ls.o['sync.dirty'], '[]');
+  assert.deepEqual(sent, []);
 });

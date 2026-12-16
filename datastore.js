@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, copyFileSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, copyFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 
@@ -12,14 +12,12 @@ import { homedir } from 'node:os';
 
 export const FORMAT = 1;
 /* Settings that follow the person across devices. Panel positions, sort orders and the last chart stay in the browser. */
-export const SETTING_KEYS = Object.freeze(['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs', 'drclaim']);
+export const SETTING_KEYS = Object.freeze(['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs']);
 export const MAX_DRAWINGS = 300; // per board, as the page already caps them
 const MAX_BYTES = 1e6; // one value / one symbol's drawings
-const SYMBOL = /^[A-Z0-9]{1,40}$/;
-const BOARD = /^(?:[A-Z0-9_]{1,30}\.)?[A-Z0-9]{1,40}$/; // SOURCE.SYMBOL, or just SYMBOL for the older shared set
+const BOARD = /^([A-Z0-9_]{1,30})\.([A-Z0-9]{1,40})$/; // SOURCE.SYMBOL
 
 export const dataDir = (env = process.env) => (env.DATA_DIR ? resolve(env.DATA_DIR) : join(homedir(), '.fx-chart'));
-export const validSymbol = (s) => typeof s === 'string' && SYMBOL.test(s);
 export const validBoard = (s) => typeof s === 'string' && BOARD.test(s);
 
 const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
@@ -75,26 +73,37 @@ export function createStore(dir, { log = () => {}, now = Date.now } = {}) {
   }
 
   /* ---------- drawings ---------- */
+  /* Older versions kept one set per symbol for every source (drawings/<SYMBOL>.json). Drawings are per source now, so those
+     files are deleted, along with the record of which board had adopted each. */
+  const old = readdirSync(path('drawings')).filter((f) => /^[A-Z0-9]{1,40}\.json$/.test(f));
+  for (const f of old) try { unlinkSync(path('drawings', f)); } catch (e) { log(`could not delete ${f}: ${e.message}`); }
+  if (old.length) log(`deleted old shared drawings: ${old.join(', ')}`);
+  if ('drclaim' in settings.data) {
+    const { drclaim, ...data } = settings.data;
+    settings = { rev: settings.rev + 1, data };
+    writeDoc(sFile, data, settings.rev);
+  }
+
   const dFile = (board) => { if (!validBoard(board)) throw bad('Bad symbol'); return path('drawings', `${board}.json`); };
   /* null when this board has never been saved (different from saved empty: [] ) */
   function getDrawings(board) {
     const d = readDoc(dFile(board));
     return d && Array.isArray(d.data) ? { rev: d.rev, items: d.data } : null;
   }
-  /* Every board that holds drawings, whatever its symbol or source: [{ id, src, sym, count, types, updated }] newest first, src null
-     for the older shared set. A person may want OANDA's NAS100USD drawings on Exness's USTEC, so the import dialog is not limited to
-     one ticker. `types` counts drawings per tool so the dialog can say what is in each. */
+  /* Every board that holds drawings, any symbol or source: [{ id, src, sym, count, types, updated }] newest first. A person may
+     want OANDA's NAS100USD drawings on Exness's USTEC, so the import dialog is not limited to one ticker. `types` counts drawings
+     per tool so the dialog can say what is in each. */
   function listDrawings() {
     const out = [];
     for (const f of readdirSync(path('drawings'))) {
       if (!f.endsWith('.json')) continue;
-      const id = f.slice(0, -5), m = /^(?:([A-Z0-9_]{1,30})\.)?([A-Z0-9]{1,40})$/.exec(id);
+      const id = f.slice(0, -5), m = BOARD.exec(id);
       if (!m) continue;
       const d = readDoc(path('drawings', f));
       if (!d || !Array.isArray(d.data) || !d.data.length) continue;
       const types = {};
       for (const x of d.data) if (x && typeof x.type === 'string') types[x.type] = (types[x.type] || 0) + 1;
-      out.push({ id, src: m[1] || null, sym: m[2], count: d.data.length, types, updated: d.updated || 0 });
+      out.push({ id, src: m[1], sym: m[2], count: d.data.length, types, updated: d.updated || 0 });
     }
     return out.sort((a, b) => b.updated - a.updated);
   }
