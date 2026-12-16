@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 35,
+    "revision": 36,
     "updated": "2026-12-16",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -274,6 +274,13 @@
       "title": "Alerts are never silently missed",
       "decision": "Live ticks fire alerts; alert-recovery.js also replays the broker's M1 bars (every minute, on source up, on wake) from armedAt/seen. Only prices provably after the alert count. A tick that changes an alert's state keeps the old state (gap) until those bars are checked. Late firings say so, with the time. Any new alert condition must work in both take() and replay(), with tests in test/alert-recovery.test.mjs.",
       "rationale": "Ticks are lost when the server is off, the phone sleeps, the stream drops or skips prices."
+    },
+    "drawing_boards": {
+      "status": "active",
+      "since_revision": 36,
+      "title": "Drawings belong to one symbol on one source; importing is optional",
+      "decision": "A board is one symbol on one source (key dr:<SOURCE>.<SYMBOL>, e.g. dr:OANDA.XAUUSD; file drawings/OANDA.XAUUSD.json; source id upper-cased, underscore kept). Exness XAUUSD and OANDA XAUUSD no longer share drawings; timeframes of the same board still do. Drawings are copied between boards only by the person, in Drawing tools > Import drawings: it lists the other boards of this symbol (source, count, tools, date) and the older shared set, adds copies with new ids, skips drawings identical to ones already there (same tool, points, style), keeps the 300 cap, and offers Undo in the toast. Import only adds; Remove all first if a clean copy is wanted. Older versions kept one set per symbol for all sources (dr:<SYMBOL>): it is only read, never written. The first empty board of a symbol that is opened adopts it once (settings key drclaim records which board did), so nothing disappears on upgrade; later boards start empty and can import it. The page saves drawings on pagehide only when an edit is still waiting, so a board shown unchanged cannot overwrite a newer copy saved from another device. New pure logic (boardId, parseBoard, mergeImport) is in drawings.js; GET /api/store/drawings/list?sym=<SYMBOL> lists a symbol's boards. Refines data_storage (rev 34), whose drawing key was per symbol.",
+      "rationale": "User requirement: drawings on Exness XAUUSD must not appear on OANDA XAUUSD automatically; bringing them across must be a choice. Prices differ slightly between brokers, so a copy, not a link. Tests: test/drawings.test.mjs, test/datastore.test.mjs, test/store.test.mjs."
     }
   }
 }

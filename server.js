@@ -18,7 +18,7 @@ import { createThrottle } from './backpressure.js';
 import { createAlertBook, createLog, arm, fields, render } from './alerts.js';
 import { createWatchFeed } from './watchfeed.js';
 import { createRecovery, when } from './alert-recovery.js';
-import { createStore, dataDir, validSymbol } from './datastore.js';
+import { createStore, dataDir, validBoard, validSymbol } from './datastore.js';
 import './public/watchlist.js'; // the list model, shared with the page: what is saved is what it can read
 
 const env = process.env;
@@ -285,8 +285,13 @@ const server = http.createServer(async (req, res) => {
           return json(res, 200, r);
         }
         const sym = q.get('sym');
-        if (!validSymbol(sym)) throw fail('Bad symbol', 400);
+        if (!validBoard(sym)) throw fail('Bad symbol', 400);
         return json(res, 200, data.getDrawings(sym) || { items: null });
+      }
+      case '/api/store/drawings/list': { // the boards of one symbol (every source) that hold drawings: the Import dialog's choices
+        const sym = q.get('sym');
+        if (!validSymbol(sym)) throw fail('Bad symbol', 400);
+        return json(res, 200, { boards: data.listDrawings(sym) });
       }
       case '/compare':
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(comparePage);

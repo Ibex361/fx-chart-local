@@ -4,8 +4,9 @@
    Uses the page's globals (chart, cs, candles, st, TFS, prec, key, toast).
 
    Cost: nothing is built until it is used. The layer is attached to the series only once a drawing exists or a tool is
-   chosen; the dialogs are built on first tap; saved drawings are read once per symbol (on the repaint after a symbol
-   change). While no tool is chosen and no drawing is under the finger, every touch goes straight to the chart.
+   chosen; the dialogs are built on first tap; saved drawings are read once per board (on the repaint after a symbol or
+   source change). A board is one symbol on one source: Exness XAUUSD and OANDA XAUUSD keep separate drawings, and the tools
+   dialog's Import drawings copies them across on request. While no tool is chosen and no drawing is under the finger, every touch goes straight to the chart.
 
    Gestures. Phone (touch): choose a tool; a crosshair cursor appears and is moved by dragging anywhere on the chart, never
    under the finger; a tap sets the point where the cursor is; the pill at the top counts the steps ("2 of 4"). Mouse: click
@@ -67,13 +68,14 @@ window.Draw = (() => {
   for (const k of Object.keys(defs)) if (defs[k] && typeof defs[k] === 'object') delete defs[k].text; else delete defs[k];
   const snap = (d) => { d._last = JSON.parse(JSON.stringify(d.s)); };
   const byId = (id) => items.find((d) => d.id === id);
-  const symKey = () => key(st.sym);
+  const symKey = () => D.boardId(st.src, key(st.sym)) || loaded; // the board on screen; before a source is chosen, the one already loaded
+  const srcLabel = (id) => (window.App?.sources?.().find((x) => x.id === id) || {}).label || id;
   const shown = (d) => !opts.hide && D.visibleOn(d.vis, TFS[st.tf]);
   const saveOpts = () => write('dopt', opts);
   let unsaved = false; // an edit is waiting for its 300 ms save: a copy arriving from the server must not replace it
   const persist = () => { unsaved = false; write('dr:' + loaded, items.filter((d) => !d.draft && !d.temp).map(({ id, type, pts, s, vis, lock, name }) => ({ id, type, pts, s, vis, lock, name }))); };
   const save = (now) => { clearTimeout(saveT); if (loaded == null) return; unsaved = true; if (now) persist(); else saveT = setTimeout(persist, 300); };
-  addEventListener('pagehide', () => save(true));
+  addEventListener('pagehide', () => { if (unsaved) save(true); }); // only an edit still waiting: a board shown unchanged must not overwrite a newer copy saved elsewhere
   const redraw = () => layer?.req?.();
 
   /* ---------- context ---------- */
@@ -464,6 +466,10 @@ dialog.dws input[type=checkbox]:focus-visible{outline:2px solid #2962ff;outline-
 .dwlb{display:flex;align-items:center;gap:10px;height:48px;padding:0 10px;border:1px solid #363a45;border-radius:12px;background:#000}
 .dwlb .chip{flex:none;width:32px;height:32px;border-radius:8px;box-shadow:inset 0 0 0 1px #ffffff2e}
 .dwlb .pv{flex:none;width:44px;height:0}
+.dwimp .dwl{flex:1;min-height:0;overflow:auto;padding:4px 0}
+.dwimp .dwl .dwi{display:flex;width:100%;flex-direction:column;align-items:flex-start;gap:3px;height:auto;min-height:58px;padding:9px 16px;border:0;border-radius:0;background:none;color:#d1d4dc;text-align:left;font-size:15px}
+.dwimp .dwl .dwi b{font-weight:600}.dwimp .dwl .dwi small{color:var(--mut);font-size:12px;line-height:1.3}.dwimp .dwl .dwi.on{color:#8ab4ff;background:#1a2540}.dwimp .dwl .dwi.on small{color:#8ab4ffcc}
+.dwimp .dwt{padding:10px 16px 6px;font-weight:500}dialog.dwimp .dwf button.ok{background:#f2f2f2;color:#000}dialog.dwimp .dwf button.ok:disabled{opacity:.4}
 .dwx2{display:flex;gap:10px;align-items:center;margin-bottom:14px}
 .dwx2 select{flex:none;width:132px}
 .dwg{flex:none;width:52px;height:48px;padding:0;border:1px solid #363a45;border-radius:12px;background:#000;color:#e0e3eb;font-size:18px;font-weight:700}
@@ -700,7 +706,8 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     const lk = quick(opts.rmLocked === 'always' ? 'on' : '', `${ICON.lock}<span>Remove locked</span><small>${RL[opts.rmLocked]}</small>`, () => { opts.rmLocked = { ask: 'always', always: 'never', never: 'ask' }[opts.rmLocked]; saveOpts(); drawDialog(); });
     q.replaceChildren(
       quick(opts.magnet ? 'on' : '', `${ICON.magnet}<span>Magnet</span><small>${MAG[opts.magnet]}</small>`, () => { opts.magnet = (opts.magnet + 1) % 3; saveOpts(); drawDialog(); }),
-      sw('stay', 'Stay in drawing mode', ICON.draw), sw('lock', 'Lock all', ICON.lock), sw('hide', 'Hide all', ICON.eye), sw('fav', 'Favourites bar', ICON.star), lk, rm);
+      sw('stay', 'Stay in drawing mode', ICON.draw), sw('lock', 'Lock all', ICON.lock), sw('hide', 'Hide all', ICON.eye), sw('fav', 'Favourites bar', ICON.star), lk, rm,
+      quick('', `${ICON.copy}<span>Import drawings</span>`, () => { dlg.close(); openImport(); }));
     q.children[4].onclick = () => { opts.fav = !opts.fav; saveOpts(); favs_(); drawDialog(); };
     const frag = document.createDocumentFragment();
     const find = $('dw-s').value.trim().toLowerCase();
@@ -720,6 +727,54 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     });
     if (!frag.childNodes.length) frag.append(el('div', 'dwe0', 'No tools match'));
     const top = l.scrollTop; l.replaceChildren(frag); l.scrollTop = top;
+  }
+
+  /* ---------- Import drawings: copy another source's drawings of this symbol onto this chart ---------- */
+  let impDlg = null, impSel = null;
+  const when = (t) => (t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+  const summary = (types) => Object.entries(types || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t, n]) => `${n} ${D.TOOLS[t]?.name || t}`).join(' · ');
+  async function openImport() {
+    const k = loaded, p = D.parseBoard(k);
+    if (!p || !p.src) return toast('Open a chart first');
+    if (!impDlg) {
+      impDlg = mkDialog('draw-imp', 'dwimp', `<div class="sh-h"><b>Import drawings</b><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="dwt" id="im-h"></div><div class="dwl" id="im-l" role="radiogroup" aria-label="Drawings to import"></div><div class="dwt">Copies: later changes on either chart do not affect the other. Drawings already here are skipped. Prices differ a little between brokers, so check the levels.</div><div class="dwf"><span class="grow"></span><button id="im-no">Cancel</button><button id="im-ok" class="ok" disabled>Import</button></div>`);
+      $('im-no').onclick = () => impDlg.close();
+      $('im-ok').onclick = () => { const b = impSel, here = impDlg._k; impDlg.close(); if (b) doImport(b, here); };
+    }
+    impDlg._k = k; impSel = null; $('im-ok').disabled = true; $('im-ok').textContent = 'Import';
+    $('im-h').textContent = `Into ${srcLabel(st.src)} · ${p.sym}`;
+    $('im-l').replaceChildren(el('div', 'dwe0', 'Looking for drawings…'));
+    if (!impDlg.open) impDlg.showModal();
+    const list = (await Store.boards(p.sym)).filter((b) => b.id !== k && b.count > 0);
+    if (!impDlg.open || impDlg._k !== k) return;
+    const box = $('im-l');
+    if (!list.length) return box.replaceChildren(el('div', 'dwe0', `No other ${p.sym} drawings saved on other sources`));
+    box.replaceChildren(...list.map((b) => {
+      const r = el('button', 'dwi'); r.type = 'button'; r.setAttribute('role', 'radio'); r.setAttribute('aria-checked', 'false');
+      r.append(el('b', '', b.src ? srcLabel(srcId(b.src)) : 'Earlier drawings (shared by all sources)'),
+        el('small', '', `${b.count} drawing${b.count > 1 ? 's' : ''}${summary(b.types) ? ' · ' + summary(b.types) : ''}${when(b.updated) ? ' · ' + when(b.updated) : ''}`));
+      r.onclick = () => {
+        impSel = b; for (const x of box.children) x.setAttribute('aria-checked', String(x === r)), x.classList.toggle('on', x === r);
+        $('im-ok').disabled = false; $('im-ok').textContent = `Import ${b.count}`;
+      };
+      return r;
+    }));
+  }
+  /* a board's source is saved upper-case (OANDA, EXNESS_CTRADER): find the source it names */
+  const srcId = (up) => (window.App?.sources?.().find((x) => D.boardId(x.id, 'A') === up + '.A') || { id: up }).id;
+  async function doImport(b, k) {
+    const from = await Store.peek(b.id);
+    if (!from || !from.length) return toast('Could not read those drawings');
+    if (k !== loaded) return toast('The chart changed: open Import drawings again');
+    const r = D.mergeImport(items, from, TFS);
+    if (!r.added.length) return toast(r.skipped ? 'Those drawings are already here' : 'Nothing to import');
+    cancelDraft(); items.push(...r.added); ensureLayer(); save(true); syncBar(); redraw();
+    const ids = new Set(r.added.map((d) => d.id)), n = r.added.length;
+    const extra = [r.skipped && `${r.skipped} already here`, r.dropped && `${r.dropped} could not be imported`].filter(Boolean).join(', ');
+    toast(`Imported ${n} drawing${n > 1 ? 's' : ''}${extra ? ` (${extra})` : ''}`, 'Undo', () => {
+      if (loaded !== k) return;
+      items = items.filter((d) => !ids.has(d.id)); if (sel && !byId(sel)) sel = null; save(true); syncBar(); redraw();
+    });
   }
 
   /* ---------- the settings dialog (TradingView's phone dialog: Cancel puts everything back, Ok keeps it) ---------- */
@@ -887,9 +942,25 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
   }
   function sync(k) {
     Store.pull('dr:' + k).then((r) => {
+      if (r.found === false) return adopt(k);
       if (!r.changed || k !== loaded || draft || unsaved) return; // this one is stale or being edited: the next load catches up
       sel = null; fill(k); redraw();
     });
+  }
+  /* Before sources were separated, one set per symbol was shown on every source. The first board of a symbol that is opened and
+     is empty takes that set over (once per symbol: 'drclaim' remembers which board did), so nothing a person drew disappears
+     on upgrade. From then on boards are independent; Import drawings copies the old set (or another source's) elsewhere. */
+  async function adopt(k) {
+    const p = D.parseBoard(k); if (!p || !p.src) return;
+    const claims = read('drclaim', {});
+    if (claims[p.sym]) return;
+    const old = await Store.peek(p.sym);
+    if (!old || !old.length || k !== loaded || items.length || unsaved || read('drclaim', {})[p.sym]) return;
+    const r = D.mergeImport(items, old, TFS);
+    if (!r.added.length) return;
+    write('drclaim', { ...read('drclaim', {}), [p.sym]: k });
+    items = r.added; ensureLayer(); save(true); syncBar(); redraw();
+    toast(`Your earlier ${p.sym} drawings are now on ${srcLabel(st.src)}. Import drawings copies them to other sources`);
   }
   function load(k) {
     cancelDraft(); loaded = k; sel = null;

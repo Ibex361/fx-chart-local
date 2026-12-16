@@ -178,7 +178,12 @@ no "save as default" step; its text, lock and intervals are not carried over, an
 original style. Text above or below a shape (Top, Bottom) sits outside it, Middle inside, as on TradingView.
 Deleting a locked drawing asks first ("Don't show again" remembers the answer; the dialog's "Remove locked" switches
 between ask, always and never); Remove all skips locked drawings unless that is set to always. Measure disappears with the next tap. Drawings are saved on the server, one file per
-symbol (`drawings/SYMBOL.json`), so every device shows them, and follow the symbol across timeframes and sources. A new tool is
+symbol **on one source** (`drawings/OANDA.XAUUSD.json`), so every device shows them and they follow the symbol across
+timeframes. Exness XAUUSD and OANDA XAUUSD keep separate drawings (broker prices differ a little); **Drawing tools >
+Import drawings** copies another source's drawings of the same symbol onto the chart you are on. The list shows each
+source's drawings (count, tools, date); pick one and Import. It adds copies, skips any that are already there, and the
+message has an Undo. Drawings you made before sources were separated are given to the first source you open that symbol on
+(once), and stay on offer in the Import list as "Earlier drawings". A new tool is
 one `reg()` call in `public/drawings.js`.
 
 ## Chart settings
@@ -227,7 +232,7 @@ re-cloning or `git clean` cannot delete it). Set `DATA_DIR` in `.env` to put it 
 | File | What |
 | --- | --- |
 | `settings.json` | appearance and templates, indicators, autoscale, drawing preferences, favourites |
-| `drawings/SYMBOL.json` | the drawings of one symbol |
+| `drawings/SOURCE.SYMBOL.json` | the drawings of one symbol on one source (`SYMBOL.json`: the older set shared by all sources) |
 | `alerts.json`, `alerts-log.json` | alerts and their log |
 | `watchlists.json`, `warm.json` | watchlists, last source/symbol/timeframe for the warm start |
 

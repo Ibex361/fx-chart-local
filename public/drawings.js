@@ -393,5 +393,32 @@ globalThis.Drawings = (() => {
     return out;
   }
 
-  return { angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
+  /* ---------- boards: which set of drawings a chart shows ----------
+     A board is one symbol on one source ("OANDA.XAUUSD"), so Exness XAUUSD and OANDA XAUUSD have their own drawings; bringing
+     drawings across is the Import dialog's job (mergeImport). Older versions kept one set per symbol for every source ("XAUUSD"):
+     that "shared" board is only read, to be adopted once or imported from. */
+  const boardId = (src, sym) => {
+    const a = String(src || '').toUpperCase().replace(/[^A-Z0-9_]/g, '').slice(0, 30), b = String(sym || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 40);
+    return a && b ? `${a}.${b}` : '';
+  };
+  const parseBoard = (id) => { const m = /^(?:([A-Z0-9_]{1,30})\.)?([A-Z0-9]{1,40})$/.exec(id || ''); return m ? { src: m[1] || null, sym: m[2] } : null; };
+  const MAX_ITEMS = 300;
+  /* Copies of `incoming` (another board's saved drawings) added after `current`. Always new ids; a drawing identical to one already
+     here (same tool, points and style) is skipped, so importing twice adds nothing; the per-board cap is kept. Unknown or damaged
+     entries are dropped, as when loading. Returns { added, skipped, dropped }. */
+  function mergeImport(current, incoming, spans) {
+    const sig = (d) => JSON.stringify([d.type, d.pts, d.s]);
+    const have = new Set(current.map(sig));
+    const added = []; let skipped = 0, dropped = 0;
+    for (const r of Array.isArray(incoming) ? incoming.slice(0, MAX_ITEMS) : []) {
+      const d = sanitize({ ...r, id: null }, spans);
+      if (!d) { dropped++; continue; }
+      if (have.has(sig(d))) { skipped++; continue; }
+      if (current.length + added.length >= MAX_ITEMS) { dropped++; continue; }
+      have.add(sig(d)); added.push(d);
+    }
+    return { added, skipped, dropped };
+  }
+
+  return { boardId, parseBoard, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
 })();

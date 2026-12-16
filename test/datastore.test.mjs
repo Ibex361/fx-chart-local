@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
-import { createStore, dataDir, validSymbol, SETTING_KEYS, MAX_DRAWINGS } from '../datastore.js';
+import { createStore, dataDir, validSymbol, validBoard, SETTING_KEYS, MAX_DRAWINGS } from '../datastore.js';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'fxdata-'));
 const throws400 = (fn) => assert.throws(fn, (e) => e.status === 400);
@@ -97,4 +97,34 @@ test('migrate copies the old files once, never over a newer copy, and leaves the
   assert.equal(readFileSync(join(to, 'warm.json'), 'utf8'), 'new');
   assert.ok(existsSync(join(from, 'alerts.json')));
   assert.deepEqual(s.migrate(from, ['alerts.json']), []); // second start: nothing to do
+});
+
+test('boards: the same symbol on two sources are two files; the older shared file is still readable', () => {
+  const d = tmp(), s = createStore(d);
+  for (const id of ['EXNESS.XAUUSD', 'OANDA.XAUUSD', 'EXNESS_CTRADER.XAUUSD', 'XAUUSD']) assert.ok(validBoard(id), id);
+  for (const id of ['', '.XAUUSD', 'OANDA.', 'oanda.XAUUSD', 'A.B.C', '../XAUUSD', 'OANDA/XAUUSD', 'A'.repeat(31) + '.X', null]) assert.ok(!validBoard(id), String(id));
+  s.putDrawings('EXNESS.XAUUSD', [{ type: 'hline' }]);
+  s.putDrawings('OANDA.XAUUSD', [{ type: 'trend' }, { type: 'trend' }]);
+  assert.deepEqual(s.getDrawings('EXNESS.XAUUSD').items, [{ type: 'hline' }]);
+  assert.deepEqual(s.getDrawings('OANDA.XAUUSD').items.length, 2);
+  assert.equal(s.getDrawings('OANDA.EURUSD'), null);
+  throws400(() => s.putDrawings('../x.XAUUSD', []));
+});
+
+test('listDrawings: every board of the symbol that has drawings, with counts per tool; other symbols and empty boards left out', () => {
+  let t = 100;
+  const s = createStore(tmp(), { now: () => ++t });
+  s.putDrawings('XAUUSD', [{ type: 'fib' }]); // the older shared set
+  s.putDrawings('EXNESS.XAUUSD', [{ type: 'hline' }, { type: 'hline' }, { type: 'rect' }]);
+  s.putDrawings('OANDA.XAUUSD', []); // saved empty
+  s.putDrawings('OANDA.EURUSD', [{ type: 'hline' }]);
+  s.putDrawings('EXNESS_CTRADER.XAUUSD', [{ type: 'trend' }]);
+  s.putDrawings('BXAUUSD', [{ type: 'hline' }]); // another symbol that merely ends the same way
+  const l = s.listDrawings('XAUUSD');
+  assert.deepEqual(l.map((b) => b.id), ['EXNESS_CTRADER.XAUUSD', 'EXNESS.XAUUSD', 'XAUUSD']); // newest first
+  assert.deepEqual(l.map((b) => b.src), ['EXNESS_CTRADER', 'EXNESS', null]);
+  assert.deepEqual(l[1].types, { hline: 2, rect: 1 }); assert.equal(l[1].count, 3);
+  assert.deepEqual(s.listDrawings('GBPUSD'), []);
+  throws400(() => s.listDrawings('../x'));
+  throws400(() => s.listDrawings('OANDA.XAUUSD'));
 });

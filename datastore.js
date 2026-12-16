@@ -1,23 +1,26 @@
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, copyFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 
 /* The one place the server keeps what the person creates: settings, drawings, alerts, watchlists.
    The folder is DATA_DIR (default ~/.fx-chart), outside the repo, so a re-clone or `git clean` cannot delete it.
      settings.json          { v, rev, updated, data: { <key>: <value> } }   appearance, templates, indicators, drawing prefs ...
-     drawings/<SYMBOL>.json { v, rev, updated, data: [ drawing, ... ] }      one file per symbol
+     drawings/<BOARD>.json  { v, rev, updated, data: [ drawing, ... ] }      one file per board = one symbol on one source
+                            (OANDA.XAUUSD.json); the older one-per-symbol files (XAUUSD.json) are still read, see drawings.js
    Every write goes to a temporary file first and is then renamed over the real one, so a crash never leaves half a file.
    A file that cannot be read is renamed aside (never overwritten silently) and the store starts empty for it. */
 
 export const FORMAT = 1;
 /* Settings that follow the person across devices. Panel positions, sort orders and the last chart stay in the browser. */
-export const SETTING_KEYS = Object.freeze(['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs']);
-export const MAX_DRAWINGS = 300; // per symbol, as the page already caps them
+export const SETTING_KEYS = Object.freeze(['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs', 'drclaim']);
+export const MAX_DRAWINGS = 300; // per board, as the page already caps them
 const MAX_BYTES = 1e6; // one value / one symbol's drawings
 const SYMBOL = /^[A-Z0-9]{1,40}$/;
+const BOARD = /^(?:[A-Z0-9_]{1,30}\.)?[A-Z0-9]{1,40}$/; // SOURCE.SYMBOL, or just SYMBOL for the older shared set
 
 export const dataDir = (env = process.env) => (env.DATA_DIR ? resolve(env.DATA_DIR) : join(homedir(), '.fx-chart'));
 export const validSymbol = (s) => typeof s === 'string' && SYMBOL.test(s);
+export const validBoard = (s) => typeof s === 'string' && BOARD.test(s);
 
 const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -72,14 +75,31 @@ export function createStore(dir, { log = () => {}, now = Date.now } = {}) {
   }
 
   /* ---------- drawings ---------- */
-  const dFile = (sym) => { if (!validSymbol(sym)) throw bad('Bad symbol'); return path('drawings', `${sym}.json`); };
-  /* null when this symbol has never been saved (different from saved empty: [] ) */
-  function getDrawings(sym) {
-    const d = readDoc(dFile(sym));
+  const dFile = (board) => { if (!validBoard(board)) throw bad('Bad symbol'); return path('drawings', `${board}.json`); };
+  /* null when this board has never been saved (different from saved empty: [] ) */
+  function getDrawings(board) {
+    const d = readDoc(dFile(board));
     return d && Array.isArray(d.data) ? { rev: d.rev, items: d.data } : null;
   }
-  function putDrawings(sym, items) {
-    const file = dFile(sym);
+  /* Every board of one symbol that holds drawings: [{ id, src, count, types, updated }], src null for the older shared set.
+     `types` counts drawings per tool so the import dialog can say what is in each. */
+  function listDrawings(sym) {
+    if (!validSymbol(sym)) throw bad('Bad symbol');
+    const out = [];
+    for (const f of readdirSync(path('drawings'))) {
+      if (!f.endsWith('.json')) continue;
+      const id = f.slice(0, -5);
+      if (!validBoard(id) || !(id === sym || id.endsWith(`.${sym}`))) continue;
+      const d = readDoc(path('drawings', f));
+      if (!d || !Array.isArray(d.data) || !d.data.length) continue;
+      const types = {};
+      for (const x of d.data) if (x && typeof x.type === 'string') types[x.type] = (types[x.type] || 0) + 1;
+      out.push({ id, src: id === sym ? null : id.slice(0, id.length - sym.length - 1), count: d.data.length, types, updated: d.updated || 0 });
+    }
+    return out.sort((a, b) => b.updated - a.updated);
+  }
+  function putDrawings(board, items) {
+    const file = dFile(board);
     if (!Array.isArray(items) || items.length > MAX_DRAWINGS || !items.every((d) => plain(d) && typeof d.type === 'string')) throw bad('Bad drawings');
     if (JSON.stringify(items).length > MAX_BYTES) throw bad('Drawings too large');
     const prev = readDoc(file);
@@ -101,5 +121,5 @@ export function createStore(dir, { log = () => {}, now = Date.now } = {}) {
     return moved;
   }
 
-  return { dir, path, writeAtomic, getSettings, putSettings, getDrawings, putDrawings, migrate };
+  return { dir, path, writeAtomic, getSettings, putSettings, getDrawings, listDrawings, putDrawings, migrate };
 }

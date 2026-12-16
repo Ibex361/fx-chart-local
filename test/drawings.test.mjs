@@ -349,3 +349,59 @@ test('a drawing keeps its name', () => {
   assert.equal(D.sanitize({ ...d, name: 'Swing zone' }, {}).name, 'Swing zone');
   assert.equal(D.sanitize({ ...d, name: 5 }, {}).name, '');
 });
+
+/* ---------- boards and importing ---------- */
+const saved = (d) => ({ id: d.id, type: d.type, pts: d.pts, s: d.s, vis: d.vis, lock: d.lock, name: d.name });
+
+test('boardId: one symbol on one source; the source keeps its underscore; nothing without both', () => {
+  assert.equal(D.boardId('oanda', 'XAUUSD'), 'OANDA.XAUUSD');
+  assert.equal(D.boardId('exness_ctrader', 'xau/usd'), 'EXNESS_CTRADER.XAUUSD');
+  assert.notEqual(D.boardId('exness', 'XAUUSD'), D.boardId('exness_ctrader', 'XAUUSD'));
+  assert.equal(D.boardId('', 'XAUUSD'), ''); assert.equal(D.boardId('oanda', ''), ''); assert.equal(D.boardId(null, null), '');
+});
+
+test('parseBoard: source and symbol, or just a symbol for the older shared set', () => {
+  assert.deepEqual(D.parseBoard('OANDA.XAUUSD'), { src: 'OANDA', sym: 'XAUUSD' });
+  assert.deepEqual(D.parseBoard('EXNESS_CTRADER.EURUSD'), { src: 'EXNESS_CTRADER', sym: 'EURUSD' });
+  assert.deepEqual(D.parseBoard('XAUUSD'), { src: null, sym: 'XAUUSD' });
+  for (const bad of ['', null, undefined, 'oanda.XAUUSD', 'A.B.C', 'OANDA.', '.X']) assert.equal(D.parseBoard(bad), null, String(bad));
+});
+
+test('mergeImport: copies with new ids after the current ones, nothing else changes', () => {
+  const cur = [D.make('hline', pts([1, 1.1]), null)];
+  const inc = [saved(D.make('hline', pts([2, 1.2]), null)), saved(D.make('trend', pts([1, 1.0], [5, 1.3]), null))];
+  const r = D.mergeImport(cur, inc, {});
+  assert.equal(r.added.length, 2); assert.equal(r.skipped, 0); assert.equal(r.dropped, 0);
+  assert.deepEqual(r.added.map((d) => d.type), ['hline', 'trend']);
+  for (const [i, d] of r.added.entries()) { assert.notEqual(d.id, inc[i].id); assert.deepEqual(d.pts, inc[i].pts); assert.deepEqual(d.s, inc[i].s); }
+  assert.equal(cur.length, 1); // the caller's list is not touched
+  assert.equal(new Set([cur[0].id, ...r.added.map((d) => d.id)]).size, 3);
+});
+
+test('mergeImport: importing twice adds nothing the second time (identical drawings are skipped)', () => {
+  const inc = [saved(D.make('hline', pts([2, 1.2]), null)), saved(D.make('rect', pts([1, 1.0], [4, 1.2]), null))];
+  const first = D.mergeImport([], inc, {});
+  const second = D.mergeImport(first.added, inc, {});
+  assert.equal(second.added.length, 0); assert.equal(second.skipped, 2);
+  const dup = D.mergeImport([], [inc[0], inc[0]], {}); // twice in the source too
+  assert.equal(dup.added.length, 1); assert.equal(dup.skipped, 1);
+  const moved = D.mergeImport(first.added, [{ ...inc[0], pts: pts([2, 1.25]) }], {}); // same tool, different level: a different drawing
+  assert.equal(moved.added.length, 1);
+});
+
+test('mergeImport: keeps lock, name, visibility and style; drops unknown or damaged entries and counts them', () => {
+  const a = saved(D.make('hline', pts([2, 1.2]), null)); a.lock = true; a.name = 'Support'; a.s = { ...a.s, color: '#123456' };
+  const r = D.mergeImport([], [a, { type: 'nope', pts: [] }, { type: 'hline', pts: [{ t: 'x', p: 1 }] }, null, 7], {});
+  assert.equal(r.added.length, 1); assert.equal(r.dropped, 4);
+  assert.equal(r.added[0].lock, true); assert.equal(r.added[0].name, 'Support'); assert.equal(r.added[0].s.color, '#123456');
+  assert.deepEqual(D.mergeImport([], 'x', {}), { added: [], skipped: 0, dropped: 0 });
+  assert.deepEqual(D.mergeImport([], null, {}), { added: [], skipped: 0, dropped: 0 });
+});
+
+test('mergeImport: never goes over the 300-per-board cap', () => {
+  const many = (n, o = 0) => Array.from({ length: n }, (_, i) => saved(D.make('hline', pts([1, 1 + (i + o) / 1000]), null)));
+  const cur = many(295).map((d) => ({ ...d }));
+  const r = D.mergeImport(cur, many(10, 1000), {});
+  assert.equal(r.added.length, 5); assert.equal(r.dropped, 5);
+  assert.equal(D.mergeImport(many(300), many(3, 1000), {}).added.length, 0);
+});
