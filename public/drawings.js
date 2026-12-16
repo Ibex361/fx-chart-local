@@ -145,7 +145,7 @@ globalThis.Drawings = (() => {
 
   /* ---------- the registry ---------- */
   const TOOLS = {};
-  const CATS = ['Trend line tools', 'Fibonacci tools', 'Geometric shapes', 'Forecasting and measurement tools'];
+  const CATS = ['Trend line tools', 'Fibonacci tools', 'Geometric shapes', 'Forecasting and measurement tools', 'Annotation tools'];
   const reg = (t) => (TOOLS[t.id] = t);
   const O = () => ({ lines: [], polys: [], texts: [], handles: [], axis: [] });
   const TXT = () => ({ text: '', tc: '#2962FF', ts: 12, tb: false, ti: false, ha: 'center', va: 'middle' });
@@ -327,6 +327,279 @@ globalThis.Drawings = (() => {
   reg({ id: 'measure', name: 'Measure', cat: 3, n: 2, move: 'xy', temp: true, def: MEASURE_DEF, ui: MEASURE_UI, shape: shapeMeasure(false) });
   reg({ id: 'dpr', name: 'Date and price range', cat: 3, n: 2, move: 'xy', def: MEASURE_DEF, ui: MEASURE_UI, shape: shapeMeasure(true) });
 
+  /* ---------- annotation tools: text, notes, callouts, price labels, signposts, arrows, flag ----------
+     Defaults are TradingView's own, from the Advanced Charts docs (Drawings Overrides and each tool's LineToolOverrides page,
+     latest version). Where the docs give a colour with its alpha and a separate transparency (callout, balloon, text), the
+     transparency percent decides: opacity = 1 - transparency / 100. Text, anchored text and notes are documented only on the
+     older (v26) overrides page, which is out of date for some other tools, so those colours are the least certain. Where the
+     docs say nothing (the look of a shape, where a text box sits against its point, the pin's colours) the choice is ours and
+     is marked "ours". The page supplies c.tw(text, size, bold, italic) to measure text; without it widths are estimated.
+     Shapes are plain polygons (rounded boxes with a tail are one outline), so drawing and hit testing need no new code. */
+  const LH = 1.3, PADX = 8, PADY = 6;
+  const tw = (c, s, x) => (c.tw ? c.tw(x, s.ts, s.tb, s.ti) : x.length * s.ts * (s.tb ? 0.6 : 0.55));
+  /* The lines of `text` that fit `max` px: words stay whole unless one alone is wider than a line; blank lines are kept. */
+  function wrapText(text, max, measure) {
+    const out = [];
+    for (const para of String(text ?? '').split('\n')) {
+      let cur = '';
+      for (const word of para.split(' ')) {
+        const joined = cur ? `${cur} ${word}` : word;
+        if (measure(joined) <= max) { cur = joined; continue; }
+        if (cur) { out.push(cur); cur = ''; }
+        let w = word;
+        while (w && measure(w) > max) { let n = w.length; while (n > 1 && measure(w.slice(0, n)) > max) n--; out.push(w.slice(0, n)); w = w.slice(n); }
+        cur = w;
+      }
+      out.push(cur);
+    }
+    return out;
+  }
+  /* The text of a shape as lines, with the size they take. `raw` replaces the shape's own text (a price label shows the price). */
+  function textBlock(s, c, raw = s.text) {
+    const m = (x) => tw(c, s, x), src = String(raw ?? '');
+    const lines = src ? (s.wrap ? wrapText(src, s.ww, m) : src.split('\n')) : [];
+    return { lines, lh: s.ts * LH, w: lines.length ? Math.max(...lines.map(m)) : 0, h: lines.length * s.ts * LH };
+  }
+  const boxOf = (s, tb, min = 28) => ({ w: Math.max(tb.w + 2 * PADX, min), h: Math.max(tb.h, s.ts * LH) + 2 * PADY });
+  function circle(cx, cy, r, n = 24) { const out = []; for (let i = 0; i < n; i++) out.push([cx + r * Math.cos((2 * Math.PI * i) / n), cy + r * Math.sin((2 * Math.PI * i) / n)]); return out; }
+  /* A rounded box as one outline (clockwise from the top edge). With `tip` outside the box, a tail of width `base` runs from the
+     nearest side to it, as in a speech bubble; the tail is part of the outline, so fill and border have no seam. */
+  function bubble(x, y, w, h, r, tip, base = 14) {
+    r = Math.max(0, Math.min(r, w / 2, h / 2));
+    const arc = (cx, cy, a0, out) => { if (!r) { out.push([cx, cy]); return; } for (let i = 0; i <= 4; i++) { const a = a0 + (Math.PI / 2) * (i / 4); out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); } };
+    let side = null;
+    if (tip) {
+      const dx = tip[0] - (x + w / 2), dy = tip[1] - (y + h / 2);
+      if (Math.abs(dx) > w / 2 || Math.abs(dy) > h / 2) side = Math.abs(dx) * h > Math.abs(dy) * w ? (dx > 0 ? 'r' : 'l') : dy > 0 ? 'b' : 't';
+    }
+    const half = (len) => Math.min(base, len - 2 * r - 2) / 2;
+    const pts = [];
+    let hb = 0, m = 0;
+    if (side === 't' && (hb = half(w)) > 1) { m = clamp(tip[0], x + r + hb, x + w - r - hb); pts.push([m - hb, y], tip, [m + hb, y]); }
+    arc(x + w - r, y + r, -Math.PI / 2, pts);
+    if (side === 'r' && (hb = half(h)) > 1) { m = clamp(tip[1], y + r + hb, y + h - r - hb); pts.push([x + w, m - hb], tip, [x + w, m + hb]); }
+    arc(x + w - r, y + h - r, 0, pts);
+    if (side === 'b' && (hb = half(w)) > 1) { m = clamp(tip[0], x + r + hb, x + w - r - hb); pts.push([m + hb, y + h], tip, [m - hb, y + h]); }
+    arc(x + r, y + h - r, Math.PI / 2, pts);
+    if (side === 'l' && (hb = half(h)) > 1) { m = clamp(tip[1], y + r + hb, y + h - r - hb); pts.push([x, m + hb], tip, [x, m - hb]); }
+    arc(x + r, y + r, Math.PI, pts);
+    return pts;
+  }
+  const rrect = (x, y, w, h, r) => bubble(x, y, w, h, r, null);
+  /* Where the ray from a box's centre towards (px, py) leaves the box (or (px, py) itself when that is inside). */
+  function toEdge(cx, cy, w, h, px, py) {
+    const dx = px - cx, dy = py - cy;
+    if (!dx && !dy) return [cx, cy];
+    const k = Math.min(dx ? w / 2 / Math.abs(dx) : Infinity, dy ? h / 2 / Math.abs(dy) : Infinity);
+    return k >= 1 ? [px, py] : [cx + dx * k, cy + dy * k];
+  }
+  /* A block arrow from tail to head: shaft, then a wider head ending in the tip. */
+  function arrowPoly(tx, ty, hx, hy, sw, hw, hl) {
+    const len = Math.hypot(hx - tx, hy - ty) || 1, ux = (hx - tx) / len, uy = (hy - ty) / len, nx = -uy, ny = ux;
+    hl = Math.min(hl, len * 0.7);
+    const nk = [hx - ux * hl, hy - uy * hl], P_ = (b, k, w) => [b[0] + nx * k * w / 2, b[1] + ny * k * w / 2];
+    return [P_([tx, ty], 1, sw), P_(nk, 1, sw), P_(nk, 1, hw), [hx, hy], P_(nk, -1, hw), P_(nk, -1, sw), P_([tx, ty], -1, sw)];
+  }
+  /* The anchor in pixels: a time and price on the chart, or (for the anchored tools) a share of the pane's width and height. */
+  const anchorPx = (d, c, i = 0) => (TOOLS[d.type].screen ? [d.pts[i].t * c.W, d.pts[i].p * c.H] : P(c, d.pts[i]));
+  /* A box with its text: the outline (with `area` it is hit even when empty), the lines, and `edit`, where the text sits (the page puts its editor there). */
+  function emitBox(o, d, tb, g, pts, align) {
+    const s = d.s, ty = g.y + (g.h - tb.h) / 2, left = align === 'left';
+    o.polys.push({ pts, fill: s.fill ? rgba(s.bg, s.op) : null, stroke: s.border ? { color: s.bc, width: s.bw, dash: s.bd || 0 } : null, area: true });
+    if (tb.lines.length && !d.editing) o.texts.push({ x: left ? g.x + PADX : g.x + g.w / 2, y: ty, text: tb.lines, color: s.tc, size: s.ts, bold: s.tb, italic: s.ti, align, base: 'top' });
+    o.edit = { x: left ? g.x + PADX : g.x + (g.w - tb.w) / 2, y: ty, w: tb.w, h: Math.max(tb.h, tb.lh), align };
+  }
+  const onBox = (c, g) => onPane(c, g.x, g.x + g.w, g.y, g.y + g.h);
+  /* what every text-bearing annotation keeps in its style (the keys the settings rows read) */
+  const ANN = (o) => ({ text: '', tc: '#FFFFFF', ts: 14, tb: false, ti: false, fill: true, bg: '#2962FF', op: 1, border: false, bc: '#2962FF', bw: 1, bd: 0, wrap: false, ww: 200, ...o });
+  const ANN_TOOL = { cat: 4, n: 1, move: 'xy', fmt: true, editable: true, text: true, fillKey: 'bg' };
+  const ONE = (o, a) => { o.handles.push({ k: 0, x: a[0], y: a[1] }); return o; };
+
+  /* Text and Anchored text: a box whose top-left corner is the point (ours); no fill, no border unless switched on. The anchored one
+     keeps its place in the window, the plain one sits on its time and price. */
+  function shapeText(d, c) {
+    const A = anchorPx(d, c);
+    if (!A) return null;
+    const s = d.s, tb = textBlock(s, c), g = { x: A[0], y: A[1], ...boxOf(s, tb) }, o = O();
+    if (onBox(c, g)) emitBox(o, d, tb, g, rrect(g.x, g.y, g.w, g.h, s.fill || s.border ? 4 : 0), 'left');
+    return ONE(o, A);
+  }
+  const TEXT_DEF = (bg) => () => ANN({ tc: '#157760', fill: false, bg, op: 0.3, border: false, bc: '#667B8B' });
+  const TEXT_BOX = { ann: { fill: true, border: true, wrap: true }, ui: [], auto: true };
+  reg({ ...ANN_TOOL, ...TEXT_BOX, id: 'text', name: 'Text', def: TEXT_DEF('#5B85BF'), shape: shapeText });
+  reg({ ...ANN_TOOL, ...TEXT_BOX, id: 'textabs', name: 'Anchored text', screen: true, def: TEXT_DEF('#9BBED5'), shape: shapeText });
+
+  /* Note, Anchored note and Pin: a marker on the point; the text shows in a bubble above it while the note is selected or the
+     mouse is over it (a pin: only while selected, as TradingView's page says it opens on a click). The marker shapes are ours. */
+  function shapeNote(pin) {
+    return function (d, c) {
+      const A = anchorPx(d, c);
+      if (!A) return null;
+      const s = d.s, o = O(), [ax, ay] = A;
+      let top, cy = ay;
+      if (pin) { // a teardrop whose point is the anchor
+        const r = 8.5, L = 20, phi = Math.acos(r / L), pts = [[ax, ay]];
+        cy = ay - L;
+        for (let i = 0; i <= 22; i++) { const a = Math.PI / 2 + phi + ((2 * Math.PI - 2 * phi) * i) / 22; pts.push([ax + r * Math.cos(a), cy + r * Math.sin(a)]); }
+        o.polys.push({ pts, fill: s.mk, stroke: null }, { pts: circle(ax, cy, 3, 12), fill: '#ffffff', stroke: null, nohit: true });
+        top = cy - r;
+      } else {
+        o.polys.push({ pts: circle(ax, ay, 9), fill: s.mk, stroke: null });
+        for (const k of [-3.5, 0, 3.5]) o.lines.push({ x1: ax - 4, y1: ay + k, x2: ax + 4, y2: ay + k, color: '#ffffff', width: 1.5, dash: 0 });
+        top = ay - 9;
+      }
+      o.polys.push({ pts: circle(ax, cy, 17, 16), fill: null, stroke: null, area: true }); // a finger-sized target
+      if (d.editing || (d.hot && s.text)) {
+        const tb = textBlock(s, c), z = boxOf(s, tb), g = { x: ax - z.w / 2, y: top - 10 - z.h, ...z };
+        emitBox(o, d, tb, g, bubble(g.x, g.y, g.w, g.h, 6, [ax, top]), 'center');
+      }
+      return ONE(o, A);
+    };
+  }
+  const NOTE_DEF = () => ANN({ mk: '#157760', tc: '#FFFFFF', bg: '#2962FF', op: 1, border: true, bc: '#157760' });
+  const NOTE_TOOL = { ...ANN_TOOL, ann: { fill: true, border: true, wrap: true }, main: 'mk', noLine: true, ui: [{ t: 'color', k: 'mk', l: 'Marker' }], auto: true, def: NOTE_DEF };
+  reg({ ...NOTE_TOOL, id: 'note', name: 'Note', hover: true, shape: shapeNote(false) });
+  reg({ ...NOTE_TOOL, id: 'noteabs', name: 'Anchored note', hover: true, screen: true, shape: shapeNote(false) });
+  reg({ ...NOTE_TOOL, id: 'pin', name: 'Pin', auto: false, shape: shapeNote(true) });
+
+  /* Callout: point 1 is what the pointer touches, point 2 the middle of the text box (ours). */
+  reg({
+    ...ANN_TOOL, id: 'callout', name: 'Callout', n: 2, ann: { fill: true, border: true, bw: true, wrap: true }, ui: [], auto: true,
+    def: () => ANN({ bg: '#0097A7', op: 0.5, border: true, bc: '#0097A7', bw: 2 }),
+    shape(d, c) {
+      const a = P(c, d.pts[0]), b = P(c, d.pts[1]);
+      if (!a || !b) return null;
+      const s = d.s, tb = textBlock(s, c), z = boxOf(s, tb), g = { x: b[0] - z.w / 2, y: b[1] - z.h / 2, ...z }, o = O();
+      if (onBox(c, g) || onPane(c, a[0], a[0], a[1], a[1])) emitBox(o, d, tb, g, bubble(g.x, g.y, g.w, g.h, 4, a), 'center');
+      o.handles.push({ k: 0, x: a[0], y: a[1] }, { k: 1, x: b[0], y: b[1] });
+      return o;
+    },
+  });
+  /* Comment: the bubble stands up and to the right of the point, its tail at the lower left (ours). Balloon: centred above it. */
+  function shapeBubble(dx, rad) {
+    return function (d, c) {
+      const A = P(c, d.pts[0]);
+      if (!A) return null;
+      const s = d.s, tb = textBlock(s, c), z = boxOf(s, tb), o = O();
+      const g = { x: dx === null ? A[0] - z.w / 2 : A[0] + dx, y: A[1] - 12 - z.h, ...z };
+      if (onBox(c, g)) emitBox(o, d, tb, g, bubble(g.x, g.y, g.w, g.h, rad(g), A), 'center');
+      return ONE(o, A);
+    };
+  }
+  reg({ ...ANN_TOOL, id: 'comment', name: 'Comment', ann: { fill: true, border: true }, ui: [], auto: true, def: () => ANN({ ts: 16, border: true }), shape: shapeBubble(-16, () => 6) });
+  reg({ ...ANN_TOOL, id: 'balloon', name: 'Balloon', ann: { fill: true, border: true }, ui: [], auto: true, def: () => ANN({ bg: '#9C27B0', op: 0.7, border: false, bc: '#9C27B0' }), shape: shapeBubble(null, (g) => Math.min(g.h / 2, 12)) });
+
+  /* Price label: a box with the price of its point, the tail on the point. No text of its own: the price is the text. */
+  reg({
+    ...ANN_TOOL, id: 'pricelabel', name: 'Price label', text: false, editable: false, auto: false, ann: {},
+    ui: [{ t: 'font', l: 'Text', c: 'tc', s: 'ts', b: 'tb', i: 'ti' }, { t: 'fill', l: 'Background', c: 'bg', o: 'op', on: 'fill' }, { t: 'line', l: 'Border', on: 'border', c: 'bc' }],
+    def: () => ANN({ tb: true, border: true }),
+    shape(d, c) {
+      const A = P(c, d.pts[0]);
+      if (!A) return null;
+      const s = d.s, tb = textBlock({ ...s, wrap: false }, c, c.fmt(d.pts[0].p)), z = boxOf(s, tb, 20), o = O(), g = { x: A[0] - z.w / 2, y: A[1] - 10 - z.h, ...z };
+      if (onBox(c, g)) emitBox(o, d, tb, g, bubble(g.x, g.y, g.w, g.h, 3, A), 'center');
+      return ONE(o, A);
+    },
+  });
+
+  /* Price note: a dot on the price, a line to a small box that shows that price; optional text along the line. */
+  reg({
+    id: 'pricenote', name: 'Price note', cat: 4, n: 2, move: 'xy', main: 'color', text: true, editable: true, fmt: true,
+    def: () => ({ color: '#157760', width: 1, dash: 0, pbg: '#157760', pbd: '#157760', ptc: '#FFFFFF', ps: 12, pb: false, pi: false, showLabel: false, ...TXT(), tc: '#157760', ts: 14, va: 'bottom' }),
+    ui: [{ t: 'line', l: 'Line', c: 'color', w: 'width', d: 'dash' }, { t: 'font', l: 'Price text', c: 'ptc', s: 'ps', b: 'pb', i: 'pi' }, { t: 'color', k: 'pbg', l: 'Price background' }, { t: 'color', k: 'pbd', l: 'Price border' }],
+    shape(d, c) {
+      const a = P(c, d.pts[0]), b = P(c, d.pts[1]);
+      if (!a || !b) return null;
+      const s = d.s, o = O(), ps = { ts: s.ps, tb: s.pb, ti: s.pi, wrap: false }, tb = textBlock(ps, c, c.fmt(d.pts[0].p)), z = boxOf(ps, tb, 24), g = { x: b[0] - z.w / 2, y: b[1] - z.h / 2, ...z };
+      const e = toEdge(b[0], b[1], z.w, z.h, a[0], a[1]);
+      o.lines.push({ x1: a[0], y1: a[1], x2: e[0], y2: e[1], ...stroke(s) });
+      o.polys.push({ pts: circle(a[0], a[1], 3.5, 12), fill: s.color, stroke: null });
+      o.polys.push({ pts: rrect(g.x, g.y, g.w, g.h, 3), fill: s.pbg, stroke: { color: s.pbd, width: 1, dash: 0 }, area: true });
+      o.texts.push({ x: g.x + g.w / 2, y: g.y + (g.h - tb.h) / 2, text: tb.lines, color: s.ptc, size: s.ps, bold: s.pb, italic: s.pi, align: 'center', base: 'top' });
+      if (s.showLabel && s.text && !d.editing) label(o, s, Math.min(a[0], e[0]), Math.max(a[0], e[0]), (a[1] + e[1]) / 2, c);
+      o.handles.push({ k: 0, x: a[0], y: a[1] }, { k: 1, x: b[0], y: b[1] });
+      return o;
+    },
+  });
+
+  /* Signpost: a stem from the point straight up or down to a plate with the text. Point 2 only sets how far (its time is the
+     point's). The emoji at the point is off by default. */
+  reg({
+    ...ANN_TOOL, id: 'signpost', name: 'Signpost', n: 2, axes: ['xy', 'y'], ann: {}, ui: [{ t: 'color', k: 'bg', l: 'Plate' }, { t: 'emoji' }], auto: true,
+    def: () => ANN({ ts: 12, emoji: '\u{1F642}', showImage: false }),
+    fix(d) { d.pts[1].t = d.pts[0].t; },
+    drag(d, k, pt) { // the anchor takes the plate along (its distance stays); the plate only moves up or down
+      if (k === 0) { const dp = pt.p - d.pts[0].p; d.pts[0] = { t: pt.t, p: pt.p }; d.pts[1] = { t: pt.t, p: d.pts[1].p + dp }; } else d.pts[1] = { t: d.pts[0].t, p: pt.p };
+    },
+    shape(d, c) {
+      const a = P(c, d.pts[0]), q = P(c, d.pts[1]);
+      if (!a || !q) return null;
+      const s = d.s, tb = textBlock(s, c), z = boxOf(s, tb, 36), o = O(), up = q[1] <= a[1], g = { x: a[0] - z.w / 2, y: up ? q[1] - z.h : q[1], ...z };
+      o.lines.push({ x1: a[0], y1: a[1], x2: a[0], y2: q[1], color: s.bg, width: 2, dash: 0 });
+      if (onBox(c, g) || onPane(c, a[0], a[0], Math.min(a[1], q[1]), Math.max(a[1], q[1]))) emitBox(o, d, tb, g, rrect(g.x, g.y, g.w, g.h, 4), 'center');
+      if (s.showImage) { o.polys.push({ pts: circle(a[0], a[1], 12), fill: s.bg, stroke: null }); o.texts.push({ x: a[0], y: a[1], text: [s.emoji], color: '#ffffff', size: 14, bold: false, italic: false, align: 'center', base: 'middle' }); }
+      else o.polys.push({ pts: circle(a[0], a[1], 4, 12), fill: s.bg, stroke: null });
+      o.handles.push({ k: 0, x: a[0], y: a[1] }, { k: 1, x: a[0], y: q[1] });
+      return o;
+    },
+  });
+
+  /* Arrow marker (two points: tail and head) and the four one-click arrow marks (the tip on the point). All carry an optional
+     label beyond the tail; colours and sizes are the documented defaults, the proportions are ours. */
+  function arrowLabel(o, d, c, tail, u) {
+    const s = d.s;
+    if (!s.showLabel) return;
+    const tb = textBlock({ ...s, wrap: false }, c), pad = 6, lx = tail[0] - u[0] * pad, ly = tail[1] - u[1] * pad;
+    const align = u[0] > 0.5 ? 'right' : u[0] < -0.5 ? 'left' : 'center', base = u[1] > 0.5 ? 'bottom' : u[1] < -0.5 ? 'top' : 'middle';
+    const w = Math.max(tb.w, 24), h = Math.max(tb.h, tb.lh);
+    if (s.text && !d.editing) o.texts.push({ x: lx, y: ly, text: tb.lines, color: s.tc, size: s.ts, bold: s.tb, italic: s.ti, align, base });
+    o.edit = { x: align === 'center' ? lx - w / 2 : align === 'right' ? lx - w : lx, y: base === 'top' ? ly : base === 'bottom' ? ly - h : ly - h / 2, w, h, align };
+  }
+  const ARROW = (color, ts, tb) => () => ({ color, text: '', tc: color, ts, tb, ti: false, showLabel: true });
+  const ARROW_TOOL = { cat: 4, move: 'xy', main: 'color', noLine: true, text: true, editable: true, fmt: true, ann: {}, ui: [{ t: 'color', k: 'color', l: 'Arrow' }] };
+  reg({
+    ...ARROW_TOOL, id: 'arrow', name: 'Arrow marker', n: 2, def: ARROW('#1E53E5', 16, true),
+    shape(d, c) {
+      const a = P(c, d.pts[0]), b = P(c, d.pts[1]);
+      if (!a || !b) return null;
+      const o = O(), len = Math.hypot(b[0] - a[0], b[1] - a[1]), sw = clamp(len * 0.16, 4, 14);
+      if (len > 1) { o.polys.push({ pts: arrowPoly(a[0], a[1], b[0], b[1], sw, sw * 2.4, sw * 2.2), fill: d.s.color, stroke: null }); arrowLabel(o, d, c, a, [(b[0] - a[0]) / len, (b[1] - a[1]) / len]); }
+      o.handles.push({ k: 0, x: a[0], y: a[1] }, { k: 1, x: b[0], y: b[1] });
+      return o;
+    },
+  });
+  const ARROW_LEN = 30;
+  const arrowMark = (id, name, ux, uy, color) => reg({
+    ...ARROW_TOOL, id, name, n: 1, def: ARROW(color, 14, false),
+    shape(d, c) {
+      const A = P(c, d.pts[0]);
+      if (!A) return null;
+      const o = O(), t = [A[0] - ux * ARROW_LEN, A[1] - uy * ARROW_LEN];
+      o.polys.push({ pts: arrowPoly(t[0], t[1], A[0], A[1], 9, 22, 13), fill: d.s.color, stroke: null });
+      arrowLabel(o, d, c, t, [ux, uy]);
+      return ONE(o, A);
+    },
+  });
+  arrowMark('arrowup', 'Arrow mark up', 0, -1, '#089981');
+  arrowMark('arrowdown', 'Arrow mark down', 0, 1, '#CC2F3C');
+  arrowMark('arrowleft', 'Arrow mark left', -1, 0, '#2962FF');
+  arrowMark('arrowright', 'Arrow mark right', 1, 0, '#2962FF');
+
+  /* Flag mark: a pole standing on the point, a swallow-tailed flag at its top; the colour is the only setting. */
+  reg({
+    id: 'flag', name: 'Flag mark', cat: 4, n: 1, move: 'xy', main: 'color', noLine: true, ui: [{ t: 'color', k: 'color', l: 'Flag' }],
+    def: () => ({ color: '#2962FF' }),
+    shape(d, c) {
+      const A = P(c, d.pts[0]);
+      if (!A) return null;
+      const o = O(), [x, y] = A, top = y - 34;
+      o.lines.push({ x1: x, y1: y, x2: x, y2: top, color: d.s.color, width: 2, dash: 0 });
+      o.polys.push({ pts: [[x, top], [x + 26, top], [x + 20, top + 8], [x + 26, top + 16], [x, top + 16]], fill: d.s.color, stroke: null });
+      return ONE(o, A);
+    },
+  });
+
   /* ---------- items ---------- */
   const NAMES = Object.keys(TOOLS);
   const defaults = (type, saved) => mergeStyle(TOOLS[type].def(), saved);
@@ -342,7 +615,7 @@ globalThis.Drawings = (() => {
       if (rv === undefined) { out[k] = Array.isArray(dv) ? dv.map((x) => ({ ...x })) : dv && typeof dv === 'object' ? { ...dv } : dv; continue; }
       if (Array.isArray(dv)) out[k] = Array.isArray(rv) ? rv.filter((x) => x && Number.isFinite(x.c) && HEX.test(x.col) && typeof x.on === 'boolean').slice(0, 40).map((x) => ({ c: x.c, col: x.col, on: x.on })) : dv;
       else if (dv && typeof dv === 'object') out[k] = mergeStyle(dv, rv);
-      else if (typeof dv === 'number') out[k] = typeof rv === 'number' && Number.isFinite(rv) ? (k === 'width' || k === 'lw' || k === 'mw' ? clamp(Math.round(rv), 1, 8) : k === 'op' ? clamp(rv, 0, 1) : rv) : dv;
+      else if (typeof dv === 'number') out[k] = typeof rv === 'number' && Number.isFinite(rv) ? (k === 'width' || k === 'lw' || k === 'mw' || k === 'bw' ? clamp(Math.round(rv), 1, 8) : k === 'op' ? clamp(rv, 0, 1) : k === 'ts' || k === 'ps' ? clamp(Math.round(rv), 8, 80) : k === 'ww' ? clamp(Math.round(rv), 40, 1000) : rv) : dv;
       else if (typeof dv === 'string') out[k] = typeof rv === 'string' && (dv.startsWith('#') ? HEX.test(rv) : true) ? rv.slice(0, 200) : dv;
       else out[k] = typeof rv === typeof dv ? rv : dv;
     }
@@ -354,16 +627,24 @@ globalThis.Drawings = (() => {
     const pts = r.pts.map((p) => ({ t: fin(p && p.t, NaN), p: fin(p && p.p, NaN) }));
     if (pts.some((p) => !Number.isFinite(p.t) || !Number.isFinite(p.p))) return null;
     const vis = Array.isArray(r.vis) ? migrateVis(r.vis, spans || {}) : cleanVis(r.vis);
-    return { id: typeof r.id === 'string' && r.id ? r.id.slice(0, 12) : uid(), type: r.type, pts, s: mergeStyle(tl.def(), r.s), vis, lock: r.lock === true, name: typeof r.name === 'string' ? r.name.slice(0, 60) : '' };
+    const d = { id: typeof r.id === 'string' && r.id ? r.id.slice(0, 12) : uid(), type: r.type, pts, s: mergeStyle(tl.def(), r.s), vis, lock: r.lock === true, name: typeof r.name === 'string' ? r.name.slice(0, 60) : '' };
+    if (tl.screen) for (const p of d.pts) { p.t = clamp(p.t, 0, 1); p.p = clamp(p.p, 0, 1); }
+    settle(d);
+    return d;
   }
   /* The points after moving the whole drawing by `di` bars and `dp` in price (only along the axes the tool moves on). */
   function moved(d, base, di, dp, c) {
-    const ax = TOOLS[d.type].move || 'xy';
-    return base.map((p) => ({ t: ax.includes('x') ? c.at(c.idx(p.t) + di) : p.t, p: ax.includes('y') ? p.p + dp : p.p }));
+    const tl = TOOLS[d.type], ax = tl.move || 'xy';
+    if (tl.screen) return base.map((p) => ({ t: clamp(p.t + (di * 12) / (c.W || 1), 0, 1), p: p.p })); // an anchored tool sits in the window: a bar is 12 px here
+    const out = base.map((p) => ({ t: ax.includes('x') ? c.at(c.idx(p.t) + di) : p.t, p: ax.includes('y') ? p.p + dp : p.p }));
+    return out;
   }
+  /* A tool's own rule after any point changed (the signpost keeps its second point on the first one's time). */
+  function settle(d) { const tl = TOOLS[d.type]; if (tl && tl.fix) tl.fix(d); }
   function drag(d, k, pt, c) {
     const tl = TOOLS[d.type];
     if (tl.drag) tl.drag(d, k, pt, c); else d.pts[k] = { t: pt.t, p: pt.p };
+    settle(d);
   }
   /* What is under (x, y): a handle (when the drawing is selected) or its body (lines, fills, outlines). */
   function hit(o, x, y, tol, handleR, withHandles) {
@@ -371,7 +652,7 @@ globalThis.Drawings = (() => {
     if (withHandles) for (const h of o.handles) if (Math.hypot(h.x - x, h.y - y) <= handleR) return { handle: true, k: h.k };
     for (const l of o.lines) if (distSeg(x, y, l.x1, l.y1, l.x2, l.y2) <= Math.max(tol, l.width / 2 + 2)) return { body: true };
     for (const p of o.polys) {
-      if (p.fill && !p.nohit && inPoly(x, y, p.pts)) return { body: true };
+      if ((p.fill || p.area) && !p.nohit && inPoly(x, y, p.pts)) return { body: true }; // `area`: a target even with nothing painted (text with no background)
       if (p.stroke) for (let i = 0; i < p.pts.length; i++) { const u = p.pts[i], v = p.pts[(i + 1) % p.pts.length]; if (distSeg(x, y, u[0], u[1], v[0], v[1]) <= Math.max(tol, p.stroke.width / 2 + 2)) return { body: true }; }
     }
     return null;
@@ -456,5 +737,5 @@ globalThis.Drawings = (() => {
     return { added, skipped, dropped };
   }
 
-  return { boardId, parseBoard, sameInstrument, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
+  return { boardId, parseBoard, sameInstrument, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, settle, wrapText, textBlock, bubble, toEdge, arrowPoly, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
 })();

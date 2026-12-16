@@ -409,3 +409,124 @@ test('sameInstrument: broker names and decorations match; different instruments 
   for (const [a, b] of [['USTEC', 'NAS100USD'], ['US100', 'OTCNDX'], ['XAUUSDM', 'GOLD'], ['EURUSDM', 'EURUSD'], ['CRYBTCUSD', 'BTCUSDT'], ['DE40', 'DE30EUR'], ['J225', 'JP225USD'], ['USTECM', 'NAS100'], ['OILCRUDE', 'WTICOUSD']]) assert.ok(D.sameInstrument(a, b), `${a} ${b}`);
   for (const [a, b] of [['USTEC', 'US500'], ['XAUUSD', 'XAGUSD'], ['EURUSD', 'GBPUSD'], ['USOIL', 'UKOIL'], ['ABC', 'ABCM'], ['', '']]) assert.ok(!D.sameInstrument(a, b), `${a} ${b}`);
 });
+
+/* ---------- annotation tools ---------- */
+const ANN_IDS = ['text', 'textabs', 'note', 'noteabs', 'pin', 'callout', 'comment', 'balloon', 'pricelabel', 'pricenote', 'signpost', 'arrow', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'flag'];
+const annPts = (id) => { const tl = D.TOOLS[id]; return tl.screen ? [{ t: 0.3, p: 0.3 }] : tl.n === 2 ? pts([3, 1.1], [6, 1.2]) : pts([4, 1.1]); };
+const made = (id, text = 'Hello world') => { const d = D.make(id, annPts(id)); if ('text' in d.s) d.s.text = text; D.settle(d); return d; };
+
+test('annotation tools: seventeen, in TradingView\'s order, under their own heading', () => {
+  assert.equal(D.CATS[4], 'Annotation tools');
+  assert.deepEqual(D.NAMES.filter((k) => D.TOOLS[k].cat === 4), ANN_IDS);
+});
+test('annotation tools: defaults are the documented ones (Advanced Charts LineToolOverrides)', () => {
+  const s = (id) => D.TOOLS[id].def();
+  assert.deepEqual([s('callout').bg, s('callout').op, s('callout').bc, s('callout').bw, s('callout').tc, s('callout').ts], ['#0097A7', 0.5, '#0097A7', 2, '#FFFFFF', 14]);
+  assert.deepEqual([s('balloon').bg, s('balloon').op, s('balloon').ts, s('balloon').border], ['#9C27B0', 0.7, 14, false]);
+  assert.deepEqual([s('comment').bg, s('comment').op, s('comment').ts, s('comment').bc], ['#2962FF', 1, 16, '#2962FF']);
+  assert.deepEqual([s('pricelabel').bg, s('pricelabel').tb, s('pricelabel').ts, s('pricelabel').op], ['#2962FF', true, 14, 1]);
+  assert.deepEqual([s('signpost').bg, s('signpost').ts, s('signpost').tb, s('signpost').showImage, s('signpost').emoji], ['#2962FF', 12, false, false, '\u{1F642}']);
+  assert.deepEqual([s('arrow').color, s('arrow').ts, s('arrow').tb, s('arrow').showLabel], ['#1E53E5', 16, true, true]);
+  assert.deepEqual(['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].map((k) => s(k).color), ['#089981', '#CC2F3C', '#2962FF', '#2962FF']);
+  assert.equal(s('arrowup').ts, 14); assert.equal(s('flag').color, '#2962FF');
+  assert.deepEqual([s('text').ts, s('text').fill, s('text').border, s('text').wrap, s('text').ww], [14, false, false, false, 200]);
+});
+test('annotation tools: every tool draws something with a handle on its point, on a fake chart', () => {
+  for (const id of ANN_IDS) {
+    const d = made(id); d.hot = true;
+    const o = D.TOOLS[id].shape(d, ctx());
+    assert.ok(o, id); assert.ok(o.polys.length + o.lines.length > 0, `${id} draws nothing`);
+    assert.equal(o.handles.length, D.TOOLS[id].n, `${id} handles`);
+    for (const h of o.handles) assert.ok(Number.isFinite(h.x) && Number.isFinite(h.y), `${id} handle`);
+  }
+});
+test('annotation tools: tools with text show it; a price label shows its price, whatever its text says', () => {
+  for (const id of ['text', 'textabs', 'callout', 'comment', 'balloon', 'signpost']) assert.deepEqual(D.TOOLS[id].shape(made(id, 'a\nb'), ctx()).texts[0].text, ['a', 'b'], id);
+  const pl = made('pricelabel', 'ignored'); // no text of its own
+  assert.deepEqual(D.TOOLS.pricelabel.shape(pl, ctx()).texts[0].text, ['1.10000']);
+  assert.equal(D.TOOLS.pricelabel.text, false);
+});
+test('annotation tools: text being edited is not painted (the page\'s editor sits there), and its box is reported', () => {
+  const d = made('callout'); const shown = D.TOOLS.callout.shape(d, ctx());
+  assert.equal(shown.texts.length, 1); assert.ok(shown.edit && shown.edit.w > 0);
+  d.editing = true; assert.equal(D.TOOLS.callout.shape(d, ctx()).texts.length, 0);
+});
+test('note and pin: the bubble shows only while selected or hovered and only with text; always while editing', () => {
+  for (const id of ['note', 'noteabs', 'pin']) {
+    const d = made(id, 'hi');
+    assert.equal(D.TOOLS[id].shape(d, ctx()).texts.length, 0, `${id} idle`);
+    d.hot = true; assert.equal(D.TOOLS[id].shape(d, ctx()).texts.length, 1, `${id} hot`);
+    d.s.text = ''; assert.equal(D.TOOLS[id].shape(d, ctx()).texts.length, 0, `${id} hot but empty`);
+    d.editing = true; assert.ok(D.TOOLS[id].shape(d, ctx()).edit, `${id} editing`);
+  }
+  assert.equal(D.TOOLS.pin.auto, false); assert.equal(D.TOOLS.note.auto, true); // a pin takes its note on a double-click
+});
+test('text: an empty box can still be picked, and a drawing far off the pane is not painted', () => {
+  const d = made('text', ''), c = ctx();
+  assert.equal(D.TOOLS.text.shape(d, c).texts.length, 0);
+  const o = D.TOOLS.text.shape(d, c), [x, y] = [o.handles[0].x + 5, o.handles[0].y + 5];
+  assert.ok(D.hit(o, x, y, 0, 0, false), 'hit on the empty box');
+  const far = D.make('text', pts([4, 1.1])); far.s.text = 'x';
+  assert.equal(D.TOOLS.text.shape(far, ctx({ X: () => -5000 })).polys.length, 0);
+});
+test('wrapText: breaks at spaces, keeps long words whole unless alone too wide, keeps blank lines', () => {
+  const m = (s) => s.length * 10;
+  assert.deepEqual(D.wrapText('aaa bbb ccc', 70, m), ['aaa bbb', 'ccc']);
+  assert.deepEqual(D.wrapText('a\n\nb', 100, m), ['a', '', 'b']);
+  assert.deepEqual(D.wrapText('abcdefghij', 40, m), ['abcd', 'efgh', 'ij']);
+  assert.deepEqual(D.wrapText('', 100, m), ['']);
+  const d = made('text', 'aaa bbb ccc'); d.s.wrap = true; d.s.ww = 70; d.s.fill = true;
+  const o = D.TOOLS.text.shape(d, ctx({ tw: (x) => x.length * 10 }));
+  assert.deepEqual(o.texts[0].text, ['aaa bbb', 'ccc']);
+});
+test('bubble: a tail reaches the tip outside the box, none when the tip is inside', () => {
+  const out = D.bubble(100, 100, 80, 40, 6, [300, 120]), inside = D.bubble(100, 100, 80, 40, 6, [120, 120]);
+  assert.ok(out.some(([x, y]) => x === 300 && y === 120), 'tip is a vertex');
+  assert.ok(!inside.some(([x, y]) => x === 120 && y === 120));
+  for (const tip of [[140, 20], [140, 300], [-50, 120], [300, 120]]) assert.ok(D.bubble(100, 100, 80, 40, 6, tip).some(([x, y]) => x === tip[0] && y === tip[1]), String(tip));
+  assert.ok(D.inPoly(140, 120, out));
+});
+test('toEdge: where a line from the box centre leaves the box', () => {
+  assert.deepEqual(D.toEdge(100, 100, 40, 20, 300, 100), [120, 100]);
+  assert.deepEqual(D.toEdge(100, 100, 40, 20, 100, -50), [100, 90]);
+  assert.deepEqual(D.toEdge(100, 100, 40, 20, 105, 102), [105, 102]);
+});
+test('anchored tools keep fractions of the window: saved points are clamped to 0..1 and the tool ignores bars', () => {
+  const r = D.sanitize({ type: 'textabs', pts: [{ t: 7, p: -3 }], s: { text: 'x' } });
+  assert.deepEqual(r.pts, [{ t: 1, p: 0 }]);
+  const d = D.make('textabs', [{ t: 0.5, p: 0.5 }]);
+  const a = D.TOOLS.textabs.shape(d, ctx()).handles[0], b = D.TOOLS.textabs.shape(d, ctx({ X: (t) => t + 999, Y: () => 1 })).handles[0];
+  assert.deepEqual([a.x, a.y], [200, 300]); assert.deepEqual([b.x, b.y], [200, 300]); // 0.5 of a 400 x 600 pane, wherever the bars are
+  const m = D.moved(d, d.pts, 10, 5, ctx());
+  near(m[0].t, 0.5 + 120 / 400); near(m[0].p, 0.5);
+  assert.equal(D.moved(d, [{ t: 0.95, p: 0.5 }], 99, 0, ctx())[0].t, 1);
+});
+test('signpost: the plate stays on the anchor\'s time; dragging the anchor carries the plate, dragging the plate only moves it up or down', () => {
+  const d = D.make('signpost', pts([3, 1.1], [5, 1.15]));
+  D.settle(d); assert.equal(d.pts[1].t, d.pts[0].t);
+  D.drag(d, 0, { t: 1000 + 6 * SPAN, p: 1.12 }, ctx());
+  near(d.pts[0].p, 1.12); near(d.pts[1].p, 1.17); assert.equal(d.pts[1].t, d.pts[0].t);
+  D.drag(d, 1, { t: 1000 + 9 * SPAN, p: 1.3 }, ctx());
+  near(d.pts[1].p, 1.3); assert.equal(d.pts[1].t, d.pts[0].t);
+  const s = D.sanitize({ type: 'signpost', pts: [{ t: 1000, p: 1 }, { t: 5000, p: 2 }] });
+  assert.equal(s.pts[1].t, 1000);
+  const up = D.TOOLS.signpost.shape(D.make('signpost', pts([3, 1.1], [3, 1.2])), ctx()), dn = D.TOOLS.signpost.shape(D.make('signpost', pts([3, 1.2], [3, 1.1])), ctx());
+  assert.ok(up.polys[0].pts.every(([, y]) => y <= up.handles[1].y + 0.001), 'plate above its far end');
+  assert.ok(dn.polys[0].pts.every(([, y]) => y >= dn.handles[1].y - 0.001), 'plate below its far end');
+});
+test('arrow marks: the tip is on the point and the arrow lies on the side its name says', () => {
+  const tipOf = (id) => { const d = made(id), o = D.TOOLS[id].shape(d, ctx()), h = o.handles[0]; return { o, h, ys: o.polys[0].pts.map((p) => p[1]), xs: o.polys[0].pts.map((p) => p[0]) }; };
+  const up = tipOf('arrowup'), dn = tipOf('arrowdown'), lf = tipOf('arrowleft'), rt = tipOf('arrowright');
+  assert.ok(up.ys.every((y) => y >= up.h.y - 0.001) && up.ys.some((y) => Math.abs(y - up.h.y) < 0.001), 'up points up (body below the tip)');
+  assert.ok(dn.ys.every((y) => y <= dn.h.y + 0.001));
+  assert.ok(lf.xs.every((x) => x >= lf.h.x - 0.001)); assert.ok(rt.xs.every((x) => x <= rt.h.x + 0.001));
+  const d = made('arrowup', 'Buy'); d.s.showLabel = false; assert.equal(D.TOOLS.arrowup.shape(d, ctx()).texts.length, 0);
+});
+test('annotation tools: a saved drawing loads back the same, and damaged style values are replaced by the defaults', () => {
+  for (const id of ANN_IDS) {
+    const d = made(id), back = D.sanitize(JSON.parse(JSON.stringify(d)));
+    assert.deepEqual(back.s, d.s, id); assert.deepEqual(back.pts, d.pts, id);
+  }
+  const r = D.sanitize({ type: 'callout', pts: pts([1, 1], [2, 1]), s: { ts: 9999, bw: 99, ww: 1, op: 5, bg: 'red', text: 5, wrap: 'yes' } });
+  assert.deepEqual([r.s.ts, r.s.bw, r.s.ww, r.s.op, r.s.bg, r.s.text, r.s.wrap], [80, 8, 40, 1, '#0097A7', '', false]);
+});

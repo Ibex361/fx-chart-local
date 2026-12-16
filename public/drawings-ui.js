@@ -53,12 +53,32 @@ window.Draw = (() => {
     angle: svg('<path d="M4.5 19.5h15M4.5 19.5L16.5 7.5"/><path d="M11.5 19.5a7 7 0 0 0-2-4.9"/>', 22),
     more: svg('<circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/>', 22),
   });
+  Object.assign(ICON, { /* annotation tools */
+    text: svg('<path d="M5 7V5h14v2M12 5v14M9 19h6"/>'),
+    textabs: svg('<path d="M6 6V4.5h12V6M12 4.5v9M10 13.5h4"/><circle cx="12" cy="18.2" r="1.6"/><path d="M12 19.8V21"/>'),
+    note: svg('<path d="M5 4.5h14v11H12l-4 4v-4H5z"/><path d="M8.5 9h7M8.5 12h4.5"/>'),
+    noteabs: svg('<path d="M4.5 4h13v10h-6l-3.5 3.5V14h-3.5z"/><path d="M8 8h6M8 11h3.5"/><circle cx="19" cy="19.5" r="1.5"/>'),
+    pin: svg('<path d="M12 21s6-5.6 6-11a6 6 0 0 0-12 0c0 5.4 6 11 6 11z"/><circle cx="12" cy="10" r="2.2"/>'),
+    signpost: svg('<path d="M12 3v18"/><rect x="5" y="4.5" width="14" height="7" rx="1.4"/>'),
+    callout: svg('<rect x="4" y="4" width="16" height="10" rx="2"/><path d="M8.5 14L5 20l7-6"/>'),
+    comment: svg('<path d="M4 4.5h16V16H10l-5 4v-4H4z"/>'),
+    balloon: svg('<ellipse cx="12" cy="10" rx="8" ry="6"/><path d="M10.5 15.5l-1.2 4.5 5-4.3"/>'),
+    pricelabel: svg('<path d="M4 6.5h11.5L20 12l-4.5 5.5H4z"/><circle cx="8" cy="12" r="1.4"/>'),
+    pricenote: svg('<path d="M4.5 19.5L12 12"/><circle cx="4.5" cy="19.5" r="1.5"/><rect x="11" y="4" width="9" height="7" rx="1.5"/>'),
+    arrow: svg('<path d="M5 19L18 6M18 6v7M18 6h-7"/>'),
+    arrowup: svg('<path d="M12 20V5M6 11l6-6 6 6"/>'),
+    arrowdown: svg('<path d="M12 4v15M6 13l6 6 6-6"/>'),
+    arrowleft: svg('<path d="M20 12H5M11 6l-6 6 6 6"/>'),
+    arrowright: svg('<path d="M4 12h15M13 6l6 6-6 6"/>'),
+    flag: svg('<path d="M6 21V4M6 5h12l-3 4 3 4H6"/>'),
+  });
   const COARSE = matchMedia('(pointer: coarse)'); // a phone or tablet: the touch flow and the larger handles
   const MAG = ['Off', 'Weak', 'Strong'];
 
   /* ---------- state ---------- */
   let items = [], loaded = null, sel = null, tool = null, draft = null, layer = null, axisViews = [], timeViews = [], saveT = 0;
   let cpos = null, cmode = 'mouse', cmoved = false, shiftDown = false; // the touch cursor (pane pixels), whether it has moved since the last tap
+  let hov = null, ed = null, txtDlg = null, lastTap = { id: null, at: 0 }; // the note under the mouse; the text being edited; the dialog that edits it on a phone; the last tap on a drawing (a second one edits)
   const opts = { stay: false, lock: false, hide: false, magnet: 0, fav: true, rmLocked: 'ask', angle: false, ...read('dopt', {}) };
   if (!['ask', 'always', 'never'].includes(opts.rmLocked)) opts.rmLocked = 'ask';
   let favs = read('dfav', ['rect', 'hline', 'fib']).filter((k) => D.TOOLS[k]);
@@ -79,12 +99,23 @@ window.Draw = (() => {
   const redraw = () => layer?.req?.();
 
   /* ---------- context ---------- */
+  const mctx = document.createElement('canvas').getContext('2d'); // measures text exactly as paint() draws it
+  const measure = (s, size, bold, italic) => { mctx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px system-ui, sans-serif`; return mctx.measureText(s).width; };
   function mkCtx() {
     const ts = chart.timeScale(), span = TFS[st.tf], ps = chart.paneSize();
     const idx = (t) => D.idxOf(candles, t, span), at = (i) => D.timeAt(candles, i, span);
-    return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** dataPrec, idx, at, fmt: (p) => p.toFixed(prec), X: (t) => ts.logicalToCoordinate(idx(t)), Y: (p) => cs.priceToCoordinate(p) };
+    return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** dataPrec, idx, at, tw: measure, fmt: (p) => p.toFixed(prec), X: (t) => ts.logicalToCoordinate(idx(t)), Y: (p) => cs.priceToCoordinate(p) };
   }
-  const shapeOf = (d, c) => { try { return candles.length ? D.TOOLS[d.type].shape(d, c) : null; } catch (e) { console.error('drawing', e); return null; } };
+  /* `hot`: a note shows its text while selected or under the mouse, a pin only while selected (drawings.js reads it) */
+  const shapeOf = (d, c) => {
+    try {
+      if (!candles.length) return null;
+      const tl = D.TOOLS[d.type];
+      d.hot = !!tl.text && (d.id === sel || (!!tl.hover && d.id === hov));
+      return tl.shape(d, c);
+    } catch (e) { console.error('drawing', e); return null; }
+  };
+  const px = (d, q, c) => (D.TOOLS[d.type].screen ? [q.t * c.W, q.p * c.H] : [c.X(q.t), c.Y(q.p)]); // a point in pixels (anchored tools keep a share of the pane)
 
   /* ---------- the layer ---------- */
   function ensureLayer() {
@@ -92,7 +123,7 @@ window.Draw = (() => {
     const view = { zOrder: () => 'top', renderer: () => ({ draw: (t) => t.useMediaCoordinateSpace(({ context }) => paint(context)) }) };
     layer = {
       attached(p) { this.req = p.requestUpdate; }, detached() { this.req = null; },
-      updateAllViews() { axisViews = tags(); timeViews = cursorTime(); },
+      updateAllViews() { axisViews = tags(); timeViews = cursorTime(); placeEd(); },
       paneViews: () => [view], priceAxisViews: () => axisViews, timeAxisViews: () => timeViews,
     };
     cs.attachPrimitive(layer);
@@ -105,16 +136,16 @@ window.Draw = (() => {
       const p = d.pts[0].p;
       out.push({ coordinate: () => cs.priceToCoordinate(p) ?? -1e5, text: () => p.toFixed(prec), textColor: () => '#fff', backColor: () => d.s.color, visible: () => true, tickVisible: () => true });
     }
-    const sd = selShown(); // a selected drawing shows each point's price on the axis, in blue, as on TradingView
-    if (sd) for (const q of sd.pts) out.push({ coordinate: () => cs.priceToCoordinate(q.p) ?? -1e5, text: () => q.p.toFixed(prec), textColor: () => '#fff', backColor: () => '#2962ff', visible: () => true, tickVisible: () => true });
-    const cp = curPt(); // the touch cursor's price, on the axis like TradingView's crosshair
+    const sd = selShown(); // a selected drawing shows each point's price on the axis, in blue, as on TradingView (not an anchored one: it has no price)
+    if (sd && !D.TOOLS[sd.type].screen) for (const q of sd.pts) out.push({ coordinate: () => cs.priceToCoordinate(q.p) ?? -1e5, text: () => q.p.toFixed(prec), textColor: () => '#fff', backColor: () => '#2962ff', visible: () => true, tickVisible: () => true });
+    const cp = scrNow() ? null : curPt(); // the touch cursor's price, on the axis like TradingView's crosshair (an anchored tool has no price)
     if (cp) out.push({ coordinate: () => cs.priceToCoordinate(cp.p) ?? -1e5, text: () => cp.p.toFixed(prec), textColor: () => '#fff', backColor: () => '#363a45', visible: () => true, tickVisible: () => true });
     return out;
   }
   const timeText = (t) => { try { const f = chart.options().localization?.timeFormatter; return f ? String(f(t)) : new Date(t * 1000).toISOString().slice(0, 16).replace('T', ' '); } catch { return ''; } };
   const selShown = () => { const d = sel && byId(sel); return d && !d.draft && !d.temp && shown(d) ? d : null; };
   function cursorTime() {
-    const cp = curPt(), sd = selShown();
+    const cp = scrNow() ? null : curPt(), sd0 = selShown(), sd = sd0 && !D.TOOLS[sd0.type].screen ? sd0 : null;
     if (!cp && !sd) return [];
     const ts = chart.timeScale(), c = mkCtx();
     if (sd && !cp) return sd.pts.map((q) => ({ coordinate: () => ts.logicalToCoordinate(c.idx(q.t)) ?? -1e5, text: () => timeText(q.t), textColor: () => '#fff', backColor: () => '#2962ff', visible: () => true, tickVisible: () => true }));
@@ -139,12 +170,12 @@ window.Draw = (() => {
     }
     let onRing = false;
     if (draft && cmode === 'touch') { // the points already set while a drawing is being made
-      for (let i = 0; i < draft.k; i++) { const q = draft.d.pts[i], x = c.X(q.t), y = c.Y(q.p); if (x != null && y != null) ring(g, x, y, 14, false); }
+      for (let i = 0; i < draft.k; i++) { const [x, y] = px(draft.d, draft.d.pts[i], c); if (x != null && y != null) ring(g, x, y, 14, false); }
       const cp = curPt(), a = cp && draft.d.pts[draft.k - 1];
       onRing = !!(a && cp.t === a.t && cp.p === a.p);
     }
     const cp = curPt();
-    if (cp) crosshair(g, c.X(cp.t), c.Y(cp.p), c, !onRing);
+    if (cp) { const [cx, cy] = scrNow() ? [cp.t * c.W, cp.p * c.H] : [c.X(cp.t), c.Y(cp.p)]; crosshair(g, cx, cy, c, !onRing); }
     g.restore();
   }
   /* A handle: TradingView's blue ring (hollow and large for a finger, filled and small for a mouse). */
@@ -180,7 +211,10 @@ window.Draw = (() => {
 
   /* ---------- picking and snapping ---------- */
   const logical = (x) => chart.timeScale().coordinateToLogical(x) ?? 0;
+  /* An anchored tool (anchored text, anchored note) keeps its place in the window: its point is a share of the pane's width and height. */
+  const scrNow = () => { const t = g && g.mode === 'handle' ? g.d.type : tool; return !!(t && D.TOOLS[t].screen); };
   function place(p, a) { // a point on the chart: whole bars along time, price from the finger (or the nearest open / high / low / close); `a` snaps to 45° / a square around an anchor pixel
+    if (scrNow()) { const z = chart.paneSize(); return { t: Math.min(Math.max(p.x / z.width, 0), 1), p: Math.min(Math.max(p.y / z.height, 0), 1) }; }
     if (a) { const [x, y] = (a.kind === 'box' ? D.squareSnap : D.angleSnap)(a.x, a.y, p.x, p.y); p = { x, y }; }
     const c = mkCtx(), i = Math.round(logical(p.x));
     let price = cs.coordinateToPrice(p.y) ?? 0;
@@ -214,7 +248,8 @@ window.Draw = (() => {
   function onDown(e) {
     if (e.type === 'mousedown' && e.button !== 0) return;
     if (e.touches && e.touches.length > 1) { if (g) endGesture(true); return; } // a second finger is the chart's pinch
-    if (e.target.closest?.('.dw-ui, .al-ui, #jl, #legend button, #l-pop, #tools')) return; // bars, the jump-to-latest button and the alert marks and + keep their own taps
+    if (ed && !e.target.closest?.('.dw-ed')) closeEditor(false); // a tap anywhere else finishes the text being typed
+    if (e.target.closest?.('.dw-ui, .al-ui, .dw-ed, #jl, #legend button, #l-pop, #tools')) return; // bars, the text editor, the jump-to-latest button and the alert marks and + keep their own taps
     const p = pos(e);
     if (!inPane(p)) return;
     if (tool) { stop(e); if (p.touch) curDown(p); else down(p); return; }
@@ -245,6 +280,7 @@ window.Draw = (() => {
     if (g.mode === 'create') return float(place(p, aimFor()));
     const c = mkCtx(), d = g.d;
     if (g.mode === 'handle') D.drag(d, g.k, place(p, anchorOf(d, g.k, c)), c);
+    else if (D.TOOLS[d.type].screen) d.pts = g.base.map((q) => ({ t: Math.min(Math.max(q.t + (p.x - g.x0) / c.W, 0), 1), p: Math.min(Math.max(q.p + (p.y - g.y0) / c.H, 0), 1) }));
     else d.pts = D.moved(d, g.base, Math.round(logical(p.x) - g.l0), (cs.coordinateToPrice(p.y) ?? g.p0) - g.p0, c);
     redraw();
   }
@@ -254,7 +290,11 @@ window.Draw = (() => {
     const k = g; g = null; untrack();
     if (k.mode === 'cur') { if (!cancel && !k.moved) confirm(); return; } // a tap sets the point under the cursor
     if (k.mode === 'create') { if (!cancel) up(k, e ? place(pos(e), aimFor()) : null); return; }
-    if (k.moved) { save(); syncBar(); }
+    if (k.moved) { save(); syncBar(); lastTap = { id: null, at: 0 }; return; }
+    if (!cancel && D.TOOLS[k.d.type].editable && !k.d.lock) { // a second tap on the same drawing edits its text, as a double-click does
+      const now = performance.now();
+      if (lastTap.id === k.d.id && now - lastTap.at < 450) { lastTap = { id: null, at: 0 }; editText(k.d); } else lastTap = { id: k.d.id, at: now };
+    }
   }
   /* creation: points 1..n-1 are fixed as they are placed; the rest follow the finger until placed */
   function down(p) {
@@ -269,7 +309,7 @@ window.Draw = (() => {
     g = { mode: 'create', first, x0: p.x, y0: p.y, moved: false };
     hint(); redraw(); track();
   }
-  function float(pt) { if (!draft) return; const { d, k } = draft; for (let i = k; i < d.pts.length; i++) d.pts[i] = { ...pt }; redraw(); }
+  function float(pt) { if (!draft) return; const { d, k } = draft; for (let i = k; i < d.pts.length; i++) d.pts[i] = { ...pt }; D.settle(d); redraw(); }
   /* ---- the touch cursor ---- */
   const centre = () => { const z = chart.paneSize(); return { x: z.width / 2, y: z.height / 2 }; };
   /* 45° and square snapping measure from this pixel: the first point while the second is being placed (null when it is off). */
@@ -335,12 +375,28 @@ window.Draw = (() => {
     save(); redraw();
     if (!opts.stay) setTool(null); else hint();
     select(d.id);
+    if (D.TOOLS[d.type].auto) setTimeout(() => { if (byId(d.id)) editText(d, true); }); // a text tool opens its text for typing as soon as it is placed
   }
   function cancelDraft() { if (!draft) return; items = items.filter((d) => d !== draft.d); draft = null; redraw(); }
   function dropTemp() { const n = items.length; items = items.filter((d) => !d.temp); if (items.length !== n) { if (sel && !byId(sel)) { sel = null; syncBar(); } redraw(); } }
   addEventListener('mousemove', (e) => { if (draft && !g && !e.buttons) { const p = pos(e); if (inPane(p)) float(place(p, aimFor())); } });
   wrap.addEventListener('touchstart', onDown, { capture: true, passive: false });
   wrap.addEventListener('mousedown', onDown, { capture: true });
+  /* A note shows its text while the mouse is over it. A phone has no hover: the note shows while it is selected. */
+  addEventListener('mousemove', (e) => {
+    if (COARSE.matches || e.buttons) return;
+    let id = null;
+    if (!g && !draft && !tool && !ed && items.some((d) => D.TOOLS[d.type].hover)) {
+      const p = pos(e);
+      if (inPane(p) && !e.target.closest?.('.dw-ui, .al-ui, #tools')) { const h = pick(p.x, p.y, false); if (h && D.TOOLS[h.d.type].hover) id = h.d.id; }
+    }
+    if (id !== hov) { hov = id; redraw(); }
+  });
+  wrap.addEventListener('dblclick', (e) => { // a double-click on a drawing with text edits that text
+    if (tool || e.target.closest?.('.dw-ui, .al-ui, .dw-ed, #tools')) return;
+    const p = pos(e), h = inPane(p) && pick(p.x, p.y, false);
+    if (h && D.TOOLS[h.d.type].editable && !h.d.lock) { stop(e); lastTap = { id: null, at: 0 }; editText(h.d); }
+  }, { capture: true });
   chart.subscribeClick((p) => { // a tap the chart itself handled: it was not on a drawing
     if (tool || !p.point) return;
     dropTemp();
@@ -387,6 +443,66 @@ window.Draw = (() => {
   function clone(d) {
     const c = mkCtx(), n = D.make(d.type, D.moved(d, d.pts, 3, 0, c), null);
     n.s = JSON.parse(JSON.stringify(d.s)); n.vis = d.vis && JSON.parse(JSON.stringify(d.vis)); n.name = d.name; items.push(n); save(); select(n.id);
+  }
+
+  /* ---------- typing a drawing's text on the chart ----------
+     A mouse edits where the text sits: a see-through box laid over the shape, in the shape's own font, so the shape grows as you
+     type. A phone opens a small dialog instead (the keyboard would cover the chart). Enter adds a line; Esc, a click elsewhere or
+     Ctrl+Enter finishes. A drawing just placed and left empty is removed, as on TradingView. */
+  function editText(d, isNew) {
+    const tl = D.TOOLS[d.type];
+    if (!tl.editable || d.lock || !byId(d.id)) return;
+    closeEditor(false); select(d.id);
+    if (COARSE.matches) return textDialog(d, isNew);
+    css();
+    const box = el('textarea', 'dw-ed'), s = d.s;
+    box.value = s.text; box.maxLength = 200; box.spellcheck = false; box.setAttribute('aria-label', 'Text'); box.setAttribute('wrap', s.wrap ? 'soft' : 'off');
+    box.style.cssText = `font:${s.ti ? 'italic ' : ''}${s.tb ? 'bold ' : ''}${s.ts}px/1.3 system-ui,sans-serif;color:${s.tc};white-space:${s.wrap ? 'pre-wrap' : 'pre'}`;
+    ed = { d, isNew: !!isNew, before: s.text, box }; d.editing = true;
+    box.oninput = () => { s.text = box.value; redraw(); placeEd(); };
+    box.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); closeEditor(false); }
+    };
+    box.onblur = () => closeEditor(false);
+    wrap.append(box); redraw(); placeEd(); box.focus(); box.setSelectionRange(box.value.length, box.value.length);
+  }
+  function placeEd() { // the box sits exactly where the shape says its text goes (it moves with the chart)
+    if (!ed) return;
+    const o = shapeOf(ed.d, mkCtx()), e = o && o.edit, b = ed.box;
+    if (!e || e.x + e.w < 0 || e.x > chart.paneSize().width) { b.style.visibility = 'hidden'; return; }
+    const hr = host.getBoundingClientRect(), wr = wrap.getBoundingClientRect(), w = Math.max(e.w, 40) + 6;
+    b.style.visibility = ''; b.style.width = w + 'px'; b.style.height = Math.max(e.h, ed.d.s.ts * 1.3) + 2 + 'px'; b.style.textAlign = e.align;
+    b.style.left = hr.left - wr.left + (e.align === 'center' ? e.x + e.w / 2 - w / 2 : e.align === 'right' ? e.x + e.w - w + 3 : e.x - 3) + 'px';
+    b.style.top = hr.top - wr.top + e.y - 1 + 'px';
+  }
+  function closeEditor(revert) {
+    if (!ed) return;
+    const { d, isNew, before, box } = ed; ed = null; // first: removing the box blurs it, which calls this again
+    delete d.editing; box.onblur = null; box.remove();
+    if (revert) d.s.text = before;
+    if (isNew && D.TOOLS[d.type].auto && !d.s.text.trim()) return remove(d.id);
+    if (d.s.text !== before) change(d); else redraw();
+    syncBar();
+  }
+  function textDialog(d, isNew) {
+    if (!txtDlg) {
+      txtDlg = mkDialog('draw-txt', 'dws', `<div class="sh-h"><div class="dwn"><b id="dt-t"></b></div><button class="x" data-x aria-label="Cancel">${ICON.x}</button></div><div class="dwb"><textarea id="dt-a" placeholder="Add text" maxlength="200" aria-label="Text"></textarea></div><div class="dwf"><span class="grow"></span><button type="button" id="dt-no">Cancel</button><button type="button" class="ok" id="dt-ok">Ok</button></div>`);
+      $('dt-ok').onclick = () => txtDlg.close('ok');
+      $('dt-no').onclick = () => txtDlg.close();
+      txtDlg.addEventListener('close', () => {
+        const t = txtDlg._e; txtDlg._e = null;
+        if (!t || !byId(t.d.id)) return;
+        const d = t.d, before = d.s.text;
+        if (txtDlg.returnValue === 'ok') d.s.text = $('dt-a').value.slice(0, 200);
+        if (t.isNew && D.TOOLS[d.type].auto && !d.s.text.trim()) return remove(d.id);
+        if (d.s.text !== before) change(d); else redraw();
+        syncBar();
+      });
+    }
+    txtDlg._e = { d, isNew: !!isNew }; txtDlg.returnValue = '';
+    $('dt-t').textContent = d.name || D.TOOLS[d.type].name; $('dt-a').value = d.s.text;
+    txtDlg.showModal(); $('dt-a').focus();
   }
 
   /* ---------- floating bars (favourites, selection) and the hint ---------- */
@@ -489,6 +605,9 @@ dialog.dws .dwf{gap:12px;padding:14px 22px 20px;border:0}
 dialog.dws .dwf button{height:48px;padding:0 22px;border:1px solid #f2f2f2;border-radius:12px;background:none;color:#fff;font-size:17px;font-weight:600}
 dialog.dws .dwf button.ok{background:#f2f2f2;color:#000}
 dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
+.dw-ed{position:absolute;z-index:8;box-sizing:content-box;margin:0;padding:0;border:0;outline:1px dashed #2962ff;outline-offset:3px;background:transparent;resize:none;overflow:hidden;caret-color:currentColor;border-radius:0;-webkit-tap-highlight-color:transparent}
+.dwem{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:0 0 14px}
+.dwem button{height:44px;padding:0;border:1px solid #363a45;border-radius:10px;background:#000;font-size:22px;line-height:1}.dwem button[aria-pressed=true]{border-color:#f2f2f2;background:#1e222d}
 @media (prefers-reduced-motion:reduce){.dwk::after,#dfav .chv svg,#dfav .fv.mv{transition:none}}`;
   function css() { if (!$('dw-css')) { const s = el('style'); s.id = 'dw-css'; s.textContent = CSS; document.head.append(s); } }
   const ibtn = (cls, html, label, on) => { const b = el('button', cls); b.type = 'button'; b.innerHTML = html; b.title = label; b.setAttribute('aria-label', label); b.onclick = on; return b; };
@@ -645,13 +764,13 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     if (!d.lock) {
       if (tl.main) {
         const follow = (c) => { const was = s[tl.main]; s[tl.main] = c; if (tl.text && s.tc === was) s.tc = c; }; // a text in the line's colour keeps following it
-        kids.push(uBtn(ICON.pencil, s[tl.main], `${tl.name} colour`, (u) => ColorPicker.open({ title: `${tl.name} colour`, color: s[tl.main], width: s.width, lineStyle: s.dash,
+        kids.push(uBtn(ICON.pencil, s[tl.main], `${tl.name} colour`, (u) => ColorPicker.open({ title: `${tl.name} colour`, color: s[tl.main], ...(tl.noLine ? {} : { width: s.width, lineStyle: s.dash }),
           onChange: (c) => { follow(c); change(d); syncBar(); }, onWidth: (v) => { s.width = v; change(d); syncBar(); }, onLineStyle: (v) => { s.dash = v; change(d); syncBar(); } })));
       }
       if (tl.fillKey) kids.push(uBtn(ICON.bucket, D.rgba(s[tl.fillKey], s.op), 'Background colour', (u) => ColorPicker.open({ title: 'Background colour', color: s[tl.fillKey], opacity: s.op,
-        onChange: (c, o) => { s[tl.fillKey] = c; if (o != null) s.op = o; change(d); syncBar(); } })));
-      if (tl.text) kids.push(uBtn(ICON.textT, s.tc, 'Text colour', (u) => ColorPicker.open({ title: 'Text colour', color: s.tc, onChange: (c) => { s.tc = c; change(d); syncBar(); } })));
-      if (tl.main) kids.push(
+        onChange: (c, o) => { s[tl.fillKey] = c; if (o != null) s.op = o; if (tl.ann?.fill) s.fill = true; change(d); syncBar(); } })));
+      if (tl.text || tl.fmt) kids.push(uBtn(ICON.textT, s.tc, 'Text colour', (u) => ColorPicker.open({ title: 'Text colour', color: s.tc, onChange: (c) => { s.tc = c; change(d); syncBar(); } })));
+      if (tl.main && !tl.noLine) kids.push(
         ibtn('lw', `${miLine(2, 0)}<span>${s.width}px</span>`, 'Line width', (e) => menu(e.currentTarget, [1, 2, 3, 4].map((n) => ({ label: `${n}px`, icon: miLine(n, 0), on: s.width === n, fn: () => { s.width = n; change(d); syncBar(); } })))),
         ibtn('', miLine(2, s.dash), 'Line style', (e) => menu(e.currentTarget, [['Solid', 0], ['Dashed', 2], ['Dotted', 1]].map(([label, v]) => ({ label, icon: miLine(2, v), on: s.dash === v, fn: () => { s.dash = v; change(d); syncBar(); } })))));
     }
@@ -659,10 +778,11 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     kids.push(ibtn(d.lock ? 'lk' : '', d.lock ? ICON.lock : ICON.unlock, d.lock ? 'Unlock' : 'Lock', () => { d.lock = !d.lock; save(); syncBar(); redraw(); }));
     if (tl.angle && !d.lock) kids.push(ibtn(opts.angle ? 'lk' : '', ICON.angle, '45° alignment', () => { opts.angle = !opts.angle; saveOpts(); syncBar(); }));
     kids.push(ibtn('dg', ICON.trash, 'Delete', () => ask(d)),
-      ibtn('', ICON.more, 'More', (e) => menu(e.currentTarget, [{ label: 'Clone', icon: ICON.copy, fn: () => clone(d) }, { label: 'Bring to front', fn: () => order(d, 1e9) }, { label: 'Send to back', fn: () => order(d, 0) }])));
+      ibtn('', ICON.more, 'More', (e) => menu(e.currentTarget, [...(tl.editable && !d.lock ? [{ label: 'Edit text', fn: () => editText(d) }] : []), { label: 'Clone', icon: ICON.copy, fn: () => clone(d) }, { label: 'Bring to front', fn: () => order(d, 1e9) }, { label: 'Send to back', fn: () => order(d, 0) }])));
     b.hidden = false; b.replaceChildren(...kids); placeSel(b);
   }
   function change(d) {
+    if (d) D.settle(d);
     if (d && setDlg?.open && cur === d) { redraw(); return; } // inside the settings dialog nothing is kept until Ok
     if (d?._last) {
       const delta = D.styleDelta(d._last, d.s);
@@ -876,6 +996,18 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
   }
   const tgl = (label, on, set, cls) => { const b = el('button', 'dwg ' + (cls || ''), label); b.type = 'button'; b.setAttribute('aria-label', label === 'B' ? 'Bold' : 'Italic'); b.setAttribute('aria-pressed', !!on); b.onclick = () => { const v = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', v); set(v); }; return b; };
   const clampInt = (v, a, b) => Math.min(b, Math.max(a, Math.round(Number.isFinite(v) ? v : a)));
+  /* colour, size, bold and italic of one text, as TradingView's Text tab opens */
+  function fontRow(d, c, sz, b, i) {
+    const s = d.s, top = el('div', 'dwx2');
+    top.append(lineBtn('Text colour', s, c), sel_(TEXT_SIZES.map((n) => [n, String(n)]), s[sz], (v) => { s[sz] = +v; change(d); }, 'Text size'), tgl('B', s[b], (v) => { s[b] = v; change(d); }), tgl('I', s[i], (v) => { s[i] = v; change(d); }, 'it'));
+    return top;
+  }
+  const EMOJI = ['\u{1F642}', '\u{1F600}', '\u{1F60E}', '\u{1F914}', '\u{1F631}', '\u{1F525}', '\u{1F680}', '\u{1F4B0}', '\u{1F4C8}', '\u{1F4C9}', '\u{26A0}\u{FE0F}', '\u{1F4A1}', '\u{2705}', '\u{274C}', '\u{1F3AF}', '\u{1F4F0}', '\u{1F4E3}', '\u{1F514}'];
+  function emojiRows(d) { // the signpost's optional emoji at its point
+    const s = d.s, g = el('div', 'dwem');
+    for (const e of EMOJI) { const b = el('button', '', e); b.type = 'button'; b.setAttribute('aria-label', 'Emoji ' + e); b.setAttribute('aria-pressed', s.emoji === e); b.onclick = () => { s.emoji = e; s.showImage = true; change(d); drawSettings(); }; g.append(b); }
+    return [trow(lab(chk(s.showImage, (v) => { s.showImage = v; change(d); }), 'Emoji')), g];
+  }
   const numBox = (v, min, max) => { const n = el('input'); n.type = 'number'; n.min = min; n.max = max; n.step = 1; n.value = v; return n; };
   /* the two-thumb range of the Visibility tab */
   function dual(min, max, a, b, set) {
@@ -890,9 +1022,11 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
   }
   const TEXT_SIZES = [10, 11, 12, 14, 16, 20, 24, 28, 32, 40];
   function drawSettings() {
-    const d = cur, tl = D.TOOLS[d.type], s = d.s, tabs = [['style', 'Style']];
+    const d = cur, tl = D.TOOLS[d.type], s = d.s, tabs = [];
+    if (tl.ui.length) tabs.push(['style', 'Style']); // a text box has nothing to style but its text
     if (tl.text) tabs.push(['text', 'Text']);
     tabs.push(['coords', 'Coordinates'], ['vis', 'Visibility']);
+    if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
     $('ds-tabs').replaceChildren(...tabs.map(([k, t]) => { const b = el('button', 'tab' + (k === tab ? ' on' : ''), t); b.dataset.tab = k; b.setAttribute('role', 'tab'); return b; }));
     const body = [];
     setDlg.classList.toggle('wide', tab === 'vis');
@@ -904,19 +1038,34 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
       else if (u.t === 'bool') body.push(trow(lab(chk(s[u.k], (v) => { s[u.k] = v; change(d); }), u.l)));
       else if (u.t === 'color') body.push(trow(u.l, lineBtn(u.l, s, u.k)));
       else if (u.t === 'fib') body.push(...fibRows(d));
+      else if (u.t === 'font') body.push(el('div', 'dwt', u.l), fontRow(d, u.c, u.s, u.b, u.i));
+      else if (u.t === 'emoji') body.push(...emojiRows(d));
     }
     else if (tab === 'text') {
-      const top = el('div', 'dwx2'), ta = el('textarea');
-      top.append(lineBtn('Text colour', s, 'tc'), sel_(TEXT_SIZES.map((n) => [n, String(n)]), s.ts, (v) => { s.ts = +v; change(d); }, 'Text size'), tgl('B', s.tb, (v) => { s.tb = v; change(d); }), tgl('I', s.ti, (v) => { s.ti = v; change(d); }, 'it'));
+      const top = fontRow(d, 'tc', 'ts', 'tb', 'ti'), ta = el('textarea');
+      if ('showLabel' in s) body.push(trow(lab(chk(s.showLabel, (v) => { s.showLabel = v; change(d); }), 'Show label'))); // arrows and the price note
       ta.placeholder = 'Add text'; ta.value = s.text; ta.maxLength = 200; ta.setAttribute('aria-label', 'Text'); ta.oninput = () => { s.text = ta.value; change(d); };
       const wrapTa = el('div', 'dwx2'); wrapTa.append(ta);
-      body.push(top, wrapTa, trow('Text alignment',
+      body.push(top, wrapTa);
+      if (s.ha !== undefined) body.push(trow('Text alignment',
         sel_([['top', 'Top'], ['middle', d.type === 'rect' ? 'Inside' : 'Middle'], ['bottom', 'Bottom']], s.va, (v) => { s.va = v; change(d); }, 'Vertical alignment'),
         sel_([['left', 'Left'], ['center', 'Center'], ['right', 'Right']], s.ha, (v) => { s.ha = v; change(d); }, 'Horizontal alignment')));
+      const a = tl.ann || {}; // the box around the text: what each annotation tool offers (TradingView's Background, Border and Text wrap)
+      if (a.fill) body.push(trow(lab(chk(s.fill, (v) => { s.fill = v; change(d); }), 'Background'), lineBtn('Background', s, 'bg', null, null, 'op')));
+      if (a.border) body.push(trow(lab(chk(s.border, (v) => { s.border = v; change(d); }), 'Border'), lineBtn('Border', s, 'bc', a.bw ? 'bw' : null, a.bw ? 'bd' : null)));
+      if (a.wrap) {
+        const n = numBox(s.ww, 40, 1000); n.setAttribute('aria-label', 'Wrap width');
+        n.onchange = () => { s.ww = clampInt(n.valueAsNumber, 40, 1000); n.value = s.ww; change(d); };
+        body.push(trow(lab(chk(s.wrap, (v) => { s.wrap = v; change(d); }), 'Text wrap'), n));
+      }
     } else if (tab === 'coords') {
-      const c = mkCtx(), ax = tl.move || 'xy';
+      const c = mkCtx();
       d.pts.forEach((p, i) => {
-        const ct = [];
+        const ct = [], ax = (tl.axes && tl.axes[i]) || tl.move || 'xy';
+        if (tl.screen) { // an anchored tool keeps its place in the window: its point is a share of the pane's width and height
+          for (const [k, lbl] of [['t', 'from left'], ['p', 'from top']]) { const n = numBox(+(p[k] * 100).toFixed(1), 0, 100); n.step = '0.1'; n.setAttribute('aria-label', `Point ${i + 1} % ${lbl}`); n.onchange = () => { const v = n.valueAsNumber; if (Number.isFinite(v)) { p[k] = Math.min(Math.max(v / 100, 0), 1); change(d); } }; ct.push(n); }
+          body.push(trow(`#${i + 1} (% from left, % from top)`, ...ct)); return;
+        }
         if (ax.includes('y')) { const n = el('input'); n.type = 'number'; n.step = Prices.step(dataPrec); n.value = Prices.plain(+p.p.toFixed(dataPrec + 2)); n.setAttribute('aria-label', `Point ${i + 1} price`); n.onchange = () => { const v = n.valueAsNumber; if (Number.isFinite(v)) { p.p = v; change(d); } }; ct.push(n); }
         if (ax.includes('x')) { const n = el('input'); n.type = 'number'; n.step = '1'; n.value = Math.round(c.idx(p.t)); n.setAttribute('aria-label', `Point ${i + 1} bar`); n.onchange = () => { const v = n.valueAsNumber; if (Number.isFinite(v)) { p.t = c.at(Math.round(v)); change(d); } }; ct.push(n); }
         body.push(trow(`#${i + 1} (${ax === 'xy' ? 'price, bar' : ax === 'y' ? 'price' : 'bar'})`, ...ct));
@@ -974,7 +1123,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     });
   }
   function load(k) {
-    cancelDraft(); loaded = k; sel = null;
+    closeEditor(false); cancelDraft(); loaded = k; sel = null;
     fill(k);
     sync(k);
   }

@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 40,
+    "revision": 41,
     "updated": "2026-12-16",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -295,6 +295,13 @@
       "title": "Missing timeframes are built on the server from smaller broker bars",
       "decision": "A broker's own bars are used where it has the timeframe. Otherwise providers/derive.js builds 2m and 3m from 1m, 2h as halves of the broker's 4h bars from 1h, and monthly from daily (by trading-day month). Monthly length is real (Candles.spanOf); a new bar's start comes from the broker.",
       "rationale": "Same method as TradingView Advanced Charts. Tests: test/derive.test.mjs, test/candles.test.mjs."
+    },
+    "annotation_tools": {
+      "since_revision": 41,
+      "status": "active",
+      "title": "Annotation tools are registry tools; anchored ones store window fractions",
+      "decision": "Text, notes, callout, comment, balloon, price label and note, signpost, arrows and flag are reg() tools (cat 4) in drawings.js; defaults are TradingView's documented overrides, shapes and placement are ours. Anchored text and anchored note (screen: true) store t and p as 0..1 shares of the pane, not time and price. Tool flags: editable and auto (text opens for typing on placement), hover, ann (Text-tab rows), noLine, axes, fix. The text box on the chart is a textarea laid over the shape (a dialog on touch); a new auto drawing left empty is removed.",
+      "rationale": "One registry keeps drawing, hit testing and settings generic; fractions keep anchored tools in place when scrolling and zooming."
     }
   }
 }

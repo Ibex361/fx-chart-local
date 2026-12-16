@@ -167,7 +167,8 @@ call in `public/indicators.js`: the dialogs, legend, panes and saving read its d
 
 ## Drawing tools
 Tap the pencil button in the toolbar for the tools dialog: trend line, ray, extended line, horizontal line and ray,
-vertical line, parallel channel, fib retracement, rectangle, measure, date and price range. Tap a tool. On a phone a pill counts the steps ("1 of 4"): drag anywhere to move the crosshair, tap to set
+vertical line, parallel channel, fib retracement, rectangle, measure, date and price range, and the annotation tools
+(below). Tap a tool. On a phone a pill counts the steps ("1 of 4"): drag anywhere to move the crosshair, tap to set
 each point where it is; with a mouse, click the points or press, drag and release. The star beside a
 tool adds it to the floating favourites bar (drag the grip to move it, the arrow folds it). To reorder them, drag a tool along the bar (a tap still arms it; Alt + the left or right arrow
 key does the same from the keyboard). The dialog also holds
@@ -189,6 +190,28 @@ under another name, and other symbols; the search box narrows it. Pick one and I
 already there, and the message has an Undo. Copies keep their original prices, so a different instrument's drawings may sit off
 screen. A new tool is
 one `reg()` call in `public/drawings.js`.
+
+### Annotation tools
+Text, Anchored text, Note, Anchored note, Pin, Callout, Comment, Balloon, Price label, Price note, Signpost, Arrow marker,
+Arrow mark up / down / left / right and Flag mark, under **Annotation tools** in the dialog. A tool that carries text opens it
+for typing as soon as it is placed: with a mouse the text is typed right on the chart (Enter adds a line; Esc, a click elsewhere
+or Ctrl+Enter finishes), on a phone a small dialog takes it. A new drawing left empty is removed. Double-click (a phone: tap
+twice, or More > Edit text) edits the text later. Text, Callout, Comment, Balloon and Signpost have no Style tab: their Text tab
+holds colour, size, bold, italic, the text, Background, Border and Text wrap, as on TradingView.
+- **Text** sits on its time and price (it scrolls with the chart); **Anchored text** and **Anchored note** keep their place in
+  the window (their point is a share of the chart's width and height, shown in Coordinates as percentages).
+- **Note** and **Anchored note** show a marker; the text opens while the mouse is over it or it is selected (a phone has no
+  hover). **Pin** keeps its text hidden until it is selected.
+- **Callout**: point 1 is what the pointer touches, point 2 the text box. **Comment** and **Balloon** stand above their point.
+- **Price label** always shows the price of its point; **Price note** joins a dot on a price to a small box that shows it, with
+  optional text along the line (Text > Show label).
+- **Signpost**: a stem straight up or down from the point to a plate with the text; the second point only sets the length.
+  Style has the plate colour and an optional emoji at the point.
+- **Arrow marker** (two points) and the four one-click **Arrow marks** can carry a label (Text > Show label); **Flag mark**
+  has a colour only.
+Colours, sizes and bold are TradingView's documented defaults (Advanced Charts overrides); the shapes and where a box sits
+against its point are drawn to match, not copied, and Text, Anchored text and the notes use the colours of the older overrides
+page (the only one that lists them).
 
 ## Price decimals
 Each symbol shows the decimals its broker quotes (cTrader `digits`, OANDA `displayPrecision`, Deriv `pip_size`,
