@@ -1,7 +1,8 @@
 import { WebSocket } from 'ws';
 import { norm, fail, backoff, tickMs, Prices } from './util.js';
 
-const GRAN = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
+/* ticks_history granularity, seconds. It has no monthly candle: MN1 is built from D1 (providers/derive.js). */
+const GRAN = { M1: 60, M2: 120, M3: 180, M5: 300, M15: 900, M30: 1800, H1: 3600, H2: 7200, H4: 14400, D1: 86400 };
 
 export default function deriv({ env, emit, status, log }) {
   const URL_WS = env.DERIV_WS_URL || 'wss://api.derivws.com/trading/v1/options/ws/public'; // public market data, no auth

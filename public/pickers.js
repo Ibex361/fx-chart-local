@@ -27,8 +27,8 @@
     }
     return g[0].concat(g[1], g[2], g[3]);
   }
-  const TF_INFO = { M1: '1 minute', M5: '5 minutes', M15: '15 minutes', M30: '30 minutes', H1: '1 hour', H4: '4 hours', D1: '1 day', W1: '1 week' };
-  const TF_GROUPS = [['Minutes', ['M1', 'M5', 'M15', 'M30']], ['Hours', ['H1', 'H4']], ['Days and weeks', ['D1', 'W1']]];
+  const TF_INFO = { M1: '1 minute', M2: '2 minutes', M3: '3 minutes', M5: '5 minutes', M15: '15 minutes', M30: '30 minutes', H1: '1 hour', H2: '2 hours', H4: '4 hours', D1: '1 day', W1: '1 week', MN1: '1 month' };
+  const TF_GROUPS = [['Minutes', ['M1', 'M2', 'M3', 'M5', 'M15', 'M30']], ['Hours', ['H1', 'H2', 'H4']], ['Days', ['D1', 'W1', 'MN1']]]; // TradingView's menu: weeks and months sit under Days
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = { describe, entry, rank, TF_GROUPS }; return; }
 
@@ -67,11 +67,22 @@
       tfd = sheet('tf-dlg', 'tf', `<div class="sh-h"><b>Interval</b><button class="x" data-x aria-label="Close">${ICON.close}</button></div><div class="sh-b" id="tf-b"></div>`);
       tfd.querySelector('[data-x]').onclick = () => tfd.close();
       tfd.addEventListener('keydown', (e) => { // arrows move between tiles
-        const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }[e.key];
-        if (!d) return;
+        const h = { ArrowLeft: -1, ArrowRight: 1 }[e.key], v = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+        if (!h && !v) return;
         const t = [...tfd.querySelectorAll('.tile')], i = t.indexOf(document.activeElement);
         if (i < 0) return;
-        e.preventDefault(); t[Math.max(0, Math.min(t.length - 1, i + d))].focus();
+        e.preventDefault();
+        if (h) return t[Math.max(0, Math.min(t.length - 1, i + h))].focus();
+        // up and down: the tile on the nearest row above or below that sits closest to this one (the groups differ in size)
+        const r = t[i].getBoundingClientRect(), mid = r.left + r.width / 2;
+        let best = null, bd = Infinity, bx = Infinity;
+        for (const o of t) {
+          const q = o.getBoundingClientRect(), dy = (q.top - r.top) * v;
+          if (dy < 2) continue;
+          const dx = Math.abs(q.left + q.width / 2 - mid);
+          if (dy < bd - 2 || (Math.abs(dy - bd) <= 2 && dx < bx)) { best = o; bd = dy; bx = dx; }
+        }
+        best?.focus();
       });
       $('tf-b').onclick = (e) => {
         const b = e.target.closest('.tile');

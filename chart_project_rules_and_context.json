@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 39,
+    "revision": 40,
     "updated": "2026-12-16",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -88,7 +88,7 @@
       "since_revision": 2,
       "status": "active",
       "title": "Candles follow the broker's own bars",
-      "decision": "Broker history bars are the truth; ticks only extend the newest bar between syncs. Candle logic is pure functions in public/candles.js, never duplicated. M1-H4 boundaries anchor on the broker's newest bar, not epoch maths; D1/W1 bars come only from the broker. Ticks bucket by broker tick time when given. The page re-reads the latest bars after each new bar, every 30 s while visible, on reconnect and on return from background; closed bars take the broker's OHLC. Candles use bid prices where offered.",
+      "decision": "Broker history bars are the truth; ticks only extend the newest bar between syncs. Candle logic is pure functions in public/candles.js, never duplicated. M1-H4 boundaries anchor on the broker's newest bar, not epoch maths; D1/W1 bars come only from the broker. Exception: built_timeframes. Ticks bucket by broker tick time when given. The page re-reads the latest bars after each new bar, every 30 s while visible, on reconnect and on return from background; closed bars take the broker's OHLC. Candles use bid prices where offered.",
       "rationale": "Bars must match the broker's charts exactly and heal after missed ticks, sleep or dropped sockets."
     },
     "borrowed_history": {
@@ -288,6 +288,13 @@
       "title": "Price decimals come from the broker",
       "decision": "Sources give a symbol's decimals through digits(sym), sent as `digits` with /api/bars without delaying the bars. public/prices.js is the one place for decimals and price text: reading them from the bars is only the fallback, and prices are never written in exponent form.",
       "rationale": "Guessing from recent closes, capped at 5, showed very small prices wrongly."
+    },
+    "built_timeframes": {
+      "since_revision": 40,
+      "status": "active",
+      "title": "Missing timeframes are built on the server from smaller broker bars",
+      "decision": "A broker's own bars are used where it has the timeframe. Otherwise providers/derive.js builds 2m and 3m from 1m, 2h as halves of the broker's 4h bars from 1h, and monthly from daily (by trading-day month). Monthly length is real (Candles.spanOf); a new bar's start comes from the broker.",
+      "rationale": "Same method as TradingView Advanced Charts. Tests: test/derive.test.mjs, test/candles.test.mjs."
     }
   }
 }

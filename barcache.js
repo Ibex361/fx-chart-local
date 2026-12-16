@@ -16,7 +16,7 @@ import { gzipSync, gunzipSync } from 'node:zlib';
    - Same answer as the broker would give: the newest `count` bars up to `to`, ascending.
    - If the store is slow or down, requests fall back to the broker and the cache pauses for PAUSE_MS. */
 
-const SPAN = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400, W1: 604800 };
+const SPAN = { M1: 60, M2: 120, M3: 180, M5: 300, M15: 900, M30: 1800, H1: 3600, H2: 7200, H4: 14400, D1: 86400, W1: 604800 }; // no MN1: a monthly series is a few hundred bars and is cheap to ask for
 export const CH = 500;      // bars per stored chunk
 const MIN_COUNT = 50;       // smaller requests are live syncs
 const SETTLE = 30;          // s a closed bar needs before the broker's number is final

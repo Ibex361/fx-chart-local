@@ -7,7 +7,10 @@
      (newest broker bar time + k * length), so any broker alignment works (e.g. OANDA's H4 on 17:00 New York).
    - D1/W1 cannot be derived that way (DST, week start), so a tick past the nominal end of the newest bar
      only reports NEXT: the page then asks the broker where the new bar starts.
-   - A tick older than the newest bar belongs to a closed bar and is ignored; the next sync corrects that bar. */
+   - A tick older than the newest bar belongs to a closed bar and is ignored; the next sync corrects that bar.
+   - Larger timeframes a broker does not serve (2m, 3m, 2h, monthly on some sources) are built from its smaller bars with
+     fold(), as TradingView's Advanced Charts does; the server does that (providers/derive.js), the page sees ordinary bars.
+   - A month is not a fixed length: spanOf() gives the real length of the month a monthly bar opens. */
 (() => {
   const NONE = 0, UPDATE = 1, NEW = 2, NEXT = 3;
 
@@ -166,5 +169,68 @@
      bar's time (the forming day), or null when fewer than two bars came back. */
   const dayRef = (d1) => (d1 && d1.length > 1 ? { start: d1[d1.length - 1].time, close: d1[d1.length - 2].close } : null);
 
-  globalThis.Candles = { NONE, UPDATE, NEW, NEXT, tick, liveBar, merge, aggregate, shift, pack, unpack, deltaCount, joins, closesIn, clock, dayChange, dayRef };
+  /* ---------- timeframes ---------- */
+  /* Nominal bar length in seconds. A month is 30 days here (drawings, saved-bar maths, interval units); the real length of
+     a month's bar comes from spanOf. */
+  const SPAN = { M1: 60, M2: 120, M3: 180, M5: 300, M15: 900, M30: 1800, H1: 3600, H2: 7200, H4: 14400, D1: 86400, W1: 604800, MN1: 2592000 };
+
+  /* Where the monthly bar that opens at t (s) ends: the start of the next calendar month, on the same clock as the bar's
+     own open. The broker's bar opens at its trading-day start, which is 00:00 UTC for some (Exness, cTrader) and the evening
+     before for others (OANDA: 17:00 New York), so the month is read 12 hours after the open (the trading day, as the time axis
+     does) and the open's offset from midnight is kept. A month that opens on its first trading day (the 3rd) still ends on the
+     1st of the next month. */
+  function monthEnd(t) {
+    const u = t + 43200, d = new Date(u * 1000);
+    const off = (((u % 86400) + 86400) % 86400) - 43200;
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000 + off;
+  }
+  /* The length in seconds of the bar of timeframe tf that opens at t: fixed for every timeframe except the monthly one. */
+  const spanOf = (tf, t) => (tf === 'MN1' ? monthEnd(t) - t : SPAN[tf]);
+
+  /* Build the bars of a larger timeframe from finer ones (ascending). rule = { key(t) -> a number naming the bucket the base
+     bar at time t belongs to (never decreasing as t grows), time(k, first) -> the output bar's start time (default: the first
+     base bar's own time) }. A bucket takes the first open, the highest high, the lowest low, the last close and the summed
+     volume; the newest bucket may still be forming. Bars carry x when their history is borrowed from another source
+     (0 / absent = the source's own, 1 and 2 = borrowed): a bucket never mixes origins, the better one wins (own over
+     borrowed), so the one bar that straddles the seam is made of the source's own bars only and its volume stays one
+     broker's. The first bucket may be cut short by where the input starts: the caller drops it unless the input starts at
+     the start of the history. */
+  function fold(bars, rule) {
+    const out = [], at = rule.time || ((k, first) => first.time);
+    let cur = null, ck = null;
+    const make = (k, b) => ({ time: at(k, b), open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0, ...(b.x ? { x: b.x } : {}) });
+    for (const b of bars) {
+      const k = rule.key(b.time);
+      if (cur && k === ck) {
+        const cx = cur.x || 0, bx = b.x || 0;
+        if (bx > cx) continue;
+        if (bx < cx) { out[out.length - 1] = cur = make(k, b); continue; }
+        if (b.high > cur.high) cur.high = b.high;
+        if (b.low < cur.low) cur.low = b.low;
+        cur.close = b.close;
+        cur.volume += b.volume || 0;
+      } else { cur = make(k, b); ck = k; out.push(cur); }
+    }
+    return out;
+  }
+  /* Fixed-length buckets on a grid: bucket k starts at anchor + k * span. */
+  const gridRule = (anchor, span) => ({ key: (t) => Math.floor((t - anchor) / span), time: (k) => anchor + k * span });
+  /* Sub-buckets of the broker's own larger bars (parents, ascending): each parent is cut into pieces of length sub from its
+     own start, so a 2-hour bar is half of the broker's 4-hour bar wherever that broker puts its 4-hour grid (a daily start
+     of 17:00 New York moves with daylight saving time, and no fixed offset from the epoch would follow it). A base bar takes
+     the newest parent that started at or before it, and the first parent when it comes before all of them. */
+  function nestRule(parents, sub) {
+    const start = (t) => {
+      let a = 0, b = parents.length - 1, i = 0;
+      while (a <= b) { const m = (a + b) >> 1; if (parents[m].time <= t) { i = m; a = m + 1; } else b = m - 1; }
+      const p = parents[i].time;
+      return p + Math.floor((t - p) / sub) * sub;
+    };
+    return { key: start, time: (k) => k };
+  }
+  /* Calendar months: a bucket per month of the trading day (see monthEnd), named by the first bar in it. Anchored to the
+     start of the year like TradingView's monthly bars (a month never crosses a year). */
+  const monthRule = () => ({ key: (t) => { const d = new Date((t + 43200) * 1000); return d.getUTCFullYear() * 12 + d.getUTCMonth(); } });
+
+  globalThis.Candles = { NONE, UPDATE, NEW, NEXT, tick, liveBar, merge, aggregate, shift, pack, unpack, deltaCount, joins, closesIn, clock, dayChange, dayRef, SPAN, monthEnd, spanOf, fold, gridRule, nestRule, monthRule };
 })();

@@ -3,7 +3,7 @@
    shown. Loaded before the page script; the DOM part reads the page's globals (st, candles, S, A, prec, synced, ups,
    cur, key, colOf, dayRef) only when called. */
 (() => {
-  const TF = { M1: '1', M5: '5', M15: '15', M30: '30', H1: '1h', H4: '4h', D1: '1D', W1: '1W' }; // as TradingView writes them
+  const TF = { M1: '1', M2: '2', M3: '3', M5: '5', M15: '15', M30: '30', H1: '1h', H2: '2h', H4: '4h', D1: '1D', W1: '1W', MN1: '1M' }; // as TradingView writes them
   const tfLabel = (tf) => TF[tf] || tf;
   const MINUS = '−';
   /* 26320.26 -> "26,320.26" */

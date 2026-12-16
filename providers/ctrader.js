@@ -2,7 +2,8 @@ import { WebSocket } from 'ws';
 import { norm, fail, backoff, tickMs, memo, Prices } from './util.js';
 
 const SCALE = 1e5;
-const PERIOD = { M1: 1, M5: 5, M15: 7, M30: 8, H1: 9, H4: 10, D1: 12, W1: 13 };
+/* ProtoOATrendbarPeriod. It has no 2-hour period: 2h is built from H1 (providers/derive.js). */
+const PERIOD = { M1: 1, M2: 2, M3: 3, M5: 5, M15: 7, M30: 8, H1: 9, H4: 10, D1: 12, W1: 13, MN1: 14 };
 
 const PERIOD_NAME = Object.fromEntries(Object.entries(PERIOD).map(([k, v]) => [v, k]));
 const periodName = (p) => PERIOD_NAME[typeof p === 'string' && PERIOD[p] ? PERIOD[p] : +p];

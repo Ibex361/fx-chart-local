@@ -84,7 +84,7 @@
       try {
         const { bars } = await d.api(url(s, `count=${count}`));
         if (s.dead || !bars.length) return;
-        const res = C.merge(s.bars, bars, now() - s.tickAt < 15000, now() / 1000 - s.span - SETTLE_S);
+        const res = C.merge(s.bars, bars, now() - s.tickAt < 15000, now() / 1000 - (s.tf === 'MN1' ? 31 * 86400 : s.span) - SETTLE_S);
         if (res.changed) {
           const was = s.bars, now2 = res.candles; // the first bar that really differs: only that far back is recomputed
           let from = now2.length;
@@ -121,7 +121,7 @@
     function tick(m) {
       for (const s of map.values()) {
         if (!s.synced || s.dead) continue;
-        const r = C.tick(s.bars, s.span, s.span <= FIXED, m.t / 1000, m.b, d.counts(m));
+        const r = C.tick(s.bars, C.spanOf(s.tf, s.bars[s.bars.length - 1].time), s.span <= FIXED, m.t / 1000, m.b, d.counts(m));
         if (r === C.NONE) continue;
         s.tickAt = now(); s.saveDirty = true; s.dirty = Math.min(s.dirty, s.bars.length - 1);
         if (r === C.NEXT) sync(s, 800); else if (r === C.NEW) sync(s, 2000); // the bar that just closed gets its exact broker OHLC

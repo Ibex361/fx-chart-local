@@ -51,10 +51,10 @@ window.Ind = (() => {
   const usedTfs = () => { const o = []; for (const i of items) if (i.on && other(i) && !o.includes(i.p.tf)) o.push(i.p.tf); return o; };
   const trim = () => { if (M || usedTfs().length) mtf().want(usedTfs()); }; // series nobody needs any more are dropped
   const cx = (inst) => {
-    const c = { span: TFS[st.tf], tf: st.tf, tfs: App.tfs(), volume: hasVol, live: true, now: Date.now() / 1000 };
+    const c = { span: TFS[st.tf], end: (t) => t + Candles.spanOf(st.tf, t), tf: st.tf, tfs: App.tfs(), volume: hasVol, live: true, now: Date.now() / 1000 };
     if (inst && other(inst) && c.tfs.includes(inst.p.tf)) {
       const r = mtf().get(inst.p.tf);
-      if (r) c.mtf = { bars: r.bars, span: r.span, ready: r.ready, err: r.err, from: r.dirty };
+      if (r) c.mtf = { bars: r.bars, span: r.span, end: (t) => t + Candles.spanOf(inst.p.tf, t), ready: r.ready, err: r.err, from: r.dirty };
     }
     return c;
   };

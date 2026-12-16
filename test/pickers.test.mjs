@@ -34,5 +34,5 @@ test('rank: punctuation and case are ignored; empty text keeps the list as is', 
 
 test('interval groups list every timeframe once', () => {
   const all = TF_GROUPS.flatMap(([, k]) => k);
-  assert.deepEqual(all, ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1', 'W1']);
+  assert.deepEqual(all, ['M1', 'M2', 'M3', 'M5', 'M15', 'M30', 'H1', 'H2', 'H4', 'D1', 'W1', 'MN1']);
 });

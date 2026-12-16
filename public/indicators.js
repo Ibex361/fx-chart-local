@@ -28,7 +28,7 @@
   /* ---------- timeframes ----------
      The Calculation > Timeframe input (TradingView: indicator(timeframe, timeframe_gaps) adds "Timeframe" and "Wait for
      timeframe closes"). [key, label in the dropdown, the short form TradingView puts in the legend title: minutes, 1D, 1W]. */
-  const TF = [['M1', '1 minute', '1'], ['M5', '5 minutes', '5'], ['M15', '15 minutes', '15'], ['M30', '30 minutes', '30'], ['H1', '1 hour', '60'], ['H4', '4 hours', '240'], ['D1', '1 day', '1D'], ['W1', '1 week', '1W']];
+  const TF = [['M1', '1 minute', '1'], ['M2', '2 minutes', '2'], ['M3', '3 minutes', '3'], ['M5', '5 minutes', '5'], ['M15', '15 minutes', '15'], ['M30', '30 minutes', '30'], ['H1', '1 hour', '60'], ['H2', '2 hours', '120'], ['H4', '4 hours', '240'], ['D1', '1 day', '1D'], ['W1', '1 week', '1W'], ['MN1', '1 month', '1M']];
   const TF_KEYS = TF.map((t) => t[0]);
   const tfTag = (p) => { const t = p.tf && TF.find((x) => x[0] === p.tf); return t ? ` · ${t[2]}` : ''; };
 
@@ -141,6 +141,7 @@
      it may just have been confirmed) and ctx.mtf.from = the first higher-timeframe bar that changed. */
   function mapMtf(d, p, bars, st, from, ctx) {
     const m = ctx.mtf, n = bars.length, hb = m.bars, H = hb.length, cs = ctx.span, hs = m.span;
+    const endC = (t) => (ctx.end ? ctx.end(t) : t + cs), endH = (t) => (m.end ? m.end(t) : t + hs); // the close of a bar: a month is not a fixed length
     const none = (why) => { for (const k of d.outs) fit(st.o, k, n).fill(NaN); st.off = why; };
     if (!m.ready || !H) return none(m.err ? 'No data for this timeframe' : 'Loading…');
     const h = (st.h = calc(d, { ...p, tf: '' }, hb, from === 0 ? null : st.h, from === 0 ? 0 : m.from, { span: hs, volume: ctx.volume }));
@@ -150,11 +151,11 @@
     let j = from > 0 ? mj[from - 1] : -1;
     for (let i = from; i < n; i++) {
       const live = !!ctx.live && i === last;
-      let close = bars[i].time + cs;
+      let close = endC(bars[i].time);
       if (live && ctx.now < close) close = ctx.now; // the realtime bar has not closed: only what has closed by now is confirmed
-      while (j + 1 < H && hb[j + 1].time + hs <= close) j++;
+      while (j + 1 < H && endH(hb[j + 1].time) <= close) j++;
       mj[i] = j;
-      const fresh = j >= 0 && (i > 0 ? j !== mj[i - 1] : hb[j].time + hs > bars[0].time), q = live && !wait ? H - 1 : j; // the first loaded bar has no bar before it: it is fresh only if a bar closed during it
+      const fresh = j >= 0 && (i > 0 ? j !== mj[i - 1] : endH(hb[j].time) > bars[0].time), q = live && !wait ? H - 1 : j; // the first loaded bar has no bar before it: it is fresh only if a bar closed during it
       for (let o = 0; o < dst.length; o++) dst[o][i] = (wait ? fresh : q >= 0) ? src[o][q] : NaN;
       if (brk) brk[i] = fresh && hbrk[j] ? 1 : 0;
     }

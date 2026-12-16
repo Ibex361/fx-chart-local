@@ -190,7 +190,7 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 'use strict';
 const { createChart, CandlestickSeries, HistogramSeries, CrosshairMode, createSeriesMarkers } = LightweightCharts;
 const $ = (id) => document.getElementById(id);
-const TFS = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400, W1: 604800 };
+const TFS = Candles.SPAN; // nominal bar length per timeframe, one table for the page and the server (a month counts 30 days: Candles.spanOf has the real length)
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const st = { src: '', sym: 'EURUSD', tf: 'M5', ...read('fx', {}) };
 const ups = {}; let sources = [], hasVol = true, countTicks = true; // countTicks: the source's volume is its tick count
@@ -232,7 +232,7 @@ function cdCalc() {
   const L = candles.length - 1;
   CD.on = false;
   if (L < 0 || !synced || document.hidden || !S.countdown || !S.symbolLabel) return;
-  const left = Candles.closesIn(candles, TFS[st.tf], Date.now() / 1000);
+  const left = Candles.closesIn(candles, Candles.spanOf(st.tf, candles[L].time), Date.now() / 1000);
   if (left === null || left < -CD_GRACE) return;
   const fs = chart.options().layout.fontSize || 12, off = Math.round((fs * 17) / 12); // a tag is fontSize + 2 x 2.5/12 fontSize high
   const y = cs.priceToCoordinate(candles[L].close);
@@ -329,13 +329,14 @@ function learn(d) {
 }
 
 /* Live ticks only extend the newest bar between broker syncs (see sync below); candles.js has the rules.
-   M1-H4 are fixed-length, so their bar boundaries follow from the broker's own bars; D1/W1 are not,
-   so for those a tick past the end of the newest bar just asks the broker where the new bar starts. */
+   M1-H4 (2m, 3m and 2h included) are fixed-length, so their bar boundaries follow from the broker's own bars; D1, W1 and
+   the monthly bar are not (a month is 28 to 31 days: Candles.spanOf), so for those a tick past the end of the newest bar
+   just asks the broker where the new bar starts. */
 const FIXED = 14400, SYNC_MS = 30000, FAST_MS = 5000, SETTLE_S = 20; // SETTLE_S: how long after a close the broker's volume may still lag
 let lastTickAt = 0;
 function apply(m) { // live tick -> forming bar (cheap); drawing is batched per frame
   if (!candles.length || !synced) return;
-  const span = TFS[st.tf], r = Candles.tick(candles, span, span <= FIXED, m.t / 1000, m.b, countTicks ? m.n ?? 1 : 0);
+  const span = TFS[st.tf], r = Candles.tick(candles, Candles.spanOf(st.tf, candles[candles.length - 1].time), span <= FIXED, m.t / 1000, m.b, countTicks ? m.n ?? 1 : 0);
   if (r === Candles.NONE) return;
   lastTickAt = Date.now(); saveDirty = true;
   window.Ind?.feed(m); // the other-timeframe series of the indicators (Calculation > Timeframe) follow the tick too
@@ -575,7 +576,7 @@ async function runSync() {
   try {
     const { bars, digits } = await api(url);
     if (g === gen) learn(digits);
-    if (g === gen) adopt(Candles.merge(candles, bars, Date.now() - lastTickAt < 15000, Date.now() / 1000 - TFS[st.tf] - SETTLE_S));
+    if (g === gen) adopt(Candles.merge(candles, bars, Date.now() - lastTickAt < 15000, Date.now() / 1000 - (st.tf === 'MN1' ? 31 * 86400 : TFS[st.tf]) - SETTLE_S));
   } catch (e) { if (g === gen && (!e.status || e.status >= 500)) sync(5000, count); } // transient: retry quietly
   finally { syncBusy = false; if (syncAgain) { syncAgain = false; sync(); } }
 }

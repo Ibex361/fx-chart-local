@@ -300,3 +300,90 @@ test('daily change: against the previous daily close from the broker\'s D1 bars'
   assert.ok(Candles.dayChange(1.1, 1.0).pct < 0);
   assert.equal(Candles.dayRef([bar(1, 1, 1, 1, 1)]), null); assert.equal(Candles.dayChange(0, 1), null); assert.equal(Candles.dayChange(1, NaN), null);
 });
+
+/* ---------- timeframes the broker does not serve: 2m, 3m, 2h, monthly ---------- */
+
+test('spanOf: fixed timeframes keep their length, a month is its real length', () => {
+  assert.equal(Candles.spanOf('M2', 0), 120);
+  assert.equal(Candles.spanOf('M3', 0), 180);
+  assert.equal(Candles.spanOf('H2', 0), 7200);
+  const days = (iso) => Candles.spanOf('MN1', T(iso)) / 86400;
+  assert.equal(days('2026-12-01T00:00:00Z'), 31);
+  assert.equal(days('2026-11-01T00:00:00Z'), 30);
+  assert.equal(days('2027-02-01T00:00:00Z'), 28);
+  assert.equal(days('2028-02-01T00:00:00Z'), 29); // leap year
+});
+
+test('spanOf: a month ends on the 1st of the next month on the broker\'s own clock, whichever way its day opens', () => {
+  // cTrader / Exness: the day opens at 00:00 UTC
+  assert.equal(Candles.monthEnd(T('2026-12-01T00:00:00Z')), T('2027-01-01T00:00:00Z'));
+  // OANDA: the day opens at 17:00 New York, the evening before (22:00 UTC in winter, 21:00 UTC in summer)
+  assert.equal(Candles.monthEnd(T('2026-11-30T22:00:00Z')), T('2026-12-31T22:00:00Z'));
+  assert.equal(Candles.monthEnd(T('2026-06-30T21:00:00Z')), T('2026-07-31T21:00:00Z'));
+  // a month that opens on its first trading day (1 March 2026 is a Sunday; the first bar is the 2nd or 3rd) still ends on the 1st
+  assert.equal(Candles.monthEnd(T('2026-03-03T00:00:00Z')), T('2026-04-01T00:00:00Z'));
+});
+
+test('monthly: a tick before the real end of a 31-day month stays in the bar (a 30-day month would have closed it)', () => {
+  const dec = T('2026-12-01T00:00:00Z'), cs = [bar(dec, 1, 1, 1, 1)];
+  const span = () => Candles.spanOf('MN1', cs[cs.length - 1].time);
+  assert.equal(Candles.tick(cs, span(), false, T('2026-12-31T12:00:00Z'), 2, false), Candles.UPDATE); // day 31
+  assert.equal(Candles.tick(cs, span(), false, T('2027-01-01T00:00:00Z'), 3, false), Candles.NEXT);   // the broker says where January starts
+  assert.equal(Candles.closesIn(cs, span(), T('2026-12-31T00:00:00Z')), 86400);
+});
+
+const m1 = (iso, o, h, l, c, v = 1) => bar(T(iso), o, h, l, c, v);
+
+test('fold on the minute grid: 3m bars from 1m bars (open of the first, high, low, close of the last, summed volume)', () => {
+  const base = [m1('2026-12-04T10:00:00Z', 1, 3, 0.5, 2, 5), m1('2026-12-04T10:01:00Z', 2, 4, 1, 3, 6), m1('2026-12-04T10:02:00Z', 3, 3.5, 2, 2.5, 7), m1('2026-12-04T10:03:00Z', 2.5, 2.6, 2.4, 2.5, 1)];
+  const out = Candles.fold(base, Candles.gridRule(0, 180));
+  assert.deepEqual(out, [bar(T('2026-12-04T10:00:00Z'), 1, 4, 0.5, 2.5, 18), bar(T('2026-12-04T10:03:00Z'), 2.5, 2.6, 2.4, 2.5, 1)]);
+});
+
+test('fold: a gap (no trading in a minute) leaves the bucket as it is; a bucket with one bar is that bar', () => {
+  const out = Candles.fold([m1('2026-12-04T10:00:00Z', 1, 1, 1, 1), m1('2026-12-04T10:02:00Z', 2, 2, 2, 2)], Candles.gridRule(0, 120));
+  assert.deepEqual(out.map((b) => [b.time, b.open, b.close]), [[T('2026-12-04T10:00:00Z'), 1, 1], [T('2026-12-04T10:02:00Z'), 2, 2]]);
+});
+
+test('2m grid and 3m grid are whole-hour aligned, so they match the session start of any hour-aligned market', () => {
+  for (const span of [120, 180]) {
+    const k = Candles.gridRule(0, span);
+    assert.equal(k.time(k.key(T('2026-12-04T17:00:00Z'))), T('2026-12-04T17:00:00Z'));
+    assert.equal(k.time(k.key(T('2026-07-04T21:00:00Z') + 1)), T('2026-07-04T21:00:00Z'));
+  }
+});
+
+test('nest: 2h bars are the halves of the broker\'s own 4h bars, on either side of a daylight saving change', () => {
+  // OANDA's 4h grid in winter (22:00 UTC) and summer (21:00 UTC): a fixed offset from the epoch cannot follow both
+  const h4 = [bar(T('2026-03-06T22:00:00Z'), 0, 0, 0, 0), bar(T('2026-03-10T21:00:00Z'), 0, 0, 0, 0)]; // US daylight saving time began on 8 March 2026
+  const rule = Candles.nestRule(h4, 7200), at = (iso) => rule.time(rule.key(T(iso)));
+  assert.equal(at('2026-03-06T23:00:00Z'), T('2026-03-06T22:00:00Z'));
+  assert.equal(at('2026-03-07T00:00:00Z'), T('2026-03-07T00:00:00Z')); // second half of the 22:00 bar
+  assert.equal(at('2026-03-10T22:30:00Z'), T('2026-03-10T21:00:00Z')); // first half of the 21:00 bar
+  assert.equal(at('2026-03-11T00:00:00Z'), T('2026-03-10T23:00:00Z')); // second half: it starts at 23:00, an odd hour, which the old winter grid never had
+});
+
+test('fold: 2h bars from 1h bars on a nested grid', () => {
+  const h4 = [bar(T('2026-12-04T00:00:00Z'), 0, 0, 0, 0)];
+  const base = ['00', '01', '02', '03'].map((h, i) => bar(T(`2026-12-04T${h}:00:00Z`), i + 1, i + 2, i, i + 1.5, 10));
+  const out = Candles.fold(base, Candles.nestRule(h4, 7200));
+  assert.deepEqual(out, [bar(T('2026-12-04T00:00:00Z'), 1, 3, 0, 2.5, 20), bar(T('2026-12-04T02:00:00Z'), 3, 5, 2, 4.5, 20)]);
+});
+
+test('fold: monthly bars from daily bars, named by the first trading day, anchored to the calendar year', () => {
+  const d = (iso, o, h, l, c) => bar(T(iso), o, h, l, c, 100);
+  const base = [d('2026-11-30T22:00:00Z', 1, 2, 1, 2), d('2026-12-01T22:00:00Z', 2, 5, 2, 4), d('2026-12-30T22:00:00Z', 4, 6, 3, 5), d('2026-12-31T22:00:00Z', 5, 5, 4, 4.5)]; // OANDA: the day opens at 17:00 New York
+  const out = Candles.fold(base, Candles.monthRule());
+  assert.deepEqual(out.map((b) => [new Date(b.time * 1000).toISOString(), b.open, b.high, b.low, b.close, b.volume]),
+    [['2026-11-30T22:00:00.000Z', 1, 6, 1, 5, 300], ['2026-12-31T22:00:00.000Z', 5, 5, 4, 4.5, 100]]);
+  // a month never crosses a year: 31 Dec 17:00 New York belongs to January, whatever the clock in UTC says
+  assert.equal(Candles.monthRule().key(T('2026-12-31T22:00:00Z')), 2027 * 12);
+});
+
+test('fold: a bucket never mixes the source\'s own bars with borrowed ones; the bar at the seam keeps the source\'s', () => {
+  const base = [{ ...m1('2026-12-04T10:00:00Z', 1, 9, 1, 9, 50), x: 1 }, m1('2026-12-04T10:01:00Z', 5, 6, 4, 5, 7), m1('2026-12-04T10:02:00Z', 5, 5, 5, 5, 1)];
+  const out = Candles.fold(base, Candles.gridRule(0, 120));
+  assert.deepEqual(out, [bar(T('2026-12-04T10:00:00Z'), 5, 6, 4, 5, 7), bar(T('2026-12-04T10:02:00Z'), 5, 5, 5, 5, 1)]);
+  const borrowed = Candles.fold([{ ...m1('2026-12-04T09:58:00Z', 1, 2, 1, 2, 3), x: 1 }, { ...m1('2026-12-04T09:59:00Z', 2, 3, 2, 3, 4), x: 1 }], Candles.gridRule(0, 120));
+  assert.deepEqual(borrowed, [{ ...bar(T('2026-12-04T09:58:00Z'), 1, 3, 1, 3, 7), x: 1 }]); // fully borrowed: stays marked
+});

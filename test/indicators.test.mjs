@@ -267,3 +267,13 @@ test('waiting for closes: the first loaded chart bar shows a value only if a bar
   assert.ok(Number.isNaN(st.o.ma[0]), 'a stray point at the left edge');
   const j = st.o.ma.findIndex((v) => !Number.isNaN(v)); assert.equal(bars[j].time % 3600, 3300); // the first value is on the last bar of an hour
 });
+
+test('monthly timeframe: a month closes by its real length, so there is no lookahead in a 31-day month', () => {
+  const T0M = Date.parse('2026-01-01T00:00:00Z') / 1000, days = rnd(120, 7, T0M, 86400);
+  const months = C.fold(days, C.monthRule()), ref = run('sma', months, { len: 1 }).o.ma;
+  const [d, p] = mp('sma', { len: 1, tf: 'MN1', wait: true });
+  const end = (t) => t + C.spanOf('MN1', t);
+  const st = I.calc(d, p, days, null, 0, { span: 86400, tf: 'D1', tfs: ['D1', 'MN1'], volume: true, live: false, now: 0, mtf: { bars: months, span: C.SPAN.MN1, end, ready: true, from: 0 } });
+  const lastDays = [30, 58, 89, 119]; // 31 Jan, 28 Feb, 31 Mar, 30 Apr
+  days.forEach((_, i) => same(st.o.ma[i], lastDays.includes(i) ? ref[lastDays.indexOf(i)] : NaN, `day ${i}`));
+});

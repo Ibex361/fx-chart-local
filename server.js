@@ -10,6 +10,7 @@ import oanda from './providers/oanda.js';
 import capital from './providers/capital.js';
 import exness from './providers/exness.js';
 import { BORROW_FROM, exnessPlus, LEGACY_IDS } from './providers/exness-ext.js';
+import { derive } from './providers/derive.js';
 import { r2FromEnv } from './r2.js';
 import { createBarCache } from './barcache.js';
 import { createGate, createLast } from './startup.js';
@@ -74,7 +75,7 @@ for (const make of [ctrader, deriv, oanda, capital, exness, ...BORROW_FROM.map((
     status: (v) => { if (up.get(id) === v) return; up.set(id, v); if (v) { gate.poke(id); setTimeout(() => recovery.run(id), 1000).unref(); } broadcast({ status: v ? 'up' : 'down', src: id }); },
   });
   id = p.id;
-  p = cacheOf(id, p);
+  p = derive(cacheOf(id, p)); // after the cache: the base bars of a timeframe built here are cached like any other
   providers.set(id, p);
 }
 

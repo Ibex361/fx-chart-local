@@ -65,7 +65,7 @@ const bar1 = (min, low, dOpen, dHigh, dClose, period = 1) => ({ period, utcTimes
 test('cTrader: live trendbars are subscribed for every timeframe, but only when the chart can use them', async () => {
   const live = [];
   await run([{ bid: 4600000, ask: 4600100 }], [], { bars: [], want: 0, live });
-  assert.deepEqual(live.map((p) => p.period).sort((a, b) => a - b), [1, 5, 7, 8, 9, 10, 12, 13]);
+  assert.deepEqual(live.map((p) => p.period).sort((a, b) => a - b), [1, 2, 3, 5, 7, 8, 9, 10, 12, 13, 14]);
   assert.ok(live.every((p) => p.symbolId === 7 && p.ctidTraderAccountId === 1));
   const none = [];
   await run([{ bid: 4600000, ask: 4600100 }], [], { live: none });

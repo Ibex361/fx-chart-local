@@ -9,11 +9,14 @@ symbol; `/` or Ctrl+K opens it on a keyboard). The button beside it sets the int
 | Source | Needs | Timeframes | Volume |
 |---|---|---|---|
 | **Deriv** | Nothing. Public data, no account or key | M1 to D1 | No |
-| **OANDA** | Practice account + API token | M1 to W1 | Yes |
-| **Capital.com** | Account + API key | M1 to W1 | Yes |
-| **cTrader** | Open API app + access token | M1 to W1 | Yes |
-| **Exness** | Trading API key (read access) + account number | M1 to W1 | Yes |
-| **Exness + cTrader / OANDA / Capital.com / Deriv** | Exness and that source both set up, and a symbol listed for it in `feed-offsets.json` | M1 to W1 (Deriv: no W1) | Yes (borrowed bars: that source's own, none for Deriv) |
+| **OANDA** | Practice account + API token | M1 to monthly | Yes |
+| **Capital.com** | Account + API key | M1 to monthly | Yes |
+| **cTrader** | Open API app + access token | M1 to monthly | Yes |
+| **Exness** | Trading API key (read access) + account number | M1 to monthly | Yes |
+| **Exness + cTrader / OANDA / Capital.com / Deriv** | Exness and that source both set up, and a symbol listed for it in `feed-offsets.json` | M1 to monthly (Deriv: no W1) | Yes (borrowed bars: that source's own, none for Deriv) |
+
+Timeframes: 1m, 2m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 1D, 1W, 1M. Where a broker has no 2m, 3m, 2h or monthly bars of its own, the server
+builds them from its smaller ones (1m, 1h, and daily for the month), as TradingView's Advanced Charts does (`providers/derive.js`).
 
 Sources you haven't configured show as "(not set up)". A source connects only when you first select
 it (the one you used last also connects when the server starts, see Fast start), so unused ones cost nothing. Prices differ slightly between brokers because each feeds its own quotes.

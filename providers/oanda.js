@@ -1,6 +1,7 @@
 import { norm, fail, backoff, fetchJSON, tickMs, Prices } from './util.js';
 
-const GRAN = { M1: 'M1', M5: 'M5', M15: 'M15', M30: 'M30', H1: 'H1', H4: 'H4', D1: 'D', W1: 'W' };
+/* CandlestickGranularity. It has no 3-minute granularity: M3 is built from M1 (providers/derive.js). */
+const GRAN = { M1: 'M1', M2: 'M2', M5: 'M5', M15: 'M15', M30: 'M30', H1: 'H1', H2: 'H2', H4: 'H4', D1: 'D', W1: 'W', MN1: 'M' };
 
 export default function oanda({ env, emit, status, log }) {
   const { OANDA_TOKEN: token, OANDA_ENV, OANDA_ACCOUNT_ID } = env;
