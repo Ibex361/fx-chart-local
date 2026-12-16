@@ -180,10 +180,12 @@ Deleting a locked drawing asks first ("Don't show again" remembers the answer; t
 between ask, always and never); Remove all skips locked drawings unless that is set to always. Measure disappears with the next tap. Drawings are saved on the server, one file per
 symbol **on one source** (`drawings/OANDA.XAUUSD.json`), so every device shows them and they follow the symbol across
 timeframes. Exness XAUUSD and OANDA XAUUSD keep separate drawings (broker prices differ a little); **Drawing tools >
-Import drawings** copies another source's drawings of the same symbol onto the chart you are on. The list shows each
-source's drawings (count, tools, date); pick one and Import. It adds copies, skips any that are already there, and the
-message has an Undo. Drawings you made before sources were separated are given to the first source you open that symbol on
-(once), and stay on offer in the Import list as "Earlier drawings". A new tool is
+Import drawings** copies drawings from any other chart onto the one you are on, whatever its symbol or source, since brokers
+name one instrument differently (`USTEC`, `NAS100USD`). The list has three groups: the same symbol, likely the same instrument
+under another name, and other symbols; the search box narrows it. Pick one and Import. It adds copies, skips any that are
+already there, and the message has an Undo. Copies keep their original prices, so a different instrument's drawings may sit off
+screen. Drawings you made before sources were separated are given to the first source you open that symbol on (once), and stay
+on offer in the Import list as "Earlier drawings". A new tool is
 one `reg()` call in `public/drawings.js`.
 
 ## Chart settings

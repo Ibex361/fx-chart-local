@@ -213,14 +213,14 @@ test('peek: reads any board without touching the cache; offline it falls back to
   assert.equal(await st.peek('NOPE.XAUUSD'), null);
 });
 
-test('boards: asks the server; offline it lists what this browser cached for that symbol only', async () => {
+test('boards: asks the server; offline it lists every board this browser cached', async () => {
   const ls = mem({ 'dr:OANDA.XAUUSD': '[{"type":"hline"},{"type":"hline"},{"type":"rect"}]', 'dr:XAUUSD': '[{"type":"fib"}]', 'dr:OANDA.EURUSD': '[{"type":"x"}]', 'dr:DERIV.XAUUSD': '[]', dbar: '{}' });
   const srv = server(); srv.request = async (u) => { if (srv.fail) throw new Error('503'); return { boards: [{ id: 'EXNESS.XAUUSD', src: 'EXNESS', count: 2, types: {}, updated: 5 }] }; };
   const st = create({ ls, keys: () => Object.keys(ls.o), request: srv.request, boot: null, from: 'me' });
-  assert.deepEqual((await st.boards('XAUUSD')).map((b) => b.id), ['EXNESS.XAUUSD']);
+  assert.deepEqual((await st.boards()).map((b) => b.id), ['EXNESS.XAUUSD']);
   srv.fail = true;
-  const off = await st.boards('XAUUSD');
-  assert.deepEqual(off.map((b) => [b.id, b.src, b.count]).sort(), [['OANDA.XAUUSD', 'OANDA', 3], ['XAUUSD', null, 1]]); // empty and other symbols left out
+  const off = await st.boards();
+  assert.deepEqual(off.map((b) => [b.id, b.src, b.sym, b.count]).sort(), [['OANDA.EURUSD', 'OANDA', 'EURUSD', 1], ['OANDA.XAUUSD', 'OANDA', 'XAUUSD', 3], ['XAUUSD', null, 'XAUUSD', 1]]); // empty boards left out
   assert.deepEqual(off.find((b) => b.id === 'OANDA.XAUUSD').types, { hline: 2, rect: 1 });
 });
 

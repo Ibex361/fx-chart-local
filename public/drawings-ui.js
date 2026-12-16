@@ -466,7 +466,7 @@ dialog.dws input[type=checkbox]:focus-visible{outline:2px solid #2962ff;outline-
 .dwlb{display:flex;align-items:center;gap:10px;height:48px;padding:0 10px;border:1px solid #363a45;border-radius:12px;background:#000}
 .dwlb .chip{flex:none;width:32px;height:32px;border-radius:8px;box-shadow:inset 0 0 0 1px #ffffff2e}
 .dwlb .pv{flex:none;width:44px;height:0}
-.dwimp .dwl{flex:1;min-height:0;overflow:auto;padding:4px 0}
+.dwimp .dwl{flex:1;min-height:180px;overflow:auto;padding:0 0 4px}.dwimp .dws0{padding-top:2px}
 .dwimp .dwl .dwi{display:flex;width:100%;flex-direction:column;align-items:flex-start;gap:3px;height:auto;min-height:58px;padding:9px 16px;border:0;border-radius:0;background:none;color:#d1d4dc;text-align:left;font-size:15px}
 .dwimp .dwl .dwi b{font-weight:600}.dwimp .dwl .dwi small{color:var(--mut);font-size:12px;line-height:1.3}.dwimp .dwl .dwi.on{color:#8ab4ff;background:#1a2540}.dwimp .dwl .dwi.on small{color:#8ab4ffcc}
 .dwimp .dwt{padding:10px 16px 6px;font-weight:500}dialog.dwimp .dwf button.ok{background:#f2f2f2;color:#000}dialog.dwimp .dwf button.ok:disabled{opacity:.4}
@@ -729,40 +729,67 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     const top = l.scrollTop; l.replaceChildren(frag); l.scrollTop = top;
   }
 
-  /* ---------- Import drawings: copy another source's drawings of this symbol onto this chart ---------- */
-  let impDlg = null, impSel = null;
+  /* ---------- Import drawings: copy drawings saved on any other chart onto this one ----------
+     Any symbol or source can be chosen, because brokers name one instrument differently (USTEC, NAS100USD). The list is grouped:
+     the same symbol on other sources, likely the same instrument under another name (drawings.js), then everything else; the search
+     box narrows it. Drawings keep their own prices, so a different instrument is allowed but warned about. */
+  let impDlg = null, impSel = null, impAll = null; // impAll: null while the list is being fetched
+  const IMP_MAX = 60, IMP_GROUPS = ['Same symbol', 'Likely the same instrument', 'Other symbols'];
   const when = (t) => (t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-  const summary = (types) => Object.entries(types || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t, n]) => `${n} ${D.TOOLS[t]?.name || t}`).join(' · ');
+  const summary = (types) => Object.entries(types || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t, n]) => `${D.TOOLS[t]?.name || t}${n > 1 ? ` × ${n}` : ''}`).join(' · ');
+  /* a board's source is saved upper-case (OANDA, EXNESS_CTRADER): find the source it names */
+  const srcId = (up) => (window.App?.sources?.().find((x) => D.boardId(x.id, 'A') === up + '.A') || { id: up }).id;
+  const impName = (b) => `${b.sym} · ${b.src ? srcLabel(srcId(b.src)) : 'Earlier drawings'}`;
+  const impRank = (b, p) => (b.sym === p.sym ? 0 : D.sameInstrument(b.sym, p.sym) ? 1 : 2);
+  const IMP_NOTE = 'Copies: later changes on either chart do not affect the other. Drawings already here are skipped.';
+  const IMP_WARN = ['', ' Another name for the same instrument: broker prices can differ a little, so check the levels.', ' A different instrument: drawings keep their original prices, so they may sit off screen here.'];
   async function openImport() {
     const k = loaded, p = D.parseBoard(k);
     if (!p || !p.src) return toast('Open a chart first');
     if (!impDlg) {
-      impDlg = mkDialog('draw-imp', 'dwimp', `<div class="sh-h"><b>Import drawings</b><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="dwt" id="im-h"></div><div class="dwl" id="im-l" role="radiogroup" aria-label="Drawings to import"></div><div class="dwt">Copies: later changes on either chart do not affect the other. Drawings already here are skipped. Prices differ a little between brokers, so check the levels.</div><div class="dwf"><span class="grow"></span><button id="im-no">Cancel</button><button id="im-ok" class="ok" disabled>Import</button></div>`);
+      impDlg = mkDialog('draw-imp', 'dwimp', `<div class="sh-h"><b>Import drawings</b><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="dwt" id="im-h"></div><div class="dws0"><input type="search" id="im-s" placeholder="Search symbol or source" autocomplete="off" aria-label="Search symbol or source"></div><div class="dwl" id="im-l" role="radiogroup" aria-label="Drawings to import"></div><div class="dwt" id="im-n"></div><div class="dwf"><span class="grow"></span><button id="im-no">Cancel</button><button id="im-ok" class="ok" disabled>Import</button></div>`);
+      $('im-s').oninput = drawImport;
       $('im-no').onclick = () => impDlg.close();
-      $('im-ok').onclick = () => { const b = impSel, here = impDlg._k; impDlg.close(); if (b) doImport(b, here); };
+      $('im-ok').onclick = () => { const b = impSel, here = impDlg._k, name = b && impName(b); impDlg.close(); if (b) doImport(b, here, name); };
     }
-    impDlg._k = k; impSel = null; $('im-ok').disabled = true; $('im-ok').textContent = 'Import';
+    impDlg._k = k; impDlg._p = p; impSel = null; impAll = null; $('im-s').value = '';
     $('im-h').textContent = `Into ${srcLabel(st.src)} · ${p.sym}`;
     $('im-l').replaceChildren(el('div', 'dwe0', 'Looking for drawings…'));
+    pickImport(null);
     if (!impDlg.open) impDlg.showModal();
-    const list = (await Store.boards(p.sym)).filter((b) => b.id !== k && b.count > 0);
+    const all = (await Store.boards()).filter((b) => b.id !== k && b.count > 0);
     if (!impDlg.open || impDlg._k !== k) return;
-    const box = $('im-l');
-    if (!list.length) return box.replaceChildren(el('div', 'dwe0', `No other ${p.sym} drawings saved on other sources`));
-    box.replaceChildren(...list.map((b) => {
-      const r = el('button', 'dwi'); r.type = 'button'; r.setAttribute('role', 'radio'); r.setAttribute('aria-checked', 'false');
-      r.append(el('b', '', b.src ? srcLabel(srcId(b.src)) : 'Earlier drawings (shared by all sources)'),
-        el('small', '', `${b.count} drawing${b.count > 1 ? 's' : ''}${summary(b.types) ? ' · ' + summary(b.types) : ''}${when(b.updated) ? ' · ' + when(b.updated) : ''}`));
-      r.onclick = () => {
-        impSel = b; for (const x of box.children) x.setAttribute('aria-checked', String(x === r)), x.classList.toggle('on', x === r);
-        $('im-ok').disabled = false; $('im-ok').textContent = `Import ${b.count}`;
-      };
-      return r;
-    }));
+    impAll = all; drawImport();
   }
-  /* a board's source is saved upper-case (OANDA, EXNESS_CTRADER): find the source it names */
-  const srcId = (up) => (window.App?.sources?.().find((x) => D.boardId(x.id, 'A') === up + '.A') || { id: up }).id;
-  async function doImport(b, k) {
+  function pickImport(b) { // the chosen row: enables Import and words the note for how close it is to this chart
+    impSel = b; const ok = $('im-ok');
+    ok.disabled = !b; ok.textContent = b ? `Import ${b.count}` : 'Import';
+    $('im-n').textContent = IMP_NOTE + (b ? IMP_WARN[impRank(b, impDlg._p)] : '');
+    for (const x of $('im-l').querySelectorAll('.dwi')) { const on = !!b && x._id === b.id; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); }
+  }
+  function drawImport() {
+    if (!impAll) return; // still fetching: what was typed applies when the list arrives
+    const p = impDlg._p, box = $('im-l'), words = $('im-s').value.toLowerCase().split(/\s+/).filter(Boolean);
+    const match = (b) => { const label = impName(b).toLowerCase(); return words.every((w) => label.includes(w)); }; // "oanda nas" finds NAS100USD · OANDA
+    const rows = impAll.filter(match)
+      .map((b) => ({ b, r: impRank(b, p) }))
+      .sort((x, y) => x.r - y.r || (x.r < 2 ? y.b.updated - x.b.updated : x.b.sym.localeCompare(y.b.sym) || impName(x.b).localeCompare(impName(y.b))));
+    if (impSel && !rows.some((x) => x.b.id === impSel.id)) impSel = null;
+    if (!impAll.length) { box.replaceChildren(el('div', 'dwe0', 'No drawings saved on any other chart yet')); return pickImport(null); }
+    if (!rows.length) { box.replaceChildren(el('div', 'dwe0', 'No saved drawings match')); return pickImport(null); }
+    const kids = []; let group = -1;
+    for (const { b, r } of rows.slice(0, IMP_MAX)) {
+      if (r !== group) { group = r; kids.push(el('div', 'dwh', IMP_GROUPS[r])); }
+      const row = el('button', 'dwi'); row.type = 'button'; row._id = b.id; row.setAttribute('role', 'radio'); row.setAttribute('aria-checked', 'false');
+      row.append(el('b', '', impName(b)), el('small', '', [`${b.count} drawing${b.count > 1 ? 's' : ''}`, summary(b.types), when(b.updated)].filter(Boolean).join(' · ')));
+      row.onclick = () => pickImport(b);
+      kids.push(row);
+    }
+    if (rows.length > IMP_MAX) kids.push(el('div', 'dwe0', `${rows.length - IMP_MAX} more: search to narrow the list`));
+    const top = box.scrollTop; box.replaceChildren(...kids); box.scrollTop = top;
+    pickImport(impSel);
+  }
+  async function doImport(b, k, name) {
     const from = await Store.peek(b.id);
     if (!from || !from.length) return toast('Could not read those drawings');
     if (k !== loaded) return toast('The chart changed: open Import drawings again');
@@ -771,7 +798,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     cancelDraft(); items.push(...r.added); ensureLayer(); save(true); syncBar(); redraw();
     const ids = new Set(r.added.map((d) => d.id)), n = r.added.length;
     const extra = [r.skipped && `${r.skipped} already here`, r.dropped && `${r.dropped} could not be imported`].filter(Boolean).join(', ');
-    toast(`Imported ${n} drawing${n > 1 ? 's' : ''}${extra ? ` (${extra})` : ''}`, 'Undo', () => {
+    toast(`Imported ${n} drawing${n > 1 ? 's' : ''} from ${name}${extra ? ` (${extra})` : ''}`, 'Undo', () => {
       if (loaded !== k) return;
       items = items.filter((d) => !ids.has(d.id)); if (sel && !byId(sel)) sel = null; save(true); syncBar(); redraw();
     });

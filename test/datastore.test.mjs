@@ -111,20 +111,15 @@ test('boards: the same symbol on two sources are two files; the older shared fil
   throws400(() => s.putDrawings('../x.XAUUSD', []));
 });
 
-test('listDrawings: every board of the symbol that has drawings, with counts per tool; other symbols and empty boards left out', () => {
+test('listDrawings: every board that has drawings, any symbol or source; empty boards and stray files left out', () => {
   let t = 100;
-  const s = createStore(tmp(), { now: () => ++t });
+  const d = tmp(), s = createStore(d, { now: () => ++t });
   s.putDrawings('XAUUSD', [{ type: 'fib' }]); // the older shared set
-  s.putDrawings('EXNESS.XAUUSD', [{ type: 'hline' }, { type: 'hline' }, { type: 'rect' }]);
+  s.putDrawings('EXNESS.USTEC', [{ type: 'hline' }, { type: 'hline' }, { type: 'rect' }]);
   s.putDrawings('OANDA.XAUUSD', []); // saved empty
-  s.putDrawings('OANDA.EURUSD', [{ type: 'hline' }]);
-  s.putDrawings('EXNESS_CTRADER.XAUUSD', [{ type: 'trend' }]);
-  s.putDrawings('BXAUUSD', [{ type: 'hline' }]); // another symbol that merely ends the same way
-  const l = s.listDrawings('XAUUSD');
-  assert.deepEqual(l.map((b) => b.id), ['EXNESS_CTRADER.XAUUSD', 'EXNESS.XAUUSD', 'XAUUSD']); // newest first
-  assert.deepEqual(l.map((b) => b.src), ['EXNESS_CTRADER', 'EXNESS', null]);
+  s.putDrawings('EXNESS_CTRADER.NAS100USD', [{ type: 'trend' }]);
+  writeFileSync(join(d, 'drawings', 'notes.txt'), 'x');
+  const l = s.listDrawings();
+  assert.deepEqual(l.map((b) => [b.id, b.src, b.sym]), [['EXNESS_CTRADER.NAS100USD', 'EXNESS_CTRADER', 'NAS100USD'], ['EXNESS.USTEC', 'EXNESS', 'USTEC'], ['XAUUSD', null, 'XAUUSD']]); // newest first
   assert.deepEqual(l[1].types, { hline: 2, rect: 1 }); assert.equal(l[1].count, 3);
-  assert.deepEqual(s.listDrawings('GBPUSD'), []);
-  throws400(() => s.listDrawings('../x'));
-  throws400(() => s.listDrawings('OANDA.XAUUSD'));
 });

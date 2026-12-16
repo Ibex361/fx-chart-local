@@ -405,3 +405,8 @@ test('mergeImport: never goes over the 300-per-board cap', () => {
   assert.equal(r.added.length, 5); assert.equal(r.dropped, 5);
   assert.equal(D.mergeImport(many(300), many(3, 1000), {}).added.length, 0);
 });
+
+test('sameInstrument: broker names and decorations match; different instruments do not', () => {
+  for (const [a, b] of [['USTEC', 'NAS100USD'], ['US100', 'OTCNDX'], ['XAUUSDM', 'GOLD'], ['EURUSDM', 'EURUSD'], ['CRYBTCUSD', 'BTCUSDT'], ['DE40', 'DE30EUR'], ['J225', 'JP225USD'], ['USTECM', 'NAS100'], ['OILCRUDE', 'WTICOUSD']]) assert.ok(D.sameInstrument(a, b), `${a} ${b}`);
+  for (const [a, b] of [['USTEC', 'US500'], ['XAUUSD', 'XAGUSD'], ['EURUSD', 'GBPUSD'], ['USOIL', 'UKOIL'], ['ABC', 'ABCM'], ['', '']]) assert.ok(!D.sameInstrument(a, b), `${a} ${b}`);
+});

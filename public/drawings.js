@@ -402,6 +402,43 @@ globalThis.Drawings = (() => {
     return a && b ? `${a}.${b}` : '';
   };
   const parseBoard = (id) => { const m = /^(?:([A-Z0-9_]{1,30})\.)?([A-Z0-9]{1,40})$/.exec(id || ''); return m ? { src: m[1] || null, sym: m[2] } : null; };
+  /* Brokers name the same instrument differently (USTEC, NAS100USD, US100). These groups let the Import dialog suggest the likely match
+     first; it is only a hint, every board stays selectable. Names are compared as upper-case letters and digits. */
+  const SAME = [
+    ['USTEC', 'USTECH', 'USTEC100', 'NAS100', 'NAS100USD', 'US100', 'NAS', 'NDX', 'NDX100', 'NQ100', 'NASDAQ', 'NASDAQ100'],
+    ['US500', 'US500USD', 'SPX500', 'SPX500USD', 'SP500', 'SPX', 'USSPX500', 'SPC'],
+    ['US30', 'US30USD', 'DJ30', 'DJI', 'DJIA', 'WS30', 'DOW', 'DOW30', 'WALLSTREET30', 'USDOW'],
+    ['US2000', 'US2000USD', 'RUSSELL2000', 'RUT', 'RTY'],
+    ['DE40', 'DE30', 'DE40EUR', 'DE30EUR', 'GER40', 'GER30', 'GERMANY40', 'GERMANY30', 'DAX', 'DAX40', 'GDAXI'],
+    ['UK100', 'UK100GBP', 'GB100', 'FTSE', 'FTSE100'],
+    ['FR40', 'FR40EUR', 'FRA40', 'FRANCE40', 'CAC40', 'FCHI'],
+    ['EU50', 'EU50EUR', 'EUSTX50', 'STOXX50', 'EUROSTOXX50', 'SX5E', 'ES50'],
+    ['ES35', 'ES35EUR', 'SPAIN35', 'IBEX35', 'SP35', 'ESPIX', 'ESPIXEUR'],
+    ['NL25', 'NL25EUR', 'NETH25', 'AEX'], ['CH20', 'CH20CHF', 'SW20', 'SWI20', 'SSMI'],
+    ['JP225', 'JP225USD', 'JPN225', 'JPN225USD', 'NIKKEI', 'NIKKEI225', 'NIK225', 'N225', 'J225', 'JP225YJPY'],
+    ['AUS200', 'AUS200AUD', 'AU200', 'ASX200', 'AS51'],
+    ['HK50', 'HK50HKD', 'HK33', 'HKG33', 'HKG50', 'HSI', 'HONGKONG50'],
+    ['CN50', 'CN50USD', 'CHINA50', 'CHINAA50'],
+    ['USOIL', 'USOUSD', 'WTI', 'WTICO', 'WTICOUSD', 'XTIUSD', 'CLUSD', 'OILUSD', 'USCRUDE', 'CRUDEOIL', 'OILWTI', 'OILCRUDE'],
+    ['UKOIL', 'BRENT', 'BRENTUSD', 'BCO', 'BCOUSD', 'XBRUSD', 'OILBRENT'],
+    ['NATGAS', 'NATGASUSD', 'NGAS', 'XNGUSD', 'NATURALGAS'], ['COPPER', 'XCUUSD'],
+    ['XAUUSD', 'GOLD', 'GOLDUSD'], ['XAGUSD', 'SILVER', 'SILVERUSD'], ['XPTUSD', 'PLATINUM'], ['XPDUSD', 'PALLADIUM'],
+    ['BTCUSD', 'BTCUSDT', 'BTCUSDC', 'BITCOIN'], ['ETHUSD', 'ETHUSDT', 'ETHUSDC', 'ETHEREUM'], ['LTCUSD', 'LTCUSDT'], ['XRPUSD', 'XRPUSDT'],
+    ['DXY', 'USDX', 'USDOLLAR', 'USDINDEX', 'DOLLARINDEX'],
+  ];
+  const sameOf = new Map();
+  SAME.forEach((g, i) => g.forEach((n) => sameOf.set(n, i)));
+  const nameKey = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  /* Some brokers decorate a name (Exness XAUUSDm, Deriv OTC_NDX, cryBTCUSD). The decoration is dropped only when what is left is a
+     listed name or a currency pair, so a real name that merely ends in M or C stays itself. */
+  const CCY = '(?:USD|EUR|GBP|JPY|CHF|AUD|NZD|CAD|SEK|NOK|DKK|SGD|HKD|CNH|ZAR|MXN|TRY|PLN)';
+  const PAIR = new RegExp(`^${CCY}${CCY}$`);
+  const plain = (s) => {
+    const k = nameKey(s), known = (n) => sameOf.has(n) || PAIR.test(n);
+    if (known(k)) return k;
+    return [k.replace(/^(FRX|CRY|OTC)/, ''), k.replace(/[MC]$/, '')].find(known) || k;
+  };
+  const sameInstrument = (a, b) => { const x = plain(a), y = plain(b); return !!x && (x === y || (sameOf.has(x) && sameOf.get(x) === sameOf.get(y))); };
   const MAX_ITEMS = 300;
   /* Copies of `incoming` (another board's saved drawings) added after `current`. Always new ids; a drawing identical to one already
      here (same tool, points and style) is skipped, so importing twice adds nothing; the per-board cap is kept. Unknown or damaged
@@ -420,5 +457,5 @@ globalThis.Drawings = (() => {
     return { added, skipped, dropped };
   }
 
-  return { boardId, parseBoard, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
+  return { boardId, parseBoard, sameInstrument, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
 })();

@@ -81,20 +81,20 @@ export function createStore(dir, { log = () => {}, now = Date.now } = {}) {
     const d = readDoc(dFile(board));
     return d && Array.isArray(d.data) ? { rev: d.rev, items: d.data } : null;
   }
-  /* Every board of one symbol that holds drawings: [{ id, src, count, types, updated }], src null for the older shared set.
-     `types` counts drawings per tool so the import dialog can say what is in each. */
-  function listDrawings(sym) {
-    if (!validSymbol(sym)) throw bad('Bad symbol');
+  /* Every board that holds drawings, whatever its symbol or source: [{ id, src, sym, count, types, updated }] newest first, src null
+     for the older shared set. A person may want OANDA's NAS100USD drawings on Exness's USTEC, so the import dialog is not limited to
+     one ticker. `types` counts drawings per tool so the dialog can say what is in each. */
+  function listDrawings() {
     const out = [];
     for (const f of readdirSync(path('drawings'))) {
       if (!f.endsWith('.json')) continue;
-      const id = f.slice(0, -5);
-      if (!validBoard(id) || !(id === sym || id.endsWith(`.${sym}`))) continue;
+      const id = f.slice(0, -5), m = /^(?:([A-Z0-9_]{1,30})\.)?([A-Z0-9]{1,40})$/.exec(id);
+      if (!m) continue;
       const d = readDoc(path('drawings', f));
       if (!d || !Array.isArray(d.data) || !d.data.length) continue;
       const types = {};
       for (const x of d.data) if (x && typeof x.type === 'string') types[x.type] = (types[x.type] || 0) + 1;
-      out.push({ id, src: id === sym ? null : id.slice(0, id.length - sym.length - 1), count: d.data.length, types, updated: d.updated || 0 });
+      out.push({ id, src: m[1] || null, sym: m[2], count: d.data.length, types, updated: d.updated || 0 });
     }
     return out.sort((a, b) => b.updated - a.updated);
   }

@@ -105,16 +105,17 @@
       try { const r = await request(`/api/store/drawings?sym=${board}`); return r && Array.isArray(r.items) ? r.items : null; }
       catch { const v = read('dr:' + board, null); return Array.isArray(v) ? v : null; }
     }
-    /* Every board of one symbol that holds drawings: [{ id, src, count, types, updated }]. Offline: what this browser has cached. */
-    async function boards(sym) {
-      try { const r = await request(`/api/store/drawings/list?sym=${sym}`); return r && Array.isArray(r.boards) ? r.boards : []; }
+    /* Every board that holds drawings, any symbol or source: [{ id, src, sym, count, types, updated }]. Offline: what this browser has cached. */
+    async function boards() {
+      try { const r = await request('/api/store/drawings/list'); return r && Array.isArray(r.boards) ? r.boards : []; }
       catch {
         const out = [];
         for (const k of keys()) {
-          if (!isDr(k) || !(k === 'dr:' + sym || k.endsWith('.' + sym))) continue;
+          if (!isDr(k)) continue;
           const v = read(k, null); if (!Array.isArray(v) || !v.length) continue;
           const types = {}; for (const x of v) if (x && typeof x.type === 'string') types[x.type] = (types[x.type] || 0) + 1;
-          const id = k.slice(3); out.push({ id, src: id === sym ? null : id.slice(0, id.length - sym.length - 1), count: v.length, types, updated: 0 });
+          const id = k.slice(3), dot = id.indexOf('.');
+          out.push({ id, src: dot < 0 ? null : id.slice(0, dot), sym: id.slice(dot + 1), count: v.length, types, updated: 0 });
         }
         return out;
       }
