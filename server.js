@@ -17,6 +17,7 @@ import { createNotifier } from './notify.js';
 import { createThrottle } from './backpressure.js';
 import { createAlertBook, createLog, arm, fields, render } from './alerts.js';
 import { createWatchFeed } from './watchfeed.js';
+import { createRecovery, when } from './alert-recovery.js';
 import { createStore, dataDir, validSymbol } from './datastore.js';
 import './public/watchlist.js'; // the list model, shared with the page: what is saved is what it can read
 
@@ -69,7 +70,7 @@ for (const make of [ctrader, deriv, oanda, capital, exness, ...BORROW_FROM.map((
     emitBar: (sym, tf, bar) => onBar(id, sym, tf, bar),
     base: (other) => use(other), // lets a composite source borrow another source (started on demand)
     peek: (other) => providers.get(other), // reads another source without starting it
-    status: (v) => { if (up.get(id) === v) return; up.set(id, v); if (v) gate.poke(id); broadcast({ status: v ? 'up' : 'down', src: id }); },
+    status: (v) => { if (up.get(id) === v) return; up.set(id, v); if (v) { gate.poke(id); setTimeout(() => recovery.run(id), 1000).unref(); } broadcast({ status: v ? 'up' : 'down', src: id }); },
   });
   id = p.id;
   p = cacheOf(id, p);
@@ -168,6 +169,35 @@ function checkAlerts(src, sym, bid, ts) {
   saveAlerts(); // after notifying: disk writes never delay an alert
   if (logged) saveLog();
 }
+/* Crossings the ticks never showed us, found in the broker's M1 bars (alert-recovery.js). Checked every minute, when a
+   source comes up, and as soon as the process wakes after Android suspended it. */
+const recovery = createRecovery({
+  book, log, saved: saveAlerts,
+  bars: async (src, sym, to, count) => {
+    const p = await useReady(src);
+    return withPriority('low', () => p.bars(sym, 'M1', to, count));
+  },
+  // Deriv's candles are of the mid price while its alerts watch the bid: take off half the spread
+  shift: (src, sym) => { const q = src === 'deriv' && quotes.get(`${src}:${sym}`); return q && q.a > q.b ? (q.a - q.b) / 2 : 0; },
+  found: (a, hit, wasActive) => {
+    if (wasActive && a.status !== 'active') release(a.src, a.symbol); // a one-shot alert stops holding its price stream
+    const text = `${render(a, { close: hit.price, now: hit.at, exchange: providers.get(a.src).label })} (late: reached ${when(hit.at)})`;
+    log(`alert ${a.symbol} ${a.price}: missed live, found in the broker's bars`);
+    if (a.push !== false) notifier.send(text, undefined, { title: `${a.name || 'Price alert'} (late)` });
+    broadcast({ alert: a, text });
+    fired.add({ t: Date.now(), at: hit.at, late: true, id: a.id, src: a.src, symbol: a.symbol, price: a.price, cond: a.cond, dir: hit.dir, bid: hit.price, name: a.name, text });
+    saveLog();
+  },
+});
+let beat = Date.now(), checked = 0;
+setInterval(() => {
+  const t = Date.now(), woke = t - beat > 30000;
+  beat = t;
+  if (!woke && t - checked < 60000) return;
+  checked = t;
+  recovery.run();
+}, 5000).unref();
+
 /* Expiration also stops an alert on a quiet market, where no price arrives to notice it */
 setInterval(() => {
   const gone = book.sweep();

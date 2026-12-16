@@ -6,14 +6,17 @@
    repeat = TradingView's trigger "Once per minute" (false = "Only once"). expires: ms timestamp, null = open-ended.
    name, message and the push / popup / sound switches are TradingView's Message and Notifications tabs.
    dir: the direction being waited for (1 rising, -1 falling, 0 not known until a price arrives). armed: a price has
-   been seen on the near side, so reaching the level now is a real crossing. */
+   been seen on the near side, so reaching the level now is a real crossing. armedAt: since when dir and armed hold;
+   seen, unchecked and gap belong to the check against the broker's bars (alert-recovery.js). */
 
 export const COOLDOWN_MS = 60000; // a repeating alert notifies at most once a minute
 const NONE = Object.freeze([]);
 const reached = (a, bid) => (a.dir > 0 ? bid >= a.price : bid <= a.price);
 
 /* Start (again) from the current price, if one is known */
-export function arm(a, bid) {
+export function arm(a, bid, now = Date.now()) {
+  a.armedAt = now;
+  delete a.seen; delete a.unchecked; delete a.gap;
   a.dir = a.cond === 'up' ? 1 : a.cond === 'down' ? -1 : bid && bid !== a.price ? (a.price > bid ? 1 : -1) : 0;
   a.armed = !!bid && !!a.dir && !reached(a, bid);
   return a;
@@ -22,6 +25,7 @@ export function arm(a, bid) {
 /* Fills in alerts saved by older versions ({ id, src, symbol, price, dir }), which were armed one-shot alerts */
 const upgrade = (a) => {
   a.cond ??= 'cross'; a.repeat ??= false; a.status ??= 'active'; a.armed ??= !!a.dir;
+  a.armedAt ??= Date.now(); // saved by an older version: when it was last moved is unknown, so history counts from now
   a.name ??= ''; a.message ??= a.note ?? ''; delete a.note; // "note" was the one free-text field before name and message
   a.push ??= true; a.popup ??= true; a.sound ??= true; a.expires ??= null;
   return a;
@@ -36,6 +40,10 @@ export function render(a, ctx = {}) {
   const v = { ticker: a.symbol, exchange: ctx.exchange ?? a.src, close: ctx.close, price: a.price, time: at, timenow: at };
   return (a.message || describe(a)).replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) => (v[k] === undefined || v[k] === null ? m : String(v[k])));
 }
+
+/* A tick is about to change what an alert is waiting for. The history up to now may not have been checked yet (ticks
+   come back before the check does), so the old state is kept in a.gap until the broker's bars up to now are seen. */
+const keepGap = (a, now) => (a.gap || { dir: a.dir, armed: a.armed, from: a.armedAt || 0, seen: a.seen || 0, to: now });
 
 export function createAlertBook(initial = []) {
   const all = new Map(); // id -> alert, in the order added
@@ -66,7 +74,7 @@ export function createAlertBook(initial = []) {
     /* Active alerts whose expiration has passed become 'expired'; returns them. */
     sweep(now = Date.now()) {
       const out = [];
-      for (const a of all.values()) if (a.status === 'active' && a.expires && now >= a.expires) { a.status = 'expired'; index(a); out.push(a); }
+      for (const a of all.values()) if (a.status === 'active' && a.expires && now >= a.expires) { a.status = 'expired'; a.unchecked = true; index(a); out.push(a); }
       return out;
     },
     /* The alerts this bid fires. One-shot ones become 'triggered'; repeating ones wait for the next crossing.
@@ -76,13 +84,13 @@ export function createAlertBook(initial = []) {
       if (!s) return NONE;
       let hit;
       for (const a of s) {
-        if (a.expires && now >= a.expires) { a.status = 'expired'; (hit ||= []).push({ alert: a, expired: true }); continue; }
-        if (!a.dir) { arm(a, bid); continue; }
-        if (!a.armed) { a.armed = !reached(a, bid); continue; }
+        if (a.expires && now >= a.expires) { a.status = 'expired'; a.unchecked = true; (hit ||= []).push({ alert: a, expired: true }); continue; }
+        if (!a.dir) { const gap = keepGap(a, now); arm(a, bid, now); a.gap = gap; continue; }
+        if (!a.armed) { if (!reached(a, bid)) { a.gap = keepGap(a, now); a.armed = true; a.armedAt = now; } continue; }
         if (!reached(a, bid)) continue;
         const quiet = a.repeat && a.firedAt && now - a.firedAt < COOLDOWN_MS;
         const dir = a.dir;
-        if (a.repeat) { if (a.cond === 'cross') a.dir = -dir; a.armed = !reached(a, bid); }
+        if (a.repeat) { if (a.cond === 'cross') a.dir = -dir; a.armed = !reached(a, bid); a.armedAt = now; }
         else a.status = 'triggered';
         if (quiet) continue;
         a.firedAt = now;

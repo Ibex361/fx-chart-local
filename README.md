@@ -139,6 +139,10 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
   alerts with status, stop / restart / edit / delete, sorting and a Log of firings (alerts-log.json). Line colour and
   visibility: Settings > Alerts. Alerts belong to their source and fire only while Termux is running, through
   Termux:API. A price update only looks at the alerts of its own symbol.
+- Missed alerts: the server also checks each alert against the broker's M1 bars (every minute, on reconnect and after
+  the phone wakes it), so a price reached while Termux was off, asleep or offline still fires, marked **late** with the
+  time it was reached. It cannot see inside the minute an alert was set in (only that minute's close counts). On Deriv,
+  whose history is mid price, the spread is estimated.
 - The server listens on localhost only and rejects requests with a foreign Host or Origin header.
   Keep `.env` private.
 - If something fails, the error shows on screen and in the terminal log (`[oanda] ...`).
@@ -190,6 +194,7 @@ loads your own. Settings and templates are saved on the server and follow you ac
 server.js              HTTP + browser WebSocket, alerts, subscriptions
 notify.js              phone notifications with sound (Termux:API)
 alerts.js              the price alerts, indexed by source and symbol
+alert-recovery.js      checks alerts against the broker's M1 bars for crossings the ticks missed
 public/alerts-ui.js    alerts panel, editor and drag handles
 startup.js             fast start: holds requests until a source is ready; remembers the last source and symbol
 backpressure.js        keeps a slow browser connection from queueing prices in memory (latest price, counts added up)

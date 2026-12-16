@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 34,
+    "revision": 35,
     "updated": "2026-12-16",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -267,6 +267,13 @@
       "title": "The server owns what the person creates; localStorage is only a cache",
       "decision": "Everything the person creates lives in DATA_DIR (default ~/.fx-chart, outside the repo, so a re-clone or git clean cannot delete it): settings.json, drawings/<SYMBOL>.json (one file per symbol, max 300), alerts.json, alerts-log.json, watchlists.json, warm.json. settings.json and the drawing files are wrapped as {v, rev, updated, data}; every file is written to a temporary file and renamed; a file that cannot be read is renamed aside (.corrupt-<time>), never overwritten. No .bak files. Synced across devices: appearance 'ap', templates 'apt', indicators 'ind', autoscale 'asc', drawing preferences 'dopt' 'dfav' 'ddef', favourites 'favs', and drawings 'dr:<SYMBOL>'. Per device, in localStorage only: panel and bar positions, sort orders, collapsed states, price caches, and the last chart 'fx'. The server puts its settings into the page it serves (window.__SET) so the page paints with them; public/store.js (Store.read/write) writes the cache at once, sends to the server about 300 ms later, retries every 5 s, sends the last changes with the beacon as the page closes, and keeps a 'sync.dirty' list so an unsent local change beats the server copy at the next start. A synced key the server has never seen is sent once (migration from the localStorage-only versions; old alerts, watchlists and warm files are copied from the repo folder once and left in place). Other tabs and devices hear of a save over the WebSocket: drawings refresh live unless being edited; settings show a Reload prompt. New synced settings go in SETTING_KEYS (datastore.js) and SYNC (public/store.js). Alerts, watchlists and warm start keep their own file formats for now. Export/Import and an R2 copy are a later step.",
       "rationale": "Drawings and settings used to live only in one browser's localStorage, so clearing site data or switching browser lost them, and write errors were swallowed. User decisions: appearance and indicators follow the person across devices; no local .bak files; backup comes in a later step. Tests: test/datastore.test.mjs, test/store.test.mjs."
+    },
+    "alert_recovery": {
+      "status": "active",
+      "since_revision": 35,
+      "title": "Alerts are never silently missed",
+      "decision": "Live ticks fire alerts; alert-recovery.js also replays the broker's M1 bars (every minute, on source up, on wake) from armedAt/seen. Only prices provably after the alert count. A tick that changes an alert's state keeps the old state (gap) until those bars are checked. Late firings say so, with the time. Any new alert condition must work in both take() and replay(), with tests in test/alert-recovery.test.mjs.",
+      "rationale": "Ticks are lost when the server is off, the phone sleeps, the stream drops or skips prices."
     }
   }
 }

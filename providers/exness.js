@@ -194,7 +194,8 @@ export default function exness({ env, emit, status, log }) {
     // candles. Weekends/holidays return empty windows, so keep going across ~4 days of them; a big
     // window (D1/W1/H4) that comes back empty means the start of history, so stop at once.
     for (let page = 0; page < 40 && out.size < count; page++) {
-      const n = Math.max(50, Math.min(PAGE, count - out.size + 20)), lo = hi - n * sec * 1000;
+      // after an empty window the steps are full pages: a few small ones cannot reach back over a weekend
+      const n = empty ? PAGE : Math.max(50, Math.min(PAGE, count - out.size + 20)), lo = hi - n * sec * 1000;
       if (empty >= Math.ceil((4 * 86400) / (n * sec))) break;
       const q = qs({ instrument: name, timeframe: tf, price_type: 'bid', from: new Date(lo).toISOString(), to: new Date(hi).toISOString() });
       const { candles = [] } = await getPaced(host, `/v1/market-data/accounts/${account}/candles?${q}`, ticket);
