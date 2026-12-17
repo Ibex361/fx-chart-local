@@ -257,10 +257,25 @@ window.Draw = (() => {
     const h = pick(p.x, p.y, p.touch);
     dropTemp();
     if (!h) return;
+    // A swipe pans the chart: a touch takes only the selected drawing; others wait for a tap. A locked one never moves.
+    if (p.touch && (h.d.lock || h.d.id !== sel)) { awaitTap(h.d, p); return; }
+    if (h.d.lock) { select(h.d.id); return; }
     stop(e); select(h.d.id);
-    if (h.d.lock) return;
     g = { mode: h.handle ? 'handle' : 'body', d: h.d, k: h.k, base: h.d.pts.map((q) => ({ ...q })), l0: logical(p.x), p0: cs.coordinateToPrice(p.y), x0: p.x, y0: p.y, moved: false };
     track();
+  }
+  function awaitTap(d, p0) { // the touch stays with the chart; only a short tap that never moved selects the drawing
+    const at = performance.now();
+    let moved = false;
+    const move = (e) => { const p = pos(e); if (e.touches.length > 1 || Math.hypot(p.x - p0.x, p.y - p0.y) > 6) moved = true; };
+    const end = (e) => {
+      removeEventListener('touchmove', move); removeEventListener('touchend', end); removeEventListener('touchcancel', end);
+      if (moved || e.type === 'touchcancel' || e.touches.length || performance.now() - at > 500 || !byId(d.id)) return;
+      if (e.cancelable) e.preventDefault(); // no emulated mousedown: it would count as a second tap
+      select(d.id);
+      lastTap = { id: d.id, at: performance.now() };
+    };
+    addEventListener('touchmove', move, { passive: true }); addEventListener('touchend', end, { passive: false }); addEventListener('touchcancel', end);
   }
   function track() {
     addEventListener('mousemove', onMove); addEventListener('mouseup', onUp);

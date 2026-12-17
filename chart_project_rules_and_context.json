@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 45,
+    "revision": 46,
     "updated": "2026-12-17",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -202,7 +202,7 @@
       "since_revision": 23,
       "status": "active",
       "title": "Drawing tools are a registry; points are time and price",
-      "decision": "Each tool is one reg() call in public/drawings.js: points, style defaults, settings rows and shape(), which returns plain pixel geometry (lines, polys, texts, handles, price tags). Drawing, hit testing and handles all read that shape. Points are {t, p}, never bar numbers, so drawings survive timeframe changes; bars past the data continue at the timeframe step. Saved per symbol (localStorage dr:SYMBOL), style values validated on load. One series primitive paints everything and is attached only once a drawing exists or a tool is chosen. Gestures are capture-phase listeners on the chart's parent that take a touch only for an armed tool or a drawing under the finger; all else reaches the chart. Fib bands are never hit targets, so panning over them works. Defaults follow TradingView's published drawing overrides.",
+      "decision": "Each tool is one reg() call in public/drawings.js: points, style defaults, settings rows and shape(), which returns plain pixel geometry (lines, polys, texts, handles, price tags). Drawing, hit testing and handles all read that shape. Points are {t, p}, never bar numbers, so drawings survive timeframe changes; bars past the data continue at the timeframe step. Saved per symbol (localStorage dr:SYMBOL), style values validated on load. One series primitive paints everything and is attached only once a drawing exists or a tool is chosen. Gestures are capture-phase listeners on the chart's parent that take a touch only for an armed tool or a drawing under the pointer; all else reaches the chart. On touch only the selected, unlocked drawing is dragged; another is selected by a tap and a swipe over it pans. A locked drawing never blocks panning. Fib bands are never hit targets, so panning over them works. Defaults follow TradingView's published drawing overrides.",
       "rationale": "Same pattern as the indicator registry: a new tool needs no UI code. No work at startup beyond the favourites bar. Phone touch is the primary input."
     },
     "price_autoscale": {
