@@ -216,17 +216,16 @@ export function replay(alerts, hist, m1, { now = Date.now(), shift = 0, volume =
   const step = (t, p, vol) => { // one price at time t (s): every timeframe's forming bar as it stood then
     for (const [tf, bars] of full) {
       const s = w.at(tf);
-      let k = next.get(tf), opened = false;
+      let k = next.get(tf); // no rev bump when a bar opens: only the newest bars changed, which is what an incremental calc recomputes
       while (k < bars.length && bars[k].time <= t) {
         const b = bars[k], L = s.bars.length - 1;
         if (L >= 0 && k > 0 && s.bars[L].time === bars[k - 1].time) s.bars[L] = { ...bars[k - 1] }; // the previous one closed: exact again
         s.bars.push({ time: b.time, open: p, high: p, low: p, close: p, volume: 0 });
-        k++; opened = true;
+        k++;
       }
       next.set(tf, k);
       const f = s.bars[s.bars.length - 1];
       if (!f) continue;
-      if (opened) s.rev++;
       if (t >= endOf(tf, f.time)) continue;
       if (p > f.high) f.high = p;
       if (p < f.low) f.low = p;

@@ -64,10 +64,10 @@
        local and the broker's volume. Right after a close the history call can still be a few ticks behind the
        stream, and taking its number would make the volume dip; the next sync, once the bar is older than that,
        takes the broker's final number.
-     Returns { candles, changed, tailOnly }: tailOnly = only the newest bar differs, so the page can update
-     it in place instead of repainting everything. */
+     Returns { candles, changed, tailOnly, from }: tailOnly = only the newest bar differs, so the page can update
+     it in place instead of repainting everything; from = the index of the first bar that differs (-1: none). */
   function merge(local, fresh, live, recent = Infinity) {
-    if (!fresh || !fresh.length) return { candles: local, changed: false, tailOnly: false };
+    if (!fresh || !fresh.length) return { candles: local, changed: false, tailOnly: false, from: -1 };
     const first = fresh[0].time, last = fresh[fresh.length - 1].time;
     const head = local.filter((c) => c.time < first), tail = local.filter((c) => c.time > last);
     const mid = fresh.map((c) => ({ ...c }));
@@ -89,7 +89,21 @@
     for (let i = 0, n = Math.max(out.length, local.length); i < n; i++) {
       if (!local[i] || !out[i] || !same(local[i], out[i])) { d = i; break; }
     }
-    return { candles: out, changed: d >= 0, tailOnly: d >= 0 && out.length === local.length && d === out.length - 1 };
+    return { candles: out, changed: d >= 0, tailOnly: d >= 0 && out.length === local.length && d === out.length - 1, from: d };
+  }
+
+  /* Can the chart take a merge result bar by bar instead of drawing every bar again? Returns the index to update from
+     (the drawn bars from there on are set again), or -1: draw everything.
+     Setting one bar again costs the chart a pass over the whole series (about 5 ms per series with 20,000 bars), so this
+     only pays for the usual case: a bar that just closed gets the broker's final values and nothing else changes, at most
+     `max` bars at the end. A change further back, a changed number of bars (a new bar costs more than it saves: measured),
+     a first bar that changed, a bar inserted or missing, and any borrowed bar (x: its seam markers are laid out over
+     the whole series) take the full repaint. */
+  function patchFrom(local, out, from, max = 2) {
+    const n = local.length;
+    if (!(from > 0) || out.length !== n || n - from > max) return -1;
+    for (let i = from; i < n; i++) if (out[i].time !== local[i].time || out[i].x || local[i].x) return -1;
+    return from;
   }
 
   /* Rebuild bars on another broker's grid from finer bars (ascending): bucket k starts at anchor + k * span, where
@@ -232,5 +246,5 @@
      start of the year like TradingView's monthly bars (a month never crosses a year). */
   const monthRule = () => ({ key: (t) => { const d = new Date((t + 43200) * 1000); return d.getUTCFullYear() * 12 + d.getUTCMonth(); } });
 
-  globalThis.Candles = { NONE, UPDATE, NEW, NEXT, tick, liveBar, merge, aggregate, shift, pack, unpack, deltaCount, joins, closesIn, clock, dayChange, dayRef, SPAN, monthEnd, spanOf, fold, gridRule, nestRule, monthRule };
+  globalThis.Candles = { NONE, UPDATE, NEW, NEXT, tick, liveBar, merge, patchFrom, aggregate, shift, pack, unpack, deltaCount, joins, closesIn, clock, dayChange, dayRef, SPAN, monthEnd, spanOf, fold, gridRule, nestRule, monthRule };
 })();

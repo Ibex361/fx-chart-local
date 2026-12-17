@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAlertBook, fields, render } from '../alerts.js';
-import { createWorld, evaluate, admit, closes, createTech, createHistory, rearm, TOO_OFTEN } from '../alerts-tech.js';
+import { createWorld, evaluate, admit, closes, createTech, createHistory, rearm, replay, TOO_OFTEN } from '../alerts-tech.js';
 
 const { AlertRules: R, Indicators: I } = globalThis;
 const MIN = 60000, T0 = Date.UTC(2026, 11, 16, 8, 0), S0 = T0 / 1000;
@@ -249,4 +249,19 @@ test('history: after the first read only the newest bars are asked for', async (
 test('rearm forgets everything about the past', () => {
   const a = rearm({ closed: 1, rs: {}, fires: [1], lastBar: 1, firedAt: 1, unchecked: true }, T0);
   assert.deepEqual(a, { armedAt: T0 });
+});
+
+test('replay: a bar opening does not recalculate the indicator from the start (catch-up stays linear)', () => {
+  const fullPasses = (n) => {
+    const all = bars(Array.from({ length: n + 100 }, (_, i) => 100 + Math.sin(i)));
+    const a = alert([{ tf: 'M1', left: sma(20), op: 'gt', right: val(1e9) }], 'once', { armedAt: T0 });
+    const calc = I.calc;
+    let full = 0;
+    I.calc = (d, p, b, st, from, ctx) => { if (!st || from <= 0) full++; return calc(d, p, b, st, from, ctx); };
+    try { replay([a], new Map([['M1', all]]), all.slice(100), { now: T0 + (n + 200) * MIN }); } finally { I.calc = calc; }
+    return full;
+  };
+  const short = fullPasses(50);
+  assert.ok(short > 0, 'the indicator was evaluated');
+  assert.equal(fullPasses(500), short);
 });

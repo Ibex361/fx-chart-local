@@ -605,12 +605,30 @@ async function runSync() {
   } catch (e) { if (g === gen && (!e.status || e.status >= 500)) sync(5000, count); } // transient: retry quietly
   finally { syncBusy = false; if (syncAgain) { syncAgain = false; sync(); } }
 }
+/* A sync usually changes one bar a little: the bar that just closed gets the broker's final values. Drawing every bar again
+   for that (paint) is wasted effort with thousands of bars loaded, so only the changed bars and what depends on them are
+   set again, as a live tick does. Candles.patchFrom says when that applies; anything else takes paint(). */
+const PATCH_MAX = 2;
+const sameBar = (a, b) => a.open === b.open && a.high === b.high && a.low === b.low && a.close === b.close && a.volume === b.volume;
+function patchBars(old, from) {
+  const L = candles.length - 1;
+  for (let i = from; i <= L; i++) {
+    // a bar is set again only if it changed, or the one before it did (its colour can follow the previous close)
+    if (sameBar(old[i], candles[i]) && sameBar(old[i - 1], candles[i - 1])) continue;
+    cs.update(candlePt(i), i < L); vs.update(volPt(i), i < L); // true: not the newest point
+  }
+  window.Ind?.tick(from); window.Ind?.flush(); // the indicators from the first changed bar on
+  window.Draw?.reset(); quote(); window.Appear?.bars();
+  requestAnimationFrame(scLayout);
+}
 function adopt(res) {
   if (!res.changed) return;
   saveDirty = true;
-  const n0 = candles.length, ts = chart.timeScale(), r = ts.getVisibleLogicalRange();
+  const n0 = candles.length, ts = chart.timeScale(), r = ts.getVisibleLogicalRange(), old = candles;
   candles = res.candles;
   if (res.tailOnly && candles.length === n0) { window.Ind?.tick(); dirty = true; return flush(); }
+  const from = Candles.patchFrom(old, candles, res.from, PATCH_MAX);
+  if (from >= 0) return patchBars(old, from);
   paint();
   if (r) { const k = r.to >= n0 - 1 ? candles.length - n0 : 0; ts.setVisibleLogicalRange({ from: r.from + k, to: r.to + k }); } // stay put, or follow the newest bar
 }

@@ -387,3 +387,61 @@ test('fold: a bucket never mixes the source\'s own bars with borrowed ones; the 
   const borrowed = Candles.fold([{ ...m1('2026-12-04T09:58:00Z', 1, 2, 1, 2, 3), x: 1 }, { ...m1('2026-12-04T09:59:00Z', 2, 3, 2, 3, 4), x: 1 }], Candles.gridRule(0, 120));
   assert.deepEqual(borrowed, [{ ...bar(T('2026-12-04T09:58:00Z'), 1, 3, 1, 3, 7), x: 1 }]); // fully borrowed: stays marked
 });
+
+/* ---------- applying a sync in place (the page's adopt) ---------- */
+{
+  const series = (n) => Array.from({ length: n }, (_, i) => bar(60 * (i + 1), 1, 2, 0.5, 1.5, 10));
+  const plan = (local, fresh, max = 2) => { const r = Candles.merge(local, fresh, false); return Candles.patchFrom(local, r.candles, r.from, max); };
+  const copy = (b) => b.map((c) => ({ ...c }));
+
+  test('merge reports the first bar that differs', () => {
+    const local = series(100), fresh = copy(local.slice(-3));
+    fresh[1].high = 3;
+    assert.equal(Candles.merge(local, fresh, false).from, 98);
+    assert.equal(Candles.merge(local, copy(local.slice(-3)), false).from, -1);
+    assert.equal(Candles.merge(local, [], false).from, -1);
+  });
+
+  test('patchFrom: the final values of the bar that just closed are applied from that bar on', () => {
+    const local = series(5000), fresh = copy(local.slice(-3));
+    fresh[1].close = 1.7;
+    assert.equal(plan(local, fresh), 4998);
+    fresh[2].high = 3;
+    assert.equal(plan(local, [{ ...fresh[0] }, { ...local[4998] }, fresh[2]]), 4999);
+  });
+
+  test('patchFrom: new bars need a full repaint (setting them one by one costs more)', () => {
+    const local = series(100), fresh = [...copy(local.slice(-2)), bar(6060, 1, 2, 0.5, 1.5, 10)];
+    assert.equal(plan(local, fresh), -1);
+  });
+
+  test('patchFrom: a change far back needs a full repaint', () => {
+    const local = series(500), fresh = copy(local.slice(-100));
+    fresh[0].low = 0.1;
+    assert.equal(plan(local, fresh), -1);
+    assert.equal(plan(local, fresh, 200), 400, 'it is only the limit that decides');
+  });
+
+  test('patchFrom: a bar inserted into or missing from the drawn ones needs a full repaint', () => {
+    const local = series(100), gap = local.filter((_, i) => i !== 97);
+    assert.equal(plan(gap, copy(local.slice(-5)), 200), -1);
+    assert.equal(Candles.patchFrom(local, gap, 97, 200), -1);
+  });
+
+  test('patchFrom: a change of origin (borrowed history) needs a full repaint, for its seam marker', () => {
+    const local = series(100);
+    local[99].x = 1;
+    const out = copy(local);
+    out[99] = bar(6000, 1, 2, 0.5, 1.6, 10);
+    assert.equal(Candles.patchFrom(local, out, 99), -1);
+    out[98].x = 1; local[99].x = 0; out[99].x = 0;
+    assert.equal(Candles.patchFrom(local, out, 98), -1);
+  });
+
+  test('patchFrom: nothing drawn yet, no change, or a change of the first bar needs a full repaint', () => {
+    const local = series(10);
+    assert.equal(Candles.patchFrom([], local, 0), -1);
+    assert.equal(Candles.patchFrom(local, copy(local), -1), -1);
+    assert.equal(Candles.patchFrom(local, copy(local), 0, 50), -1);
+  });
+}
