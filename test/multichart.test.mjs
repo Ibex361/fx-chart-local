@@ -198,3 +198,10 @@ test('guard drops a change that echoes back, and recovers after an error', () =>
   assert.throws(() => run(() => { throw new Error('x'); }));
   assert.equal(run(() => seen.push('b')), true); // the lock was released
 });
+
+test('background: only a chart of a layout that is not the active one reads its data as background work', () => {
+  assert.equal(M.background(true, false), true);
+  assert.equal(M.background(true, true), false, 'the active chart is what the person is waiting on');
+  assert.equal(M.background(false, false), false, 'a single chart is never in the background');
+  assert.equal(M.background(false, true), false);
+});

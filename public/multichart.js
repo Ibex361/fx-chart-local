@@ -270,5 +270,10 @@
     return e.t;
   }
 
-  globalThis.Multi = { MAX, ids, byCount, count, valid, tree, rects, splitters, drag, reset, sanitizeSizes, view, cycle, clampActive, SYNC_KEYS, SYNC_DEFAULT, sanitizeSync, groupOf, targets, barAt, crosshairBar, toLogical, toTime, mapRange, mapTime, guard, sanitizeCell, sanitizeState, box, timesOf };
+  /* A chart of a layout that is not the active one reads its data as background work (its periodic broker polls go out as
+     pri=low): what the person is waiting on, the active chart's first paint, timeframe change and own poll, is served first. A
+     single chart is never in the background. */
+  const background = (multi, active) => !!multi && !active;
+
+  globalThis.Multi = { background, MAX, ids, byCount, count, valid, tree, rects, splitters, drag, reset, sanitizeSizes, view, cycle, clampActive, SYNC_KEYS, SYNC_DEFAULT, sanitizeSync, groupOf, targets, barAt, crosshairBar, toLogical, toTime, mapRange, mapTime, guard, sanitizeCell, sanitizeState, box, timesOf };
 })();

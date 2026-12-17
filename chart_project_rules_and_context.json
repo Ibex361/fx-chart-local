@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 49,
+    "revision": 50,
     "updated": "2026-12-17",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -160,8 +160,8 @@
       "since_revision": 14,
       "status": "active",
       "title": "Exness candle calls share one prioritised lane per account",
-      "decision": "providers/lane.js orders the account's candle calls: high (first paint, live sync) before low (pri=low: older bars). A running call is never interrupted. A low call that waited 5 s, or was passed by 3 high ones, goes next. A low job is promoted when a high request asks for the same bars. Gap and 429 back-off stay shared by every Exness-based source. Priority travels with the request (AsyncLocalStorage, util.js), not through bars() arguments.",
-      "rationale": "One rate limit per account: live data must not queue behind background reads, which still finish. Tests: test/lane.test.mjs, test/exness-lane.test.mjs."
+      "decision": "providers/lane.js orders the account's candle calls: high (first paint, live sync) before low (pri=low: older bars). A running call is never interrupted. A low call that waited 5 s, or was passed by 3 high ones, goes next. A low job is promoted when a high request asks for the same bars. Gap and 429 back-off stay shared by every Exness-based source. Priority travels with the request (AsyncLocalStorage, util.js), not through bars() arguments. A chart of a layout that is not the active one sends its periodic poll as pri=low (Multi.background); urgent reads (new bar, reconnect, gap) stay high; the 5 s cadence is unchanged.",
+      "rationale": "One rate limit per account: live data must not queue behind background reads, which still finish. Eight charts polling at high priority made a timeframe change wait behind them (mean 929 ms, p95 1,398 ms; 704 ms with background polls low). Tests: test/lane.test.mjs, test/exness-lane.test.mjs, test/multichart.test.mjs."
     },
     "oanda_stream": {
       "since_revision": 15,

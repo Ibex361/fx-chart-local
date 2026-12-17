@@ -584,19 +584,24 @@ function connect() {
    - every SYNC_MS while the page is visible, and when the socket reconnects or the tab comes back
      (that one also fills any bars missed meanwhile).
    Requests are coalesced and at least 3 s apart, so the broker's rate limits are respected. */
-let syncT = 0, syncBusy = false, syncAgain = false, syncAt = 0, syncCount = 3;
-function sync(delay = 0, count = 3) {
+let syncT = 0, syncBusy = false, syncAgain = false, syncAt = 0, syncCount = 3, syncUrgent = false;
+/* urgent = someone is waiting on this read (a new bar to finalise, a reconnect, a gap to fill); false = the periodic poll,
+   which is sent as pri=low when this chart is not the active one of a layout (see Multi.background), so the active chart's own
+   reads are never queued behind seven others' polls (decision exness_lane). A poll that merges with an urgent read is urgent. */
+function sync(delay = 0, count = 3, urgent = true) {
   syncCount = Math.max(syncCount, count);
+  if (urgent) syncUrgent = true;
   if (syncT) return;
   syncT = setTimeout(runSync, Math.max(delay, syncAt + 3000 - Date.now()));
 }
 async function runSync() {
   syncT = 0;
-  if (!candles.length || !synced || document.hidden || window.Replay?.on()) return;
+  if (!candles.length || !synced || document.hidden || window.Replay?.on()) return void (syncUrgent = false);
   if (syncBusy) { syncAgain = true; return; }
   syncBusy = true; syncAt = Date.now();
-  const g = gen, count = syncCount, url = `/api/bars?${q()}&count=${count}`;
-  syncCount = 3;
+  const root = document.documentElement, low = !syncUrgent && !!window.Multi?.background(root.classList.contains('ml-multi'), root.classList.contains('ml-active'));
+  const g = gen, count = syncCount, url = `/api/bars?${q()}&count=${count}${low ? '&pri=low' : ''}`;
+  syncCount = 3; syncUrgent = false;
   try {
     const { bars, digits } = await api(url);
     if (window.Replay?.on()) return; // replay began while this was on its way
@@ -639,7 +644,7 @@ function catchUp() { // after a reconnect or a stay in the background: also fetc
 }
 /* A source whose volume is not our tick count (Exness, OANDA) gets its forming-bar volume only from the broker, so it
    is re-read every FAST_MS (a small request: 3 bars). Every other source keeps the calmer SYNC_MS. */
-setInterval(() => { if (!(hasVol && !countTicks) && Date.now() - syncAt < SYNC_MS - FAST_MS / 2) return; sync(); }, FAST_MS);
+setInterval(() => { if (!(hasVol && !countTicks) && Date.now() - syncAt < SYNC_MS - FAST_MS / 2) return; sync(0, 3, false); }, FAST_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUp(); });
 
 /* ---------- controls ---------- */
