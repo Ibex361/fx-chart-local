@@ -136,12 +136,19 @@ The full procedure, with how to read every output, is in [docs/FEED-TOOLS.md](do
   from them (close and volume stay on the ticks); the tool shows the result with and without them.
 - Alerts (modelled on TradingView): press and hold the chart for the crosshair and the + beside the price axis, then tap the +, or right-click the
   chart (mouse only) ("Add alert on EURUSD at 1.10623"), or Alt+A. They work over any drawing. The Create alert dialog has Settings
-  (condition crossing / up / down, value, trigger only once or once per minute, expiration), Message (name, text with
+  (condition crossing / up / down, value, trigger, expiration), Message (name, text with
   {{ticker}}, {{close}} ... placeholders) and Notifications (phone, pop-up, sound). Each alert is a dashed line with a
   bell: drag it to move, double-click to edit, tap or right-click for the menu; a fired one blinks. The 🔔 panel lists
   alerts with status, stop / restart / edit / delete, sorting and a Log of firings (alerts-log.json). Line colour and
   visibility: Settings > Alerts. Alerts belong to their source and fire only while Termux is running, through
   Termux:API. A price update only looks at the alerts of its own symbol.
+- Indicator alerts (TradingView's technical alerts, researched in `docs/INDICATOR-ALERTS-RESEARCH.md`): tap the alarm clock in an
+  indicator's legend row, the + on its pane, right-click it (mouse), or the Alerts panel's +. Condition: price or any line of
+  an indicator on the chart, one of TradingView's 13 operators (crossing, greater / less than, channels, moving up / down and %)
+  against a value, the price or another line, on its own interval. Up to 5 conditions, all required. Trigger: only once, every
+  time, once per bar, once per bar close or once per minute; an alert that fires more than 15 times in 3 minutes stops. The
+  indicator's settings are frozen when the alert is created. Placeholders add {{interval}}, {{plot_0}}, {{plot("RSI")}}.
+  They are judged by the server with the chart's own indicator maths, so they fire with the page closed.
 - Missed alerts: the server also checks each alert against the broker's M1 bars (every minute, on reconnect and after
   the phone wakes it), so a price reached while Termux was off, asleep or offline still fires, marked **late** with the
   time it was reached. It cannot see inside the minute an alert was set in (only that minute's close counts). On Deriv,

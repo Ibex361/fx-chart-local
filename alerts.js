@@ -9,7 +9,10 @@
    been seen on the near side, so reaching the level now is a real crossing. armedAt: since when dir and armed hold;
    seen, unchecked and gap belong to the check against the broker's bars (alert-recovery.js). */
 import './public/prices.js'; // price text that never turns into 1e-7
-const { plain } = globalThis.Prices;
+import './public/candles.js';
+import './public/indicators.js';
+import './public/alert-rules.js'; // alerts with `conds` (indicator alerts ...): evaluated in alerts-tech.js
+const { Prices: { plain }, AlertRules: R } = globalThis;
 
 export const COOLDOWN_MS = 60000; // a repeating alert notifies at most once a minute
 const NONE = Object.freeze([]);
@@ -26,7 +29,8 @@ export function arm(a, bid, now = Date.now()) {
 
 /* Fills in alerts saved by older versions ({ id, src, symbol, price, dir }), which were armed one-shot alerts */
 const upgrade = (a) => {
-  a.cond ??= 'cross'; a.repeat ??= false; a.status ??= 'active'; a.armed ??= !!a.dir;
+  if (!a.conds) { a.cond ??= 'cross'; a.repeat ??= false; a.armed ??= !!a.dir; }
+  a.status ??= 'active';
   a.armedAt ??= Date.now(); // saved by an older version: when it was last moved is unknown, so history counts from now
   a.name ??= ''; a.message ??= a.note ?? ''; delete a.note; // "note" was the one free-text field before name and message
   a.push ??= true; a.popup ??= true; a.sound ??= true; a.expires ??= null;
@@ -35,12 +39,17 @@ const upgrade = (a) => {
 
 /* TradingView's operator names and its default alert text ("EURUSD Crossing Up 1.10000") */
 export const OP = Object.freeze({ cross: 'Crossing', up: 'Crossing Up', down: 'Crossing Down' });
-export const describe = (a) => `${a.symbol} ${OP[a.cond] || OP.cross} ${plain(a.price)}`;
+export const describe = (a) => (a.conds ? R.describe(a) : `${a.symbol} ${OP[a.cond] || OP.cross} ${plain(a.price)}`);
 /* The text of a firing: the message with its {{placeholders}} filled in, or the default text. Unknown ones stay as typed. */
 export function render(a, ctx = {}) {
   const at = new Date(ctx.now ?? Date.now()).toISOString();
+  const b = ctx.bar, iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
   const v = { ticker: a.symbol, exchange: ctx.exchange ?? a.src, close: ctx.close, price: a.price, time: at, timenow: at };
-  return (a.message || describe(a)).replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) => (v[k] === undefined || v[k] === null ? m : typeof v[k] === 'number' ? plain(v[k]) : String(v[k])));
+  if (a.conds) Object.assign(v, { price: b?.close, open: b?.open, high: b?.high, low: b?.low, close: b?.close, volume: b?.volume, interval: ctx.interval, time: b ? iso(b.time * 1000) : undefined, timenow: iso(Date.now()) });
+  const plots = ctx.plots || [];
+  plots.slice(0, 20).forEach(([, x], i) => { v[`plot_${i}`] = x; });
+  const show = (m, x) => (x === undefined || x === null || x !== x ? m : typeof x === 'number' ? plain(+x.toPrecision(12)) : String(x));
+  return (a.message || describe(a)).replace(/\{\{\s*(?:(\w+)|plot\(\s*(["'])(.*?)\2\s*\))\s*\}\}/g, (m, k, q, name) => show(m, k ? v[k] : plots.find(([n]) => n === name)?.[1]));
 }
 
 /* A tick is about to change what an alert is waiting for. The history up to now may not have been checked yet (ticks
@@ -56,7 +65,7 @@ export function createAlertBook(initial = []) {
     if (s?.delete(a) && !s.size) by.delete(keyOf(a));
   };
   const index = (a) => {
-    if (a.status !== 'active') return unindex(a);
+    if (a.status !== 'active' || a.conds) return unindex(a); // technical alerts are not price levels: take() never sees them
     if (!by.has(keyOf(a))) by.set(keyOf(a), new Set());
     by.get(keyOf(a)).add(a);
   };
@@ -126,6 +135,7 @@ export function fields(body, now = Date.now()) {
   else if (body.note !== undefined) o.message = String(body.note).slice(0, 500); // older pages
   for (const k of ['push', 'popup', 'sound']) if (body[k] !== undefined) o[k] = !!body[k];
   if (body.expires !== undefined) o.expires = body.expires === null ? null : Number.isFinite(+body.expires) && +body.expires > now ? Math.round(+body.expires) : bad();
+  if (body.conds !== undefined) Object.assign(o, R.sanitize(body.conds, body.trigger));
   if (body.status !== undefined) o.status = ['active', 'paused'].includes(body.status) ? body.status : bad();
   return o;
 }

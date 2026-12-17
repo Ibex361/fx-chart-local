@@ -24,6 +24,7 @@ window.Ind = (() => {
     eyeOff: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.6A10 10 0 0 1 12 5.5c6.4 0 10 6.5 10 6.5a17 17 0 0 1-3.2 3.9M6.3 6.8A17 17 0 0 0 2 12s3.6 6.5 10 6.5a9.7 9.7 0 0 0 4.2-.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
     gear: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
     x: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    bell: '<svg viewBox="-0.9 -0.9 25.8 25.8" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21.36 12A9.8 9.8 0 1 0 11.56 21.8"/><path d="M11.56 5.8V12.2H7.3"/><path d="M0 5.8L4.9 0.7M23.1 5.3L18.2 0.7"/><path d="M18.7 14.2V24M13.8 19.1H23.6"/></svg>',
     search: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
     chev: '<svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>',
   };
@@ -256,7 +257,7 @@ window.Ind = (() => {
     }
     lastPrec = p2;
     if (M) { M.clean(); if (candles.length) M.cover(candles[0].time); }
-    legend();
+    legend(); window.Alerts?.sync();
   }
   function tick(from = candles.length - 1) { // a live tick or live bar: only the newest bar(s) change
     const L = candles.length - 1;
@@ -311,7 +312,8 @@ window.Ind = (() => {
     const act = el('span', 'ia');
     inst.eyeEl = ibtn('', ICON.eye, 'Hide', () => toggle(inst));
     const gear = ibtn('g', ICON.gear, 'Settings', () => openSettings(inst));
-    act.append(inst.eyeEl, gear, ibtn('', ICON.x, 'Remove', () => remove(inst)));
+    inst.bellEl = ibtn('', ICON.bell, 'Add alert', () => window.Alerts?.forIndicator(inst));
+    act.append(inst.eyeEl, gear, inst.bellEl, ibtn('', ICON.x, 'Remove', () => remove(inst)));
     row.append(inst.nameEl, iv, inst.note, act);
     inst.valsBox = iv; inst.row = row;
     return row;
@@ -336,7 +338,8 @@ window.Ind = (() => {
     const lb = inst.on ? 'Hide' : 'Show'; inst.eyeEl.title = lb; inst.eyeEl.setAttribute('aria-label', `${lb} ${I.titleOf(inst.def, inst.p)}`);
     inst.nameEl.textContent = S.indArgs ? I.titleOf(inst.def, inst.p) : inst.def.short;
     inst.nameEl.setAttribute('aria-label', `${I.titleOf(inst.def, inst.p)}: settings`);
-    values(inst); head();
+    const at = `Add alert on ${I.titleOf(inst.def, inst.p)}`; inst.bellEl.title = at; inst.bellEl.setAttribute('aria-label', at);
+    values(inst); head(); window.Alerts?.sync();
   }
   function head() { // a folding header once the main legend has three or more rows
     const ov = $('ind-ov'), n = ov.querySelectorAll('.ir').length;
@@ -379,7 +382,7 @@ window.Ind = (() => {
   function remove(inst) {
     destroy(inst);
     inst.row?.remove(); items.splice(items.indexOf(inst), 1);
-    head(); trim(); save();
+    head(); trim(); save(); window.Alerts?.sync();
     if (setD?.open && cur === inst) setD.close();
     if (listD?.open) drawList();
   }

@@ -92,7 +92,7 @@ const MAX_BACK = 120 * 86400000;
    bars(src, sym, toMs, count): the broker's M1 bars. shift(src, sym): see replay. found(alert, hit): notify.
    found's third argument: it was still active (holding its price stream). saved(): alerts changed and should be written. */
 export function createRecovery({ book, bars, found, saved, shift = () => 0, log = () => {}, now = Date.now }) {
-  const due = (a) => a.status === 'active' || (a.status === 'expired' && a.unchecked);
+  const due = (a) => !a.conds && (a.status === 'active' || (a.status === 'expired' && a.unchecked)); // technical alerts replay in alerts-tech.js
   const of = (src, sym) => book.list().filter((a) => a.src === src && a.symbol === sym && due(a));
   const busy = new Map(); // source -> promise: one pass per source at a time, so a slow broker holds up only itself
   const again = new Set(), failing = new Set();

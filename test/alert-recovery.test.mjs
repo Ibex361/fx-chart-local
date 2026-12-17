@@ -242,3 +242,81 @@ test('an alert that expired before the check still gets the bars from before the
   await r.rec.run();
   assert.equal(r.found.length, 1); assert.equal(r.book.get('a').status, 'triggered');
 });
+
+/* ---------- technical alerts (alerts-tech.js): the same promise, over indicator values ---------- */
+const { replay: replayTech, closes } = await import('../alerts-tech.js');
+const R = globalThis.AlertRules;
+const smaOp = (len) => ({ k: 'ind', id: 'sma', p: { len }, plot: 'ma' });
+const tech = (left, op, v, trigger = 'once', o = {}) => ({ id: 't', src: 'x', symbol: 'S', status: 'active', armedAt: T0 - SKEW_MS, ...R.sanitize([{ tf: 'M1', left, op, right: { k: 'value', v } }], trigger), ...o });
+const still = (m, p) => ({ time: (T0 + m * MIN) / 1000, open: p, high: p, low: p, close: p, volume: 4 });
+const history = (m1) => new Map([['M1', [...Array.from({ length: 30 }, (_, i) => still(i - 30, 10)), ...m1]]]);
+const rt = (a, m1, o = {}) => replayTech([a], history(m1), m1, { now: NOW, ...o });
+
+test('technical: a spike inside a minute that came and went is found', () => {
+  const m1 = [still(0, 10), { ...still(1, 10), high: 40 }, still(2, 10)];
+  const a = tech(smaOp(2), 'up', 20), found = rt(a, m1);
+  assert.equal(found.length, 1); assert.equal(found[0].at, T0 + MIN);
+  assert.equal(a.status, 'triggered');
+});
+
+test('technical: the indicator is judged, not the price', () => {
+  const m1 = [still(0, 10), { ...still(1, 10), high: 25 }, still(2, 10)]; // price passed 20, the 2-bar mean only reached 17.5
+  assert.equal(rt(tech(smaOp(2), 'up', 20), m1).length, 0);
+});
+
+test('technical: nothing from before the alert was set counts', () => {
+  const m1 = [{ ...still(0, 10), high: 90 }, still(1, 10)];
+  assert.equal(rt(tech({ k: 'price' }, 'gt', 50, 'once', { armedAt: T0 + 90000 }), m1).length, 0);
+});
+
+test('technical: closed bars are marked as replayed, and are not replayed again', () => {
+  const m1 = [still(0, 10), still(1, 10), still(2, 10)], a = tech({ k: 'price' }, 'gt', 50);
+  assert.equal(rt(a, m1).length, 0);
+  assert.equal(a.rs.seen, T0 + 3 * MIN);
+  assert.equal(rt(a, [{ ...still(1, 10), high: 90 }]).length, 0);
+});
+
+test('technical: a crossing across two passes is still one crossing', () => {
+  const a = tech({ k: 'price' }, 'up', 20);
+  assert.equal(rt(a, [still(0, 10), still(1, 19)]).length, 0);
+  assert.equal(rt(a, [still(0, 10), still(1, 19), still(2, 21)]).length, 1);
+});
+
+test('technical: a minute that is not final yet is left for later', () => {
+  const a = tech({ k: 'price' }, 'gt', 50);
+  assert.equal(rt(a, [{ ...still(0, 10), high: 90 }], { now: T0 + MIN + 5000 }).length, 0);
+  assert.ok(!a.rs?.seen);
+});
+
+test('technical: a firing the live ticks already reported is not reported again', () => {
+  const m1 = [{ ...still(0, 10), high: 90 }], a = tech({ k: 'price' }, 'gt', 50, 'minute', { firedAt: T0 + 20000, fires: [T0 + 20000] });
+  assert.equal(rt(a, m1).length, 0);
+});
+
+test('technical: a repeating alert is reported once per pass', () => {
+  const m1 = Array.from({ length: 30 }, (_, i) => still(i, 90)), a = tech({ k: 'price' }, 'gt', 50, 'minute');
+  assert.equal(rt(a, m1).length, 1);
+  assert.equal(a.status, 'active');
+  assert.equal(rt(a, m1).length, 0);
+});
+
+test('technical: an alert that expired while the server was off still reports what happened before that', () => {
+  const m1 = [{ ...still(0, 10), high: 90 }], a = tech({ k: 'price' }, 'gt', 50, 'once', { status: 'expired', unchecked: true, expires: T0 + 10 * MIN });
+  assert.equal(rt(a, m1).length, 1);
+  const b = tech({ k: 'price' }, 'gt', 50, 'once', { status: 'expired', unchecked: true, expires: T0 + 10 * MIN });
+  assert.equal(rt(b, [{ ...still(20, 10), high: 90 }]).length, 0);
+});
+
+test('technical: larger bars are rebuilt as they stood at that minute, never read from the finished bar', () => {
+  const m1 = [still(0, 10), still(1, 10), still(2, 10), still(3, 90), still(4, 90)];
+  const h = new Map([['M5', [{ time: (T0 - 5 * MIN) / 1000, open: 10, high: 10, low: 10, close: 10 }, { time: T0 / 1000, open: 10, high: 90, low: 10, close: 90 }]]]);
+  const a = { id: 't', src: 'x', symbol: 'S', status: 'active', armedAt: T0 - SKEW_MS, ...R.sanitize([{ tf: 'M5', left: { k: 'price' }, op: 'gt', right: { k: 'value', v: 50 } }], 'once') };
+  const found = replayTech([a], h, m1, { now: NOW });
+  assert.equal(found[0].at, T0 + 3 * MIN, 'not minute 0, although the finished M5 bar closed at 90');
+});
+
+test('technical: bar closes missed while the server was off are judged when it is back', () => {
+  const a = tech({ k: 'price' }, 'up', 20, 'close');
+  const found = closes(a, history([still(0, 10), still(1, 25), still(2, 25), still(3, 25)]), { now: NOW });
+  assert.equal(found.length, 1); assert.equal(found[0].at, T0 + 2 * MIN);
+});

@@ -19,6 +19,7 @@ import { createThrottle } from './backpressure.js';
 import { createAlertBook, createLog, arm, fields, render } from './alerts.js';
 import { createWatchFeed } from './watchfeed.js';
 import { createRecovery, when } from './alert-recovery.js';
+import { createTech, isTech, rearm as rearmTech } from './alerts-tech.js';
 import { createStore, dataDir, validBoard } from './datastore.js';
 import { createCalendar, FEED } from './calendar.js';
 import './public/watchlist.js'; // the list model, shared with the page: what is saved is what it can read
@@ -73,7 +74,7 @@ for (const make of [ctrader, deriv, oanda, capital, exness, ...BORROW_FROM.map((
     emitBar: (sym, tf, bar) => onBar(id, sym, tf, bar),
     base: (other) => use(other), // lets a composite source borrow another source (started on demand)
     peek: (other) => providers.get(other), // reads another source without starting it
-    status: (v) => { if (up.get(id) === v) return; up.set(id, v); if (v) { gate.poke(id); setTimeout(() => recovery.run(id), 1000).unref(); } broadcast({ status: v ? 'up' : 'down', src: id }); },
+    status: (v) => { if (up.get(id) === v) return; up.set(id, v); if (v) { gate.poke(id); setTimeout(() => { recovery.run(id); tech.wake(id); }, 1000).unref(); } broadcast({ status: v ? 'up' : 'down', src: id }); },
   });
   id = p.id;
   p = derive(cacheOf(id, p)); // after the cache: the base bars of a timeframe built here are cached like any other
@@ -131,6 +132,7 @@ function onTick(src, sym, b, a, ts, n) {
   for (const c of wss.clients) if (c.src === src && c.sym === sym) throttle.tick(c, m, text);
   feed.tick(src, sym, b);
   checkAlerts(src, sym, b, ts);
+  tech.tick(src, sym, b, ts, providers.get(src).tickVolume === false ? 0 : n ?? 1);
 }
 
 /* The broker's own live bar for one timeframe (a source that has them). Only clients showing that symbol and
@@ -192,10 +194,35 @@ const recovery = createRecovery({
     saveLog();
   },
 });
+/* Indicator alerts and the other technical alerts (alerts-tech.js): same book, log and notifications. */
+const tech = createTech({
+  book, log, saved: saveAlerts,
+  bars: async (src, sym, tf, to, count) => {
+    const p = await useReady(src);
+    if (!p.tfs.includes(tf)) throw fail(`${p.label} has no ${tf} timeframe`, 400);
+    return withPriority('low', () => p.bars(sym, tf, to, count));
+  },
+  shift: (src, sym) => { const q = src === 'deriv' && quotes.get(`${src}:${sym}`); return q && q.a > q.b ? (q.a - q.b) / 2 : 0; },
+  volume: (src) => providers.get(src)?.volume !== false,
+  changed: (a) => release(a.src, a.symbol), // it fired for the last time: stop holding its price stream
+  fire: (a, hit) => {
+    let text = render(a, { ...hit, now: hit.at, exchange: providers.get(a.src).label });
+    if (hit.late) text += ` (late: ${when(hit.at)})`;
+    if (a.status === 'throttled') text += ' — triggered too often and stopped';
+    log(`alert ${a.symbol} ${a.id}: ${hit.late ? "missed live, found in the broker's bars" : 'fired'}`);
+    if (a.push !== false) notifier.send(text, undefined, { title: `${a.name || 'Alert'}${hit.late ? ' (late)' : ''}` });
+    broadcast({ alert: a, text });
+    fired.add({ t: Date.now(), at: hit.at, late: hit.late || undefined, id: a.id, src: a.src, symbol: a.symbol, name: a.name, text });
+    setImmediate(saveLog); // after notifying: disk writes never delay an alert
+  },
+});
+setInterval(() => tech.pulse(), 1000).unref();
+
 let beat = Date.now(), checked = 0;
 setInterval(() => {
   const t = Date.now(), woke = t - beat > 30000;
   beat = t;
+  if (woke) tech.wake();
   if (!woke && t - checked < 60000) return;
   checked = t;
   recovery.run();
@@ -206,8 +233,14 @@ setInterval(() => {
   const gone = book.sweep();
   if (!gone.length) return;
   for (const a of gone) release(a.src, a.symbol);
+  tech.refresh();
   saveAlerts(); broadcast({ alerts: true });
 }, 30000).unref();
+
+function checkTfs(p, conds) {
+  for (const tf of globalThis.AlertRules.tfsOf(conds)) if (!p.tfs.includes(tf)) throw fail(`${p.label} has no ${globalThis.AlertRules.tfShort(tf)} interval`, 400);
+  if (p.volume === false && conds.some((c) => globalThis.AlertRules.operandsOf(c).some((o) => o.id === 'vwap'))) throw fail(`${p.label} has no volume, so VWAP cannot be calculated`, 400);
+}
 
 /* ---------- Watchlists (saved here, so every browser on the phone sees the same lists) ---------- */
 const WFILE = data.path('watchlists.json');
@@ -248,6 +281,7 @@ const page = readFileSync(here('./public/index.html'));
 const comparePage = readFileSync(here('./public/compare.html'));
 const candlesJs = readFileSync(here('./public/candles.js'));
 const alertsUi = readFileSync(here('./public/alerts-ui.js'));
+const alertRulesJs = readFileSync(here('./public/alert-rules.js'));
 const pickersJs = readFileSync(here('./public/pickers.js'));
 const gotoJs = readFileSync(here('./public/goto.js'));
 const replayJs = readFileSync(here('./public/replay.js'));
@@ -330,6 +364,8 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(candlesJs);
       case '/alerts-ui.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(alertsUi);
+      case '/alert-rules.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(alertRulesJs);
       case '/pickers.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(pickersJs);
       case '/multicell.js': case '/multichart.js': case '/multichart-ui.js':
@@ -410,19 +446,29 @@ const server = http.createServer(async (req, res) => {
         let changed;
         if (req.method === 'POST') {
           const body = await readBody(req), p = await useReady(body.src), n = norm(body.symbol), o = fields(body);
-          if (!o.price || !(await p.symbols()).includes(n)) throw fail('Bad alert', 400);
-          changed = book.add(arm({ id: randomUUID().slice(0, 8), src: p.id, symbol: n, cond: 'cross', created: Date.now(), ...o, status: 'active' }, quotes.get(`${p.id}:${n}`)?.b));
+          if (!(o.conds || o.price) || !(await p.symbols()).includes(n)) throw fail('Bad alert', 400);
+          if (o.conds) { checkTfs(p, o.conds); delete o.price; delete o.cond; delete o.repeat; }
+          const base = { id: randomUUID().slice(0, 8), src: p.id, symbol: n, created: Date.now() };
+          changed = book.add(o.conds ? rearmTech({ ...base, ...o, status: 'active' }) : arm({ ...base, cond: 'cross', ...o, status: 'active' }, quotes.get(`${p.id}:${n}`)?.b));
           retain(p.id, n);
         } else if (req.method === 'PATCH') {
           const o = fields(await readBody(req)), a = found(), was = a.status === 'active';
-          const rearm = (o.price !== undefined && o.price !== a.price) || (o.cond && o.cond !== a.cond) || (o.status === 'active' && !was);
-          const stopped = a.status === 'triggered' || a.status === 'expired';
-          const revive = o.status === 'active' ? !was : o.status === undefined && stopped && rearm; // moving a fired alert sets it again
+          if (o.conds) checkTfs(providers.get(a.src), o.conds);
+          const retyped = o.conds ? !isTech(a) : isTech(a) && o.price !== undefined; // a price alert became a technical one, or back
+          if (retyped && o.conds) for (const k of ['price', 'cond', 'repeat', 'dir', 'armed', 'seen', 'gap']) delete a[k];
+          if (retyped && !o.conds) for (const k of ['conds', 'trigger', 'closed', 'rs', 'fires', 'lastBar']) delete a[k];
+          if (o.conds) { delete o.price; delete o.cond; delete o.repeat; }
+          const rearmIt = retyped || (o.price !== undefined && o.price !== a.price) || (o.cond && o.cond !== a.cond)
+            || (o.conds && JSON.stringify([o.conds, o.trigger]) !== JSON.stringify([a.conds, a.trigger])) || (o.status === 'active' && !was);
+          const stopped = !['active', 'paused'].includes(a.status);
+          const revive = o.status === 'active' ? !was : o.status === undefined && stopped && rearmIt; // moving a fired alert sets it again
           if (revive) use(a.src);
           Object.assign(a, o);
           if (revive) a.status = 'active';
           if (a.status === 'active' && a.expires && a.expires <= Date.now()) a.expires = null; // restarted after it expired: open-ended
-          if (rearm || revive) { arm(a, quote(a)); delete a.firedAt; }
+          if (rearmIt || revive) {
+            if (isTech(a)) { rearmTech(a); tech.reset(a.id); } else { arm(a, quote(a)); delete a.firedAt; }
+          }
           book.reindex(a);
           if (!was && a.status === 'active') retain(a.src, a.symbol);
           if (was && a.status !== 'active') release(a.src, a.symbol);
@@ -431,8 +477,8 @@ const server = http.createServer(async (req, res) => {
           changed = book.remove(found().id);
           if (changed.status === 'active') release(changed.src, changed.symbol);
         }
-        if (changed) { saveAlerts(); broadcast({ alerts: true }); }
-        return json(res, 200, book.list().map((a) => ({ ...a, bid: quote(a) })));
+        if (changed) { tech.refresh(); saveAlerts(); broadcast({ alerts: true }); }
+        return json(res, 200, book.list().map(({ rs, fires, ...a }) => ({ ...a, bid: quote(a) })));
       }
       default:
         return json(res, 404, { error: 'Not found' });
