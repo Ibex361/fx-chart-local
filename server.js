@@ -249,6 +249,7 @@ const comparePage = readFileSync(here('./public/compare.html'));
 const candlesJs = readFileSync(here('./public/candles.js'));
 const alertsUi = readFileSync(here('./public/alerts-ui.js'));
 const pickersJs = readFileSync(here('./public/pickers.js'));
+const gotoJs = readFileSync(here('./public/goto.js'));
 const indicatorsJs = readFileSync(here('./public/indicators.js'));
 const indicatorsUi = readFileSync(here('./public/indicators-ui.js'));
 const mtfJs = readFileSync(here('./public/mtf.js'));
@@ -328,6 +329,8 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(alertsUi);
       case '/pickers.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(pickersJs);
+      case '/goto.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(gotoJs);
       case '/indicators.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(indicatorsJs);
       case '/colorpicker.js':

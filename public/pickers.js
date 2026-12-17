@@ -40,6 +40,7 @@
     star: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 3.6l2.5 5.3 5.8.7-4.3 4 1.1 5.7L12 16.4 6.9 19.3 8 13.6 3.7 9.6l5.8-.7z"/></svg>',
     search: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
     plus: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    calendar: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6h14v14H5zM5 10h14M9 4v4M15 4v4"/></svg>',
     check: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     close: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   };
@@ -64,7 +65,8 @@
   function openTf() {
     const have = A.tfs();
     if (!tfd) {
-      tfd = sheet('tf-dlg', 'tf', `<div class="sh-h"><b>Interval</b><button class="x" data-x aria-label="Close">${ICON.close}</button></div><div class="sh-b" id="tf-b"></div>`);
+      tfd = sheet('tf-dlg', 'tf', `<div class="sh-h"><b>Interval</b><button class="x" data-x aria-label="Close">${ICON.close}</button></div><div class="sh-b" id="tf-b"></div><button class="tf-go">${ICON.calendar}<span>Go to…</span><kbd>Alt + G</kbd></button>`);
+      tfd.querySelector('.tf-go').onclick = () => { tfd.close(); window.GoTo.open(); };
       tfd.querySelector('[data-x]').onclick = () => tfd.close();
       tfd.addEventListener('keydown', (e) => { // arrows move between tiles
         const h = { ArrowLeft: -1, ArrowRight: 1 }[e.key], v = { ArrowUp: -1, ArrowDown: 1 }[e.key];

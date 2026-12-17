@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 42,
+    "revision": 43,
     "updated": "2026-12-16",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -309,6 +309,13 @@
       "title": "Economic events: upcoming High-impact only, from a saved weekly feed",
       "decision": "calendar.js reads ForexFactory's weekly JSON export (no key) at most hourly, on a page request, and saves it in DATA_DIR/calendar.json. It limits downloads to about 2 per 5 minutes per IP, so the page never calls it; a download replaces its own range, a failure keeps what is saved. Only High-impact, upcoming events of the symbol's currencies are drawn (public/events.js, events-ui.js) as TradingView's circled flags along the bottom: a flag for one event, a count for several on one bar, pushed 19px apart and merged only when bars nearly coincide. A tap opens the Economic events card. Actual is not in the feed, so it shows a dash. Settings > Events > Economic events switches it off.",
       "rationale": "Matches TradingView's Android app, measured from screenshots; the feed is the only free source with forecasts. Tests: test/events.test.mjs."
+    },
+    "go_to_date": {
+      "since_revision": 43,
+      "status": "active",
+      "title": "Go to imitates TradingView",
+      "decision": "public/goto.js: Date and Custom range, from the Interval dialog or Alt+G. Older bars load until the date (100 pages per jump). Missing bar: the next one. Before history: first bar tagged.",
+      "rationale": "User requirement: 1:1 with TradingView. Tests: test/goto.test.mjs."
     }
   }
 }
