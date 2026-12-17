@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 44,
+    "revision": 45,
     "updated": "2026-12-17",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -323,6 +323,13 @@
       "title": "Bar Replay imitates TradingView",
       "decision": "Engine in public/replay.js (pure), page part in public/replay-ui.js. While replay is on, `candles` holds only revealed bars and the future stays in the engine; live ticks, syncs and saved bars are off. A completed bar is always the broker's own. Anything new that reads prices or other data must not see past Replay.clock(). No new alerts during replay. Replay Trading results are not saved. The control bar is the one exception to chart_layout, shown only while replay is open.",
       "rationale": "User requirement: 1:1 with TradingView. Behavior from TradingView's help centre; Advanced Charts has no Bar Replay. Tests: test/replay.test.mjs."
+    },
+    "multichart": {
+      "since_revision": 45,
+      "status": "active",
+      "title": "Multi-chart follows TradingView's Trading Platform layouts; the engine is pure",
+      "decision": "Layout ids, sizes, borders, maximise, Tab, sync rules and time mapping live in public/multichart.js (pure, globalThis.Multi); docs/MULTICHART-RESEARCH.md lists the sources and open points. At most 8 charts. Sync in layout: Symbol, Interval, Crosshair, Time, Date range; symbol and interval also by group. Drawings need no sync switch: a board is already shared by its timeframes (drawing_boards). Alerts and watchlists stay outside the layout. Chart 1 is the page itself; charts 2-8 are frames of the same page (/?cell=N), so every chart has the full feature set and its own socket. public/multicell.js loads first and keeps each chart's symbol, indicators, appearance, scale and replay under its own localStorage keys (frames: in this browser only, not server-synced); public/multichart-ui.js holds the on-screen part. Do not guess behaviour the research marks open; ask for TradingView screenshots.",
+      "rationale": "User requirement: 1:1 with TradingView, from real research. Advanced Charts has no multi-chart; Trading Platform docs and the help centre are the sources. Tests: test/multichart.test.mjs."
     }
   }
 }

@@ -14,13 +14,15 @@
   const SYNC = ['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs'];
   const isDr = (k) => /^dr:[A-Z0-9_]{1,30}\.[A-Z0-9]{1,40}$/.test(k);
   const isOld = (k) => k === 'drclaim' || /^dr:[A-Z0-9]{1,40}$/.test(k); // left by versions that shared one set across sources
-  const synced = (k) => SYNC.includes(k) || isDr(k);
+  const isSynced = (k) => SYNC.includes(k) || isDr(k);
   const DIRTY = 'sync.dirty';
 
-  function create({ ls, keys = () => [], request, beacon, boot, from, hidden = () => false, onError = () => {}, onRemote = () => {}, delay = 300, retry = 5000 }) {
+  function create({ ls, keys = () => [], request, beacon, boot, from, skip = [], hidden = () => false, onError = () => {}, onRemote = () => {}, delay = 300, retry = 5000 }) {
     const get = (k) => { try { return ls.getItem(k); } catch { return null; } };
     const put = (k, s) => { try { ls.setItem(k, s); return true; } catch { return false; } };
     const read = (k, d) => { try { return JSON.parse(get(k)) ?? d; } catch { return d; } };
+    const shared = SYNC.filter((k) => !skip.includes(k)); // a chart frame of a layout keeps its own copy of the skipped ones
+    const synced = (k) => isSynced(k) && !skip.includes(k);
     const dirty = new Set(read(DIRTY, []));
     const saveDirty = () => put(DIRTY, JSON.stringify([...dirty]));
     const pending = new Set(); // keys waiting for their request
@@ -76,7 +78,7 @@
       saveDirty();
       const data = boot && boot.data && typeof boot.data === 'object' ? boot.data : null;
       if (!data) { for (const k of dirty) queue(k); return; } // the server did not answer: keep working from the cache
-      for (const k of SYNC) {
+      for (const k of shared) {
         if (dirty.has(k)) queue(k);
         else if (k in data) put(k, JSON.stringify(data[k]));
         else if (get(k) !== null) queue(k);
@@ -132,7 +134,7 @@
         try {
           const r = await request('/api/store/settings');
           const changed = [];
-          for (const k of SYNC) {
+          for (const k of shared) {
             if (dirty.has(k) || pending.has(k) || !r || !r.data || !(k in r.data)) continue;
             const s = JSON.stringify(r.data[k]);
             if (get(k) !== s) { put(k, s); changed.push(k); }
@@ -159,7 +161,7 @@
   const mem = new Map(); // when the browser refuses localStorage (private mode, blocked site data) the page still works until it is closed
   const ls = (() => { try { localStorage.getItem('x'); return localStorage; } catch { return { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) }; } })();
   const store = create({
-    ls, request, from: me, boot: window.__SET, keys: () => { try { return Object.keys(ls); } catch { return []; } }, hidden: () => document.hidden,
+    ls, request, from: me, boot: window.__SET, skip: window.__CELL ? ['ap', 'ind', 'asc'] : [], keys: () => { try { return Object.keys(ls); } catch { return []; } }, hidden: () => document.hidden,
     beacon: (url, text) => navigator.sendBeacon && navigator.sendBeacon(url, new Blob([text], { type: 'text/plain' })),
     onError: () => { if (!warned && window.toast) { warned = true; window.toast('Could not save to the server; will keep trying'); } },
     onRemote: (what, x) => {

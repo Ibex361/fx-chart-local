@@ -259,6 +259,13 @@ diff.py                compares two revisions of chart_project_rules_and_context
 chart_project_rules_and_context.json   standing rules and decisions for feature work
 ```
 
+## Multiple charts
+Tools → **Select layout**: up to 8 charts. Tap a chart to make it active; the tools, watchlist and alerts list act on it.
+- Drag a border to resize (Shift: every border on that line), double-click it to reset. Alt+Enter, Alt+click or the Maximize button fills the screen with one chart; Tab moves to the next.
+- **Sync in layout:** Symbol, Interval, Crosshair, Time, Date range. Colour groups limit symbol and interval sync to charts of the same colour.
+- Drawings are shared by charts on the same source and symbol. Indicators and chart settings are per chart (**Apply chart settings to all** copies them).
+- Charts 2-8 keep their indicators, settings and symbol in this browser only. Bar Replay runs on one chart at a time and is not synced.
+
 ## Economic events
 
 Upcoming High-impact events for the symbol's currencies are drawn along the bottom of the chart, as on TradingView: a flag for one event, a number for several on the same candle. Tap a marker for the name, time, forecast and prior value. Past events are not shown.

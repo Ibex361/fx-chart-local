@@ -196,6 +196,7 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
   </div>
 </div>
 <div id="toast"></div>
+<script src="/multicell.js"></script>
 <script src="/lw.js"></script>
 <script src="/prices.js"></script>
 <script src="/candles.js"></script>
@@ -565,7 +566,7 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.b !== undefined) { if (m.src === st.src && m.s === st.sym) { Legend.quoted(m); apply(m); window.Appear?.quote(m); } }
     else if (m.bar) { if (m.src === st.src && m.s === st.sym && m.tf === st.tf) applyBar(m.bar); }
-    else if (m.alert) { if (window.Alerts) window.Alerts.fired(m); else toast('🔔 ' + m.text); }
+    else if (m.alert) { if (window.__CELL) window.Alerts?.refresh(); /* the top page announces it once */ else if (window.Alerts) window.Alerts.fired(m); else toast('🔔 ' + m.text); }
     else if (m.alerts) window.Alerts?.refresh();
     else if (m.q) window.Watch?.quotes(m.q);
     else if (m.watching) window.Watch?.watching(m.watching);
@@ -728,5 +729,7 @@ connect();
 <script src="/watchlist-ui.js"></script>
 <script src="/events.js"></script>
 <script src="/events-ui.js"></script>
+<script src="/multichart.js"></script>
+<script src="/multichart-ui.js"></script>
 </body>
 </html>
