@@ -14,6 +14,7 @@ import { derive } from './providers/derive.js';
 import { r2FromEnv } from './r2.js';
 import { createBarCache } from './barcache.js';
 import { createGate, createLast } from './startup.js';
+import { createDigits } from './digits.js';
 import { createNotifier } from './notify.js';
 import { createThrottle } from './backpressure.js';
 import { createAlertBook, createLog, arm, fields, render } from './alerts.js';
@@ -258,20 +259,7 @@ const feed = createWatchFeed({
   send: (c, o) => c.readyState === WebSocket.OPEN && c.bufferedAmount < 16384 && (c.send(JSON.stringify(o)), true),
 });
 
-/* A symbol's own price decimals from its source, or null: the source does not say, the answer failed, or it is later
-   than DIGITS_MS (the source keeps it, so the next request has it; the page reads decimals from the bars meanwhile).
-   Never makes the bars wait. A failure is logged once per symbol. */
-const DIGITS_MS = 4000, digitsLogged = new Set();
-function digitsFor(p, sym) {
-  if (!p.digits) return Promise.resolve(null);
-  let t;
-  const late = new Promise((ok) => { t = setTimeout(() => ok(null), DIGITS_MS); });
-  const ask = Promise.resolve().then(() => p.digits(sym)).catch((e) => {
-    if (!digitsLogged.has(`${p.id}:${sym}`)) { digitsLogged.add(`${p.id}:${sym}`); log(`[${p.id}] decimals of ${sym} unknown: ${e.message}`); }
-    return null;
-  });
-  return Promise.race([ask, late]).then((d) => { clearTimeout(t); return Number.isInteger(d) ? d : null; });
-}
+const digits = createDigits({ log }); // a symbol's own price decimals for /api/bars (digits.js)
 
 /* Economic events for the chart (calendar.js). CALENDAR_URL replaces the feed, for testing. */
 const calendar = createCalendar({ file: data.path('calendar.json'), write: data.writeAtomic, url: env.CALENDAR_URL || FEED, log });
@@ -431,9 +419,7 @@ const server = http.createServer(async (req, res) => {
         const count = Math.min(+q.get('count') || 1000, 5000), to = +q.get('to') || Date.now();
         // pri=low (older bars) queues behind what the chart is waiting on, for sources that pace their requests
         return json(res, 200, await withPriority(q.get('pri'), async () => {
-          const d = digitsFor(p, sym); // asked alongside the bars; never makes them wait more than DIGITS_MS
-          const bars = await p.bars(sym, tf, to, count);
-          return { bars, digits: await d };
+          return digits.withBars(p, sym, () => p.bars(sym, tf, to, count)); // decimals never make the bars wait (digits.js)
         }));
       }
       case '/api/alerts': {

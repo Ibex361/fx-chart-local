@@ -224,6 +224,7 @@ export default function exness({ env, emit, status, log }) {
     ready: () => ready,
     async symbols() { need(); return [...map.keys()].sort(); },
     digits: (sym) => (ready && map.has(sym) ? digitsOf(map.get(sym)) : null),
+    digitsPaced: true, // the decimals share the candles' request lane: asked after the bars, never in front of them (digits.js)
     bars(sym, tf, to, count) {
       need();
       const latest = to >= Date.now() - 5000, k = `${sym}|${tf}|${count}|${latest ? 'latest' : to}`, hit = recent.get(k);

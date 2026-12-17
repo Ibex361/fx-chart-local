@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 48,
+    "revision": 49,
     "updated": "2026-12-17",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -286,8 +286,8 @@
       "since_revision": 39,
       "status": "active",
       "title": "Price decimals come from the broker",
-      "decision": "Sources give a symbol's decimals through digits(sym), sent as `digits` with /api/bars without delaying the bars. public/prices.js is the one place for decimals and price text: reading them from the bars is only the fallback, and prices are never written in exponent form.",
-      "rationale": "Guessing from recent closes, capped at 5, showed very small prices wrongly."
+      "decision": "Sources give a symbol's decimals through digits(sym), sent as `digits` with /api/bars without delaying the bars (digits.js). A source whose digits share the candles' request lane (digitsPaced: Exness) is asked after the bars at low priority and never waited for: the first open reads decimals from the bars, the next response carries them. public/prices.js is the one place for decimals and price text: reading them from the bars is only the fallback, and prices are never written in exponent form.",
+      "rationale": "Guessing from recent closes, capped at 5, showed very small prices wrongly. Asked in front of the bars' second page, the Exness request cost every first open one 400 ms lane slot. Tests: test/digits.test.mjs."
     },
     "built_timeframes": {
       "since_revision": 40,

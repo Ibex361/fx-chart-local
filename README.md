@@ -242,6 +242,7 @@ alerts.js              the price alerts, indexed by source and symbol
 alert-recovery.js      checks alerts against the broker's M1 bars for crossings the ticks missed
 public/alerts-ui.js    alerts panel, editor and drag handles
 startup.js             fast start: holds requests until a source is ready; remembers the last source and symbol
+digits.js              a symbol's price decimals for /api/bars: never makes the bars wait (Exness: asked after them)
 backpressure.js        keeps a slow browser connection from queueing prices in memory (latest price, counts added up)
 providers/lane.js      paced request lane with two priorities (used by Exness)
 r2.js                  minimal Cloudflare R2 client (S3 API, Signature V4, no SDK)
