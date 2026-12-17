@@ -20,6 +20,7 @@ window.Replay = (() => {
   let playing = false, busy = false, run = 0; // run: bumped whenever in-flight work stops being wanted
   let T = 0, future = [], cursor = 0, ended = false, feeding = null;
   let subs = { tf: '', bars: [], cursor: 0 };
+  let shown = null; // the source, symbol and timeframe being replayed (st may already name the next chart when replay is dropped)
   let timer = 0, due = 0;
   let acct = R.account();
   const pref = { speed: 1, interval: '', qty: 0, capital: 100000, commission: 0, panel: true, ...read_('rp', {}) };
@@ -99,7 +100,7 @@ window.Replay = (() => {
   /* ---------- entering a point in time ---------- */
   function adoptView(bars, fut, t, cur_, done, range) {
     run++; gen++; feeding = null; subs = { tf: '', bars: [], cursor: 0 };
-    on = true; synced = true; T = t; future = fut; cursor = cur_; ended = done;
+    on = true; synced = true; T = t; shown = { src: st.src, sym: st.sym, tf: st.tf }; future = fut; cursor = cur_; ended = done;
     candles = bars; exhausted = false;
     known = Prices.valid(known); dataPrec = Prices.pick(known, bars); setPrecision();
     paint(); window.Econ?.settings(); window.Appear?.lines();
@@ -285,7 +286,7 @@ window.Replay = (() => {
 
   /* ---------- session: closing the panel keeps the place ---------- */
   let saveT = 0;
-  const saveSession = () => { if (on) write_('rp.session', { src: st.src, sym: st.sym, tf: st.tf, T }); };
+  const saveSession = () => { if (on) write_('rp.session', { ...shown, T }); };
   const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(saveSession, 800); };
   addEventListener('pagehide', saveSession);
 
@@ -469,7 +470,7 @@ window.Replay = (() => {
   function build() {
     const style = el('style');
     style.textContent = `
-#rp-bar{--rp-bg:#000;--rp-fg:#dbdbdb;--rp-off:#434343;--rp-on:#282828;--rp-ln:#1f1f1f;position:relative;flex:none;display:flex;align-items:center;gap:2px;height:52px;padding:0 8px;background:var(--rp-bg);color:var(--rp-fg);border-top:1px solid var(--rp-ln);user-select:none;-webkit-user-select:none}
+#rp-bar{--rp-bg:#000;--rp-fg:#dbdbdb;--rp-off:#434343;--rp-on:#282828;--rp-ln:#1f1f1f;position:relative;flex:none;display:flex;align-items:center;gap:2px;height:52px;padding:0 8px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;background:var(--rp-bg);color:var(--rp-fg);border-top:1px solid var(--rp-ln);user-select:none;-webkit-user-select:none}
 body:has(#wrap.light) #rp-bar{--rp-bg:#fff;--rp-fg:#0f0f0f;--rp-off:#c4c4c4;--rp-on:#ebebeb;--rp-ln:#e0e3eb}
 #rp-bar button{position:relative;display:grid;place-items:center;flex:none;min-width:40px;height:40px;padding:0;border:0;border-radius:6px;background:none;color:inherit;font:400 17px -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #rp-bar button[data-k=speed],#rp-bar button[data-k=interval]{padding:0 4px}
@@ -478,7 +479,7 @@ body:has(#wrap.light) #rp-bar{--rp-bg:#fff;--rp-fg:#0f0f0f;--rp-off:#c4c4c4;--rp
 #rp-bar button:disabled{color:var(--rp-off);cursor:default}
 #rp-bar button:focus-visible,.rp-ui button:focus-visible,#rp-btn:focus-visible{outline:2px solid #2962ff;outline-offset:-2px}
 #rp-bar .sp{flex:1}
-#rp-bar.busy::after{content:'';position:absolute;left:0;top:-1px;height:2px;width:30%;background:#2962ff;animation:rp-busy 1s ease-in-out infinite alternate}
+#rp-bar.busy::after{content:'';position:absolute;left:0;top:0;height:2px;width:30%;background:#2962ff;animation:rp-busy 1s ease-in-out infinite alternate}
 @keyframes rp-busy{to{left:70%}}
 @media (max-width:359px){#rp-bar{gap:0;padding:0 2px}#rp-bar button{min-width:37px}}
 .rp-menu{position:fixed;z-index:30;min-width:128px;max-height:min(420px,70dvh);overflow-y:auto;padding:6px 0;border-radius:8px;background:#1f1f1f;color:#dbdbdb;box-shadow:0 2px 12px #000a;font:400 15px -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif}

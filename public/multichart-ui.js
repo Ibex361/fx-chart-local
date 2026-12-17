@@ -10,7 +10,7 @@
   const choose = App.choose;
 
   D.head.append(el('style', '', `
-#ml{position:relative;flex:1;min-width:0;min-height:0;z-index:0;isolation:isolate}#ml>#wrap{position:absolute;inset:0}
+#ml{position:relative;flex:1;min-width:0;min-height:0;z-index:0;isolation:isolate}#ml>#ml-main{position:absolute;inset:0;display:flex;flex-direction:column}
 .ml-multi #ml{background:#2e2e2e}
 #ml iframe{position:absolute;border:0;background:#0f0f0f;visibility:visible}
 .ml-drag #ml iframe{pointer-events:none}
@@ -27,7 +27,7 @@
 .ml-narrow #srcbtn,.ml-narrow #srcbtn~.lg-sep,.ml-narrow #tfbtn+.lg-sep,.ml-narrow #l-pill,.ml-narrow .lg-logo{display:none}.ml-narrow .lg-title{margin-left:0}
 .ml-cell #ap,.ml-cell #wl{display:none!important}
 .ml-cell.ml-expanded,.ml-cell.ml-expanded body{background:transparent}
-.ml-expanded #ml>#wrap{position:fixed;inset:auto;left:var(--ml-x);top:var(--ml-y);width:var(--ml-w);height:var(--ml-h)}
+.ml-expanded #ml>#ml-main{position:fixed;inset:auto;left:var(--ml-x);top:var(--ml-y);width:var(--ml-w);height:var(--ml-h)}
 .ml-narrow #tools{flex-direction:column}.ml-narrow #more{display:grid}.ml-narrow #tools-l{display:none;flex-direction:column}.ml-narrow #tools.open #tools-l{display:flex}
 #ml-dlg .sh-b{overflow-y:auto;min-height:0}
 .ml-row{display:flex;gap:6px;align-items:center;margin-bottom:6px}.ml-row>b{width:14px;color:var(--mut)}.ml-row>div{display:flex;flex-wrap:wrap;gap:4px}
@@ -37,7 +37,10 @@
 .ml-act{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}`));
 
   const area = el('div'); area.id = 'ml';
-  $('wrap').before(area); area.append($('wrap'));
+  /* This page's own chart is placed as a slot, not as #wrap itself: what docks under the chart (the Bar Replay bar, added
+     with wrap.after) must take its height from the chart and move with it. */
+  const slot = el('div'); slot.id = 'ml-main';
+  $('wrap').before(area); area.append(slot); slot.append($('wrap'));
 
   /* ---------- this page as a cell ---------- */
   let mine = false; // the crosshair is being moved by this page's own pointer
@@ -78,7 +81,7 @@
   chart.subscribeClick((p) => { if (p.time != null && p.point && !window.Draw?.state().tool) hub().time(N, p.time, p.point.x / chart.timeScale().width()); });
 
   D.addEventListener('pointerdown', (e) => {
-    if (N || e.target.closest?.('#wrap')) hub().activate(N); // the layout menu and side panels belong to no chart
+    if (N || e.target.closest?.('#ml-main')) hub().activate(N); // the layout menu and side panels belong to no chart
     if (e.altKey && e.target.closest?.('#chart')) { e.stopPropagation(); hub().max(N); }
   }, true);
   D.addEventListener('keydown', (e) => {
@@ -123,7 +126,7 @@
   const n = () => M.count(state.layout);
   const GROUPS = ['', '🔴', '🟠', '🟡', '🟢', '🔵', '🟣'];
   const DOT = { '🔴': '#f23645', '🟠': '#ff9800', '🟡': '#fdd835', '🟢': '#089981', '🔵': '#2962ff', '🟣': '#9c27b0' };
-  const narrow = (i) => (i ? frames[i] : $('wrap')).offsetWidth <= 320;
+  const narrow = (i) => (i ? frames[i] : slot).offsetWidth <= 320;
   const live = () => cells.slice(0, n()).map((c, i) => [c, i]).filter(([c]) => c);
 
   /* A new chart starts as a copy of chart 1's symbol and indicators (not its appearance), as on TradingView. */
@@ -150,7 +153,7 @@
     }
     const W = area.clientWidth, H = area.clientHeight, rects = M.view(state.layout, state.sizes, maxed);
     for (let i = 0; i < 8; i++) {
-      const node = i ? frames[i] : $('wrap'), r = rects[i];
+      const node = i ? frames[i] : slot, r = rects[i];
       if (!node) { marks[i]?.remove(); marks[i] = null; continue; }
       const b = r ? M.box(r, W, H, multi && maxed === null ? 4 : 0) : null;
       if (expanded !== i || !i) {
