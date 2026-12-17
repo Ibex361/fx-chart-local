@@ -55,9 +55,21 @@ window.Ind = (() => {
     if (inst && other(inst) && c.tfs.includes(inst.p.tf)) {
       const r = mtf().get(inst.p.tf);
       if (r) c.mtf = { bars: r.bars, span: r.span, end: (t) => t + Candles.spanOf(inst.p.tf, t), ready: r.ready, err: r.err, from: r.dirty };
+      if (r && window.Replay?.on()) Object.assign(c.mtf, past(inst.p.tf, r.bars, c.mtf.end));
     }
+    if (window.Replay?.on()) c.now = Replay.clock();
     return c;
   };
+  /* Bar Replay: the other timeframe as it was at the replay clock, so nothing from after it reaches an indicator. */
+  const pasts = new Map();
+  function past(tf, src, end) {
+    const T = Replay.clock(), m = pasts.get(tf);
+    if (m && m.src === src && m.n === src.length && m.T === T && m.c === candles) return m.out;
+    const bars = ReplayCore.asOf(src, T, end, candles);
+    const out = { bars, from: m && m.src === src && m.n === src.length && m.c === candles && T > m.T ? Math.max(0, m.out.bars.length - 1) : 0 };
+    pasts.set(tf, { src, n: src.length, T, c: candles, out });
+    return out;
+  }
   const nth = (inst) => items.filter((x) => x.type === inst.type).indexOf(inst);
   const sig = (inst) => I.plotsOf(inst.def, inst.p).map((x) => x.k).join() + '|' + I.fillsOf(inst.def, inst.p).map((x) => x.k).join();
   const guard = (fn) => { try { fn(); } catch (e) { console.error('indicator', e); } }; // a faulty indicator never takes the chart down

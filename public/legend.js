@@ -83,7 +83,7 @@
     put($('l-title'), title); put($('tfb-v'), tfLabel(st.tf)); put($('l-src'), src);
 
     const i = indexAt(candles, hover);
-    const r = row({ bars: candles, i, ref: synced ? dayRef()?.close ?? null : null, lastDay: S.lastDay, barChange: S.barChange && synced });
+    const r = row({ bars: candles, i, ref: synced ? dayRef()?.close ?? null : null, lastDay: S.lastDay && !window.Replay?.on(), barChange: S.barChange && synced });
     borrowed = candles[i]?.x || 0;
     api.status();
     const vals = $('l-vals');

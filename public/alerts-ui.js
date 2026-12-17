@@ -248,6 +248,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   function edit(a, price) {
     const last = candles[candles.length - 1]?.close, p = a ? a.price : price ?? last;
     if (!(p > 0)) return toast('Wait for the chart to load');
+    if (!a && window.Replay?.on()) return toast('Alerts can\u2019t be created during Bar Replay');
     closeMenu();
     const t = a || { src: st.src, symbol: key(st.sym), cond: 'cross', repeat: false, name: '', message: '', push: true, popup: true, sound: true, expires: null };
     dlg.querySelector('h2').textContent = `${a ? 'Edit' : 'Create'} alert on ${t.symbol}`;
@@ -421,7 +422,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
      Read on the window in the capture phase: a drawing under the finger takes the touch for itself (it stops the event
      before the chart sees it), but never before these listeners, so the + and the menu work over any drawing. */
   let plusT = 0;
-  const skip = (t) => !!t?.closest?.('.al-ui, .dw-ui, .ev-ui, #tools, #legend button, #l-pop, #jl, #sc, #ap, dialog, #al-pops');
+  const skip = (t) => !!t?.closest?.('.al-ui, .dw-ui, .rp-ui, .ev-ui, #tools, #legend button, #l-pop, #jl, #sc, #ap, dialog, #al-pops');
   const at = (cx, cy) => { const r = layer.getBoundingClientRect(), z = chart.paneSize(); return { x: cx - r.left, y: cy - r.top, w: z.width, h: z.height }; };
   let crossOn = false;
   /* TradingView puts the crosshair where a finger taps and the + beside its price label: the chart's own crosshair does it,
@@ -436,7 +437,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     });
   }
   function showPlus(y, hideAfter, x) {
-    if (!candles.length) return;
+    if (!candles.length || window.Replay?.on() || window.Replay?.selecting()) return; // as TradingView: no new alerts during Bar Replay
     const price = cs.coordinateToPrice(y);
     if (!(price > 0)) return;
     plus.dataset.price = price.toFixed(dataPrec);
@@ -453,7 +454,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   };
   function chartMenu(cx, cy) {
     const { y } = at(cx, cy), price = cs.coordinateToPrice(y);
-    if (!(price > 0) || !candles.length) return;
+    if (!(price > 0) || !candles.length || window.Replay?.on() || window.Replay?.selecting()) return;
     menu([addItem(price.toFixed(dataPrec))], cx, cy);
   }
 

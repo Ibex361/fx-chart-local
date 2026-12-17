@@ -252,7 +252,7 @@ const CD_GRACE = 5; // s past the end that still read 00:00, while the next tick
 function cdCalc() {
   const L = candles.length - 1;
   CD.on = false;
-  if (L < 0 || !synced || document.hidden || !S.countdown || !S.symbolLabel) return;
+  if (L < 0 || !synced || document.hidden || !S.countdown || !S.symbolLabel || window.Replay?.on()) return;
   const left = Candles.closesIn(candles, Candles.spanOf(st.tf, candles[L].time), Date.now() / 1000);
   if (left === null || left < -CD_GRACE) return;
   const fs = chart.options().layout.fontSize || 12, off = Math.round((fs * 17) / 12); // a tag is fontSize + 2 x 2.5/12 fontSize high
@@ -356,7 +356,7 @@ function learn(d) {
 const FIXED = 14400, SYNC_MS = 30000, FAST_MS = 5000, SETTLE_S = 20; // SETTLE_S: how long after a close the broker's volume may still lag
 let lastTickAt = 0;
 function apply(m) { // live tick -> forming bar (cheap); drawing is batched per frame
-  if (!candles.length || !synced) return;
+  if (!candles.length || !synced || window.Replay?.on()) return; // in Bar Replay the chart shows the past: live prices stay out
   const span = TFS[st.tf], r = Candles.tick(candles, Candles.spanOf(st.tf, candles[candles.length - 1].time), span <= FIXED, m.t / 1000, m.b, countTicks ? m.n ?? 1 : 0);
   if (r === Candles.NONE) return;
   lastTickAt = Date.now(); saveDirty = true;
@@ -370,7 +370,7 @@ function apply(m) { // live tick -> forming bar (cheap); drawing is batched per 
 /* The broker's own live bar (cTrader): fixes the open / high / low of the forming bar, or of the one just closed
    (rules in Candles.liveBar). Volume and close are left to the ticks and the sync. */
 function applyBar(b) {
-  if (!candles.length || !synced || Candles.liveBar(candles, b) === Candles.NONE) return; // saved bars stay untouched until the broker's newest are merged
+  if (!candles.length || !synced || window.Replay?.on() || Candles.liveBar(candles, b) === Candles.NONE) return; // saved bars stay untouched until the broker's newest are merged
   const L = candles.length - 1, prev = candles[L].time !== b.time;
   if (prev) cs.update(candlePt(L - 1), true); // the closed bar before the forming one changed (true: not the newest point)
   window.Ind?.tick(prev ? L - 1 : L);
@@ -393,7 +393,7 @@ function flush() {
    The last price is the forming bar's close, so the figure moves with every tick. */
 let dref = null, dkey = '', dwait = 0, dbusy = false, dgen = 0, qKey = '';
 const dayKey = () => `${st.src}|${key(st.sym)}`;
-const dayRef = () => (st.tf === 'D1' ? Candles.dayRef(candles.slice(-2)) : dkey === dayKey() ? dref : null); // never another symbol's
+const dayRef = () => (window.Replay?.on() ? null : st.tf === 'D1' ? Candles.dayRef(candles.slice(-2)) : dkey === dayKey() ? dref : null); // never another symbol's
 const sgn = (v, d) => (v > 0 ? '+' : v < 0 ? '\u2212' : '') + Math.abs(v).toFixed(d);
 function quote() { // the header and the tab title
   legend();
@@ -466,7 +466,7 @@ let saveDirty = false, born = 0; // born: when the saved bars were first fetched
 const ckey = (tf = st.tf) => `${st.src}|${key(st.sym)}|${tf}|${cur()?.rev || ''}`;
 function persist() {
   saveDirty = false;
-  if (!candles.length || !synced) return;
+  if (!candles.length || !synced || window.Replay?.on()) return; // replayed bars are never saved
   Saved.put(ckey(), { v: 1, at: Date.now(), born, buf: Candles.pack(candles.slice(-SAVE_MAX)), d: known });
 }
 setInterval(() => saveDirty && persist(), SAVE_MS);
@@ -499,6 +499,7 @@ function setPrecision() {
   cs.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: 1 / 10 ** prec } });
 }
 async function load() {
+  window.Replay?.drop();
   const g = ++gen;
   synced = false; Legend.hover(null); quote();
   const newSym = !autoScale && fitFor !== st.sym;
@@ -589,13 +590,14 @@ function sync(delay = 0, count = 3) {
 }
 async function runSync() {
   syncT = 0;
-  if (!candles.length || !synced || document.hidden) return;
+  if (!candles.length || !synced || document.hidden || window.Replay?.on()) return;
   if (syncBusy) { syncAgain = true; return; }
   syncBusy = true; syncAt = Date.now();
   const g = gen, count = syncCount, url = `/api/bars?${q()}&count=${count}`;
   syncCount = 3;
   try {
     const { bars, digits } = await api(url);
+    if (window.Replay?.on()) return; // replay began while this was on its way
     if (g === gen) learn(digits);
     if (g === gen) adopt(Candles.merge(candles, bars, Date.now() - lastTickAt < 15000, Date.now() / 1000 - (st.tf === 'MN1' ? 31 * 86400 : TFS[st.tf]) - SETTLE_S));
   } catch (e) { if (g === gen && (!e.status || e.status >= 500)) sync(5000, count); } // transient: retry quietly
@@ -611,7 +613,7 @@ function adopt(res) {
   if (r) { const k = r.to >= n0 - 1 ? candles.length - n0 : 0; ts.setVisibleLogicalRange({ from: r.from + k, to: r.to + k }); } // stay put, or follow the newest bar
 }
 function catchUp() { // after a reconnect or a stay in the background: also fetch the bars that were missed
-  if (!candles.length || !synced) return;
+  if (!candles.length || !synced || window.Replay?.on()) return;
   const gap = Math.ceil((Date.now() / 1000 - candles[candles.length - 1].time) / TFS[st.tf]);
   sync(0, Math.min(500, Math.max(3, gap + 2)));
 }
@@ -636,6 +638,7 @@ function buildTfs() {
 }
 function setTf(k) {
   if (k === st.tf || !tfList().includes(k)) return;
+  if (window.Replay?.on()) return void Replay.setTf(k);
   st.tf = k; save(); candles = []; load(); subscribe();
 }
 function volume() {
@@ -691,12 +694,13 @@ addEventListener('pointerdown', (e) => { if (!e.target.closest('#tools')) toolsO
 
 /* What the pickers (pickers.js) use */
 window.App = {
-  st, sources: () => sources, tfs: tfList, setTf, symList, up: (id) => !!ups[id],
+  st, sources: () => sources, tfs: tfList, setTf, refresh: bar, symList, up: (id) => !!ups[id],
   send: (o) => sock?.readyState === 1 && (sock.send(JSON.stringify(o)), true),
   choose(src, sym) { // symbol (and source) picked in the sheet: the chart starts loading at once
     sym = key(sym);
     if (!sources.some((x) => x.id === src && x.configured)) return toast('That source is not set up');
     if (src === st.src && sym === st.sym) return;
+    if (window.Replay?.on()) return void Replay.choose(src, sym);
     st.sym = sym;
     if (src !== st.src) return setSource(src);
     save(); candles = []; load(); subscribe();
@@ -714,6 +718,8 @@ connect();
 })();
 </script>
 <script src="/appearance-ui.js"></script>
+<script src="/replay.js"></script>
+<script src="/replay-ui.js"></script>
 <script src="/alerts-ui.js"></script>
 <script src="/indicators-ui.js"></script>
 <script src="/drawings-ui.js"></script>

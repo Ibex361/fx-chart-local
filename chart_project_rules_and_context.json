@@ -2,8 +2,8 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 43,
-    "updated": "2026-12-16",
+    "revision": 44,
+    "updated": "2026-12-17",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
   "environment": {
@@ -316,6 +316,13 @@
       "title": "Go to imitates TradingView",
       "decision": "public/goto.js: Date and Custom range, from the Interval dialog or Alt+G. Older bars load until the date (100 pages per jump). Missing bar: the next one. Before history: first bar tagged.",
       "rationale": "User requirement: 1:1 with TradingView. Tests: test/goto.test.mjs."
+    },
+    "bar_replay": {
+      "since_revision": 44,
+      "status": "active",
+      "title": "Bar Replay imitates TradingView",
+      "decision": "Engine in public/replay.js (pure), page part in public/replay-ui.js. While replay is on, `candles` holds only revealed bars and the future stays in the engine; live ticks, syncs and saved bars are off. A completed bar is always the broker's own. Anything new that reads prices or other data must not see past Replay.clock(). No new alerts during replay. Replay Trading results are not saved. The control bar is the one exception to chart_layout, shown only while replay is open.",
+      "rationale": "User requirement: 1:1 with TradingView. Behavior from TradingView's help centre; Advanced Charts has no Bar Replay. Tests: test/replay.test.mjs."
     }
   }
 }

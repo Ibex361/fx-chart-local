@@ -95,7 +95,7 @@ window.Econ = (() => {
     const ts = chart.timeScale(), W = ts.width(), H = wrap.clientHeight - ts.height();
     if (ccySym !== st.sym) { ccySym = st.sym; ccys = E.currencies(st.sym); sel = null; }
     shown = [];
-    if (S.econEvents && synced && candles.length && events.length && ccys.length && W > 0) {
+    if (S.econEvents && synced && !window.Replay?.on() && candles.length && events.length && ccys.length && W > 0) {
       const L = candles.length - 1, groups = E.groups(events, ccys, Date.now() / 1000, candles, TFS[st.tf], E.roundTheClock(st.sym));
       const items = [];
       for (const g of groups) { const x = ts.logicalToCoordinate(g.bar); if (x !== null) items.push({ x, events: g.events }); }

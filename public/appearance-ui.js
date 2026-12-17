@@ -34,7 +34,7 @@ window.Appear = (() => {
   }
   let ba = null; // the newest bid / ask and the source|symbol they belong to
   function bidAsk() {
-    const on = S.bidAsk && ba && ba.k === `${st.src}|${st.sym}` && candles.length;
+    const on = S.bidAsk && ba && ba.k === `${st.src}|${st.sym}` && candles.length && !window.Replay?.on();
     setLine('bid', on && ba.b > 0 ? ba.b : null, pl(S.bidColor, S.bidAskWidth, S.bidAskStyle, 'Bid'));
     setLine('ask', on && ba.a > 0 ? ba.a : null, pl(S.askColor, S.bidAskWidth, S.bidAskStyle, 'Ask'));
   }
