@@ -123,10 +123,10 @@ async function load(shiftBars = 0) {
 }
 $('tfs').innerHTML = Object.keys(TFS).map((k) => `<button data-tf="${k}">${k}</button>`).join('');
 const paint = () => $('tfs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tf === tf));
-$('tfs').onclick = (e) => { const k = e.target.dataset?.tf; if (!k) return; tf = k; localStorage.setItem('cmpTf', k); paint(); load(); };
+$('tfs').onclick = (e) => { const k = e.target.dataset?.tf; if (!k) return; tf = k; try { localStorage.setItem('cmpTf', k); } catch {} paint(); load(); };
 $('go').onclick = () => load(); $('prev').onclick = () => load(-1); $('next').onclick = () => load(1);
 paint();
-$('src').onchange = () => { localStorage.setItem('cmpSrc', $('src').value); load(); };
+$('src').onchange = () => { try { localStorage.setItem('cmpSrc', $('src').value); } catch {} load(); };
 (async function boot() {
   try { srcs = (await (await fetch('/api/sources')).json()).filter((x) => x.borrow && x.configured); } catch { return void setTimeout(boot, 1500); }
   $('src').innerHTML = srcs.map((x) => `<option value="${x.id}">Exness vs ${x.borrow}</option>`).join('');

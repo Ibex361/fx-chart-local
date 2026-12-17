@@ -117,7 +117,7 @@
   /* ---------- host ---------- */
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const state = M.sanitizeState(read('ml', null));
-  const keep = () => { const { layout, sizes, sync, groups } = state; localStorage.setItem('ml', JSON.stringify({ layout, sizes, sync, groups })); };
+  const keep = () => { const { layout, sizes, sync, groups } = state; Store.save('ml', JSON.stringify({ layout, sizes, sync, groups })); };
   const cells = [cell], last = [], frames = [], marks = [], applying = M.guard();
   let active = 0, maxed = null, expanded = 0;
   const n = () => M.count(state.layout);
@@ -129,12 +129,12 @@
   /* A new chart starts as a copy of chart 1's symbol and indicators (not its appearance), as on TradingView. */
   function seed(i) {
     const at = (k) => `${k}@${i}`;
-    if (!localStorage.getItem(at('fx'))) localStorage.setItem(at('fx'), JSON.stringify(cell.get()));
+    if (!localStorage.getItem(at('fx'))) Store.save(at('fx'), JSON.stringify(cell.get()));
     const ind = localStorage.getItem('ind');
-    if (!localStorage.getItem(at('ind')) && ind) localStorage.setItem(at('ind'), ind);
+    if (!localStorage.getItem(at('ind')) && ind) Store.save(at('ind'), ind);
     if (!cells[active]) return;
     const a = cells[active].get(), own = read(at('fx'), a), follows = (kind) => M.targets(state.sync, state.groups, active, kind, n()).includes(i);
-    localStorage.setItem(at('fx'), JSON.stringify({ ...own, ...(follows('symbol') ? { src: a.src, sym: a.sym } : {}), ...(follows('interval') ? { tf: a.tf } : {}) }));
+    Store.save(at('fx'), JSON.stringify({ ...own, ...(follows('symbol') ? { src: a.src, sym: a.sym } : {}), ...(follows('interval') ? { tf: a.tf } : {}) }));
   }
 
   function layout() {
@@ -279,7 +279,7 @@
       if (v === null) continue;
       for (let i = 0; i < n(); i++) {
         if (i === active) continue;
-        if (i) localStorage.setItem(key(k, i), v); else Store.write(k, JSON.parse(v));
+        if (i) Store.save(key(k, i), v); else Store.write(k, JSON.parse(v));
       }
     }
     if (active) Store.write = () => {};

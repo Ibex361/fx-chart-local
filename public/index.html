@@ -632,7 +632,7 @@ function bar() { // the header's buttons: their text (legend) and their names fo
   $('tfbtn').setAttribute('aria-label', `Interval ${st.tf}. Change interval`);
   $('srcbtn').setAttribute('aria-label', `Source ${cur()?.label || ''}. Change symbol or source`);
 }
-const save = () => { localStorage.setItem('fx', JSON.stringify({ src: st.src, sym: st.sym, tf: st.tf })); bar(); };
+const save = () => { Store.save('fx', JSON.stringify({ src: st.src, sym: st.sym, tf: st.tf })); bar(); };
 const tfList = () => (cur() ? cur().tfs.filter((k) => TFS[k]) : []);
 function buildTfs() {
   const tfs = tfList();

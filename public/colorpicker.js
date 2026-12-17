@@ -83,7 +83,7 @@ dialog.cp::backdrop{background:#0000008c}
 
   const RK = 'cpRecent';
   const recentGet = () => { try { const a = JSON.parse(localStorage.getItem(RK)); return Array.isArray(a) ? a.map(parseHex).filter(Boolean).slice(0, 9) : []; } catch { return []; } };
-  const recentAdd = (hex) => { try { localStorage.setItem(RK, JSON.stringify([hex, ...recentGet().filter((c) => c !== hex)].slice(0, 9))); } catch {} };
+  const recentAdd = (hex) => { try { const v = JSON.stringify([hex, ...recentGet().filter((c) => c !== hex)].slice(0, 9)); window.Store ? Store.save(RK, v) : localStorage.setItem(RK, v); } catch {} }; // Store loads after this file
 
   let ui = null; // the one card, built on first open
   const cur = { hex: '#2962ff', h: 220, s: 1, v: 1 }; let op = 1, hasOp = false, cb = null;

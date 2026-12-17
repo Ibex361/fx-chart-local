@@ -347,7 +347,7 @@ window.Ind = (() => {
     if (n < 3) { g?.remove(); ov.classList.remove('col'); return; }
     if (!g) {
       g = el('button', 'ig'); g.type = 'button';
-      g.onclick = () => { const c = ov.classList.toggle('col'); try { localStorage.setItem('indCol', c ? '1' : ''); } catch {} head(); };
+      g.onclick = () => { const c = ov.classList.toggle('col'); Store.save('indCol', c ? '1' : ''); head(); };
       ov.prepend(g);
       if (read('indCol', '')) ov.classList.add('col');
     }

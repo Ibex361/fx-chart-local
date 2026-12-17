@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 47,
+    "revision": 48,
     "updated": "2026-12-17",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -337,6 +337,13 @@
       "title": "Indicator alerts copy TradingView technical alerts and run on the server",
       "decision": "Model, operators, triggers and snapshots live in public/alert-rules.js (pure, globalThis.AlertRules); evaluation in alerts-tech.js with the chart's own indicators.js maths, so alerts fire with the page closed. 13 operators, up to 5 conditions (all must be true), own interval per condition, second operand a value, the price or another line. Triggers: only once, every time, once per bar, once per bar close, once per minute; more than 15 firings in 3 minutes stops the alert. An indicator operand is a snapshot of its inputs taken when the alert is saved. A plain price level with only once or once per minute stays the old price alert; everything else is saved with conds and is never indexed by take(). Once per bar close judges the broker's closed bars; missed bars are replayed from M1 (alert_recovery). Ways in: legend bell, + on an indicator pane, right-click, Alt+A, panel. docs/INDICATOR-ALERTS-RESEARCH.md lists sources and open points.",
       "rationale": "User requirement: 1:1 with TradingView. Advanced Charts has no alerts (its FAQ: they need a server), so the behaviour comes from the Help Center and Pine docs; our Node server plays TradingView's. Tests: test/alerts-tech.test.mjs, test/alert-recovery.test.mjs."
+    },
+    "cache_quota": {
+      "since_revision": 48,
+      "status": "active",
+      "title": "The browser cache is small and never loses a change",
+      "decision": "localStorage holds about 5 MB per site, shared by all chart frames, so it is a disposable cache of the server. A value the browser refuses stays in memory (held), is read back and is still sent; the person is told once. Room comes from the least recently used drawing board the server is known to hold (index dr.use; confirmed by a flush, a pull, or the server's board list with the same count), never one with an unsent change or one not confirmed. At start chart 1 keeps the latest 20 boards and warns above 80%. Per-device writes use Store.save, never raw setItem. Settings > Storage shows usage; persistent storage is requested once per start.",
+      "rationale": "A full quota used to drop a change silently, because the server request was built from the cache. Refines data_storage. Tests: test/store.test.mjs."
     }
   }
 }

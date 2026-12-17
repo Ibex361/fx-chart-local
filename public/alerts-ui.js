@@ -40,7 +40,7 @@ window.Alerts = (() => {
     triggered: ['Time triggered', (a, b) => (b.firedAt || 0) - (a.firedAt || 0)],
   };
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  const write = (k, v) => Store.save(k, JSON.stringify(v)); // store.js: survives a full browser quota
   const dtf = new Intl.DateTimeFormat(undefined, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   const fine = matchMedia('(pointer: fine)').matches; // a mouse: shortcut hints make sense
   const BAR = '#2e2e2e', LINE = '#3d3d3d';

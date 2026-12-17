@@ -10,7 +10,7 @@ window.Replay = (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   const read_ = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-  const write_ = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  const write_ = (k, v) => { try { v === null ? localStorage.removeItem(k) : Store.save(k, JSON.stringify(v)); } catch {} };
   const wrap = $('wrap'), box = $('chart');
   const PAGE = 1000, LOW = 300; // bars per forward request; refill when fewer than LOW are waiting
 

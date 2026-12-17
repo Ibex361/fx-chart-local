@@ -185,6 +185,28 @@ window.Appear = (() => {
       ['h', 'Events'],
       ['check', 'econEvents', 'Economic events'],
     ] },
+    /* Read-only: how full this browser's cache is (store.js). It has no setting, so it never touches the draft. */
+    { id: 'storage', name: 'Storage', icon: svg('<ellipse cx="14" cy="8" rx="8" ry="3"/><path d="M6 8v12c0 1.700 3.600 3 8 3s8-1.300 8-3V8M6 14c0 1.700 3.600 3 8 3s8-1.300 8-3"/>'), draw: () => {
+      const vals = {};
+      const line = (label, id) => {
+        const r = el('div', 'cfg-r'), l = el('div', 'cfg-l', label), c = el('div', 'cfg-ctl'), v = el('span', '', '…');
+        l.style.cursor = 'default'; vals[id] = v; c.append(v); r.append(l, c); return r;
+      };
+      const note = el('div', 'cfg-r', 'Drawings, alerts and settings are also kept on the server. If the browser cache fills up, the oldest drawing boards are dropped from it and read back from the server when opened.');
+      note.style.cssText = 'color:var(--mut);font-size:12px;padding:8px 0';
+      const out = [el('div', 'cfg-hd', 'This browser'), line('Settings and drawings cache', 'cache'), line('Drawing boards cached', 'boards'), line('Saved bars', 'bars'), line('Whole site', 'site'), line('Protected from clearing', 'persist'), note];
+      Store.usage().then((u) => {
+        if (tab !== 'storage' || !dlg || !dlg.open) return;
+        const pct = Math.round((u.used / u.limit) * 100);
+        vals.cache.textContent = `${u.fmt(u.used)} of ${u.fmt(u.limit)} (${pct}%)${u.held ? `, ${u.held} kept in memory only` : ''}`;
+        if (pct >= 80 || u.held) vals.cache.style.color = '#f23645';
+        vals.boards.textContent = String(u.boards);
+        vals.bars.textContent = u.bars == null ? 'Not reported' : u.fmt(u.bars);
+        vals.site.textContent = u.site ? `${u.fmt(u.site.used)} of ${u.fmt(u.site.quota)}` : 'Not reported';
+        vals.persist.textContent = u.persisted === true ? 'Yes' : u.persisted === false ? 'No: the browser may clear it when space is low' : 'Not reported';
+      });
+      return out;
+    } },
   ];
 
   /* TradingView's dark dialog: #1f1f1f card, neutral greys, white primary button and checkboxes. */
@@ -283,7 +305,8 @@ dialog.cfg::backdrop{background:#00000059}
   }
   function render(focus) {
     const def = TABS.find((t) => t.id === tab), y = body.scrollTop, frag = document.createDocumentFragment();
-    for (const [type, a, b, c] of def.rows()) {
+    if (def.draw) frag.append(...def.draw());
+    else for (const [type, a, b, c] of def.rows()) {
       if (type === 'h') { frag.append(el('div', 'cfg-hd', a)); continue; }
       const row = el('div', 'cfg-r'), label = el('label', 'cfg-l');
       if (type === 'check') { if (c?.sub) row.classList.add('sub'); label.append(checkbox(a), el('span', '', b)); row.append(label); }

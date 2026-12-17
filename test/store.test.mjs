@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 // public/store.js is a browser file; with `module` defined it exports create() instead of touching the page
 const m = { exports: {} };
 new Function('module', readFileSync(new URL('../public/store.js', import.meta.url), 'utf8'))(m);
-const { create, SYNC, isDr } = m.exports;
+const { create, SYNC, isDr, fmt } = m.exports;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mem = (init = {}) => { const o = { ...init }; return { getItem: (k) => (k in o ? o[k] : null), setItem: (k, v) => { o[k] = String(v); }, o }; };
@@ -232,4 +232,118 @@ test('start: the old shared sets and their records are removed from this browser
   assert.deepEqual(Object.keys(ls.o).sort(), ['dr:OANDA.XAUUSD', 'sync.dirty']);
   assert.equal(ls.o['sync.dirty'], '[]');
   assert.deepEqual(sent, []);
+});
+
+/* ---------- a full browser quota ---------- */
+/* A localStorage with a size limit (key + value characters, as browsers count) that can list its keys. */
+function quota(limit, init = {}) {
+  const o = { ...init };
+  const self = { limit };
+  const size = () => Object.entries(o).reduce((n, [k, v]) => n + k.length + v.length, 0);
+  return Object.assign(self, {
+    o, size, keys: () => Object.keys(o), getItem: (k) => (k in o ? o[k] : null), removeItem: (k) => { delete o[k]; },
+    setItem: (k, v) => { if (size() - (k in o ? k.length + o[k].length : 0) + k.length + String(v).length > self.limit) throw new Error('QuotaExceededError'); o[k] = String(v); },
+  });
+}
+const board = (n) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ id: String(i), type: 'trend', pts: [] })));
+const qk = (ls, srv, extra = {}) => mk(ls, srv, { keys: ls.keys, ...extra });
+const stuck = () => ({ ...server(), request: () => new Promise(() => {}) }); // never answers: unsent changes stay unsent and nothing retries
+
+test('quota: a new board that does not fit is still sent to the server and read back', async () => {
+  const ls = quota(400, { junk: 'x'.repeat(380) }), srv = server(), warned = [];
+  const st = qk(ls, srv, { onQuota: (w) => warned.push(w) });
+  const items = [{ id: 'a', type: 'trend', pts: [], note: 'n'.repeat(100) }];
+  st.write('dr:OANDA.XAUUSD', items);
+  assert.equal(ls.o['dr:OANDA.XAUUSD'], undefined); // the browser refused it
+  assert.deepEqual(st.read('dr:OANDA.XAUUSD', null), items); // but this visit still reads it
+  assert.ok(st.held().includes('dr:OANDA.XAUUSD')); // (the unsent-keys list is held too: there is no room for it either)
+  await sleep(40);
+  assert.deepEqual(srv.drawings['OANDA.XAUUSD'], items); // this was silently dropped before
+  assert.deepEqual(st.dirty(), []);
+  assert.deepEqual(warned, ['full']);
+  delete ls.o.junk; await st.flush(); // room appeared: the held value is stored again
+  assert.equal(ls.o['dr:OANDA.XAUUSD'], JSON.stringify(items));
+  assert.deepEqual(st.held(), []);
+});
+
+test('quota: an update that does not fit reaches the server with the new value, not the old one', async () => {
+  const ls = quota(200, { ap: '{"v":1}' }), srv = server(), st = qk(ls, srv);
+  ls.o.junk = 'x'.repeat(200 - ls.size() - 20);
+  st.write('ap', { v: 2, pad: 'z'.repeat(60) });
+  assert.equal(ls.o.ap, '{"v":1}');
+  assert.equal(st.read('ap', null).v, 2);
+  await sleep(40);
+  assert.equal(srv.settings.ap.v, 2);
+});
+
+test('quota: room comes from the least recently used board the server holds, never from unsent or unconfirmed ones', () => {
+  const val = JSON.stringify(['x'.repeat(296)]); // 300 characters of valid JSON (a board is sent as parsed JSON)
+  const ls = quota(1e9, {
+    'dr:X.A': val, 'dr:X.B': val, 'dr:X.C': val, 'dr:X.D': val,
+    'dr.use': JSON.stringify({ 'X.A': [1, 1], 'X.B': [2, 1] }), // A, B: on the server; C: unknown; D: unsent
+    'sync.dirty': '["dr:X.D"]',
+  });
+  ls.limit = ls.size() + 50; // full: only evicting a board makes room for the 250-character value
+  const st = qk(ls, stuck(), { now: () => 1e9 });
+  assert.equal(st.save('fx', JSON.stringify({ pad: 'p'.repeat(250) })), true);
+  assert.deepEqual(Object.keys(ls.o).filter(isDr), ['dr:X.B', 'dr:X.C', 'dr:X.D']); // only A, the oldest confirmed one, went
+});
+
+test('quota: with nothing safe to drop the value is held and the person is told once', () => {
+  const ls = quota(700, { 'dr:X.D': JSON.stringify(['x'.repeat(296)]), 'sync.dirty': '["dr:X.D"]', junk: 'j'.repeat(300) }), warned = [];
+  const st = qk(ls, stuck(), { onQuota: (w) => warned.push(w) });
+  assert.equal(st.save('fx', 'f'.repeat(200)), false);
+  assert.equal(st.save('wlui', 'w'.repeat(200)), false);
+  assert.ok(ls.o['dr:X.D']); // the unsent board is untouched
+  assert.deepEqual(warned, ['full']);
+});
+
+test('trim: keeps the latest boards, drops the oldest the server holds, never an unsent one', () => {
+  const ls = quota(1e6, { 'dr.use': JSON.stringify({ 'X.A': [10, 1], 'X.B': [20, 1], 'X.C': [30, 1], 'X.D': [40, 1], 'X.E': [50, 1] }), 'sync.dirty': '["dr:X.F"]' });
+  for (const id of 'ABCDEF') ls.o[`dr:X.${id}`] = '[]';
+  const st = qk(ls, stuck(), { keepBoards: 3 });
+  assert.equal(st.trim(), 3);
+  assert.deepEqual(Object.keys(ls.o).filter(isDr).sort(), ['dr:X.D', 'dr:X.E', 'dr:X.F']);
+  assert.equal(st.trim(), 0); // nothing else is allowed to go
+});
+
+test('housekeep: learns from the server which cached boards are safe to drop, then trims', async () => {
+  const ls = quota(1e6, { 'dr:X.A': board(2), 'dr:X.B': board(2), 'dr:X.C': board(2), 'dr.use': JSON.stringify({ 'X.GONE': [5, 1] }) });
+  const srv = server(), listed = [{ id: 'X.A', count: 2 }, { id: 'X.B', count: 3 }]; // B differs in size: not trusted; C is not listed
+  const request = (url, o) => (url.endsWith('/drawings/list') ? Promise.resolve({ boards: listed }) : srv.request(url, o));
+  const st = create({ ls, keys: ls.keys, request, boot: { rev: 1, data: {} }, from: 'me', delay: 5, keepBoards: 1 });
+  await st.housekeep();
+  assert.deepEqual(Object.keys(ls.o).filter(isDr).sort(), ['dr:X.B', 'dr:X.C']); // only A was provably on the server
+  assert.ok(!('X.GONE' in JSON.parse(ls.o['dr.use']))); // the use index forgets boards that are no longer cached
+});
+
+test('housekeep: without an answer from the server nothing unknown is dropped', async () => {
+  const ls = quota(1e6, { 'dr:X.A': board(1), 'dr:X.B': board(1) });
+  const st = create({ ls, keys: ls.keys, request: async () => { throw new Error('503'); }, boot: null, from: 'me', keepBoards: 1 });
+  await st.housekeep();
+  assert.equal(Object.keys(ls.o).filter(isDr).length, 2);
+});
+
+test('housekeep: warns once the cache is over 80% full; usage counts keys and values', async () => {
+  const ls = quota(1000, { a: 'x'.repeat(850) }), warned = [];
+  const st = qk(ls, server(), { onQuota: (w) => warned.push(w), limit: 1000 });
+  assert.deepEqual(st.usage(), { used: ls.size(), limit: 1000, boards: 0, held: 0 });
+  assert.ok(ls.size() > 851); // the 'a' key and value, and the unsent-keys list
+  await st.housekeep();
+  assert.deepEqual(warned, ['near']);
+});
+
+test('a board read, written or pulled is marked as used; a flushed or pulled one as held by the server', async () => {
+  const ls = quota(1e6), srv = server({ drawings: { 'X.P': [{ id: '1', type: 'trend' }] } });
+  let t = 100; const st = qk(ls, srv, { now: () => (t += 100000) });
+  st.write('dr:X.W', [{ id: '1', type: 'trend' }]);
+  assert.deepEqual(JSON.parse(ls.o['dr.use'])['X.W'][1], 0); // unsent yet
+  await sleep(40);
+  assert.equal(JSON.parse(ls.o['dr.use'])['X.W'][1], 1);
+  await st.pull('dr:X.P');
+  assert.equal(JSON.parse(ls.o['dr.use'])['X.P'][1], 1);
+});
+
+test('fmt', () => {
+  assert.equal(fmt(512), '512 B'); assert.equal(fmt(2048), '2.0 KB'); assert.equal(fmt(5 * 1048576), '5.0 MB'); assert.equal(fmt(50 * 1048576), '50 MB'); assert.equal(fmt(3 * 1073741824), '3.0 GB');
 });

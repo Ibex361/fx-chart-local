@@ -15,7 +15,7 @@ window.Watch = (() => {
     close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 18), chev: svg('<path d="M6 9l6 6 6-6"/>', 14),
   };
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  const write = (k, v) => Store.save(k, JSON.stringify(v)); // store.js: survives a full browser quota
   const COLS = [['sym', 'Symbol'], ['last', 'Last'], ['chg', 'Chg'], ['pct', 'Chg%']];
   const FAST = 300; // ms between two daily-bar reads of one source (cTrader allows 5 history requests a second)
 
