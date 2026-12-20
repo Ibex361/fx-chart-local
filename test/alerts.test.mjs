@@ -90,12 +90,23 @@ test('name, message, switches and expiration are validated', () => {
   assert.equal(fields({ expires: 9000 }, 1000).expires, 9000);
   assert.throws(() => fields({ expires: 500 }, 1000), 'in the past');
   assert.throws(() => fields({ expires: 'soon' }));
-  assert.equal(fields({ name: 'x'.repeat(300) }).name.length, 100);
+  assert.equal(fields({ name: 'x'.repeat(400) }).name.length, 300);
+  assert.equal(fields({ message: 'x'.repeat(5000) }).message.length, 4000);
 });
 
 test('the log keeps the newest entries only', () => {
-  const l = createLog([], 3);
+  const l = createLog([], 3, { now: () => 10 });
   for (let i = 1; i <= 5; i++) l.add({ t: i });
   assert.deepEqual(l.list().map((e) => e.t), [3, 4, 5]);
   l.clear(); assert.equal(l.list().length, 0);
+});
+
+test('the log, as TradingView\'s: nothing older than 30 days, and the latest 100 of each alert', () => {
+  const DAY = 86400000, now = 100 * DAY, l = createLog([{ t: now - 31 * DAY, id: 'a' }, { t: now - 29 * DAY, id: 'a' }], 5000, { now: () => now });
+  assert.deepEqual(l.list().map((e) => e.t), [now - 29 * DAY], 'the old one goes when the log is read');
+  for (let i = 0; i < 120; i++) l.add({ t: now + i, id: 'a' });
+  l.add({ t: now + 500, id: 'b' });
+  const a = l.list().filter((e) => e.id === 'a');
+  assert.equal(a.length, 100); assert.equal(a[0].t, now + 20, 'the latest hundred');
+  assert.equal(l.list().filter((e) => e.id === 'b').length, 1, 'another alert is not crowded out');
 });

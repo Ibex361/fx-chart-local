@@ -6,14 +6,16 @@
    condition = { tf, left, op, right, right2?, bars? }
      tf      the condition's interval (a Candles timeframe key)
      left    { k: 'price' } | { k: 'ind', id, p, plot, tf?, wait? }
-     right   { k: 'value', v } | { k: 'price' } | { k: 'ind', ... }   (channels: upper bound; moving: the amount or the %)
+     right   { k: 'value', v } | { k: 'price' } | { k: 'ind', ... } | { k: 'draw', id, part, tool, label }
+             (channels: upper bound; moving: the amount or the %; a drawing's line, see alert-draw.js: only against the price)
+     tick    Greater / Less Than on the price: it must be past the level by at least this much (the symbol's minimum tick)
      right2  the lower bound of a channel
      bars    moving operators: within how many bars
    An indicator operand is a snapshot: id and inputs as they were when the alert was saved. An indicator calculated on
    another timeframe (Calculation > Timeframe) carries it as the operand's own tf, with wait = Wait for timeframe closes. */
 (() => {
   'use strict';
-  const I = () => globalThis.Indicators, C = () => globalThis.Candles;
+  const I = () => globalThis.Indicators, C = () => globalThis.Candles, D = () => globalThis.AlertDraw;
 
   /* TradingView's operators, in its order and with its names */
   const OPS = [
@@ -29,11 +31,18 @@
   const MULTI_TRIGGERS = ['bar', 'close']; // several conditions fire at most once per bar, as on TradingView
   const MAX_CONDS = 5, MAX_BARS = 5000;
 
+  const operandsOf = (c) => [c.left, c.right, c.right2].filter(Boolean);
   const bad = (msg = 'Bad alert') => { throw Object.assign(new Error(msg), { status: 400 }); };
 
-  function operand(o, { value = true } = {}) {
+  function operand(o, { value = true, draw = true } = {}) {
     if (!o || typeof o !== 'object') bad();
     if (o.k === 'price') return { k: 'price' };
+    if (o.k === 'draw') { // a line of a drawing: only its id and which line, so moving the drawing moves the alert
+      if (!draw || typeof o.id !== 'string' || !/^[A-Za-z0-9_-]{1,12}$/.test(o.id)) bad();
+      if (!D() || !Object.hasOwn(D().TOOLS, o.tool)) bad('That drawing cannot have an alert');
+      if (typeof o.part !== 'string' || !o.part || o.part.length > 24) bad();
+      return { k: 'draw', id: o.id, part: o.part, tool: o.tool, label: String(o.label || D().TOOLS[o.tool]).slice(0, 80) };
+    }
     if (o.k === 'value') {
       if (!value || typeof o.v !== 'number' || !Number.isFinite(o.v)) bad('Enter a value');
       return { k: 'value', v: o.v };
@@ -51,8 +60,10 @@
   function condition(c) {
     if (!c || typeof c !== 'object' || !NAME[c.op]) bad();
     if (!C().SPAN[c.tf]) bad('Bad interval');
-    const k = kindOf(c.op), out = { tf: c.tf, op: c.op, left: operand(c.left, { value: false }), right: operand(c.right) };
+    const k = kindOf(c.op), out = { tf: c.tf, op: c.op, left: operand(c.left, { value: false, draw: false }), right: operand(c.right) };
     if (k === 'channel') out.right2 = operand(c.right2);
+    if (operandsOf(out).some((o) => o.k === 'draw') && out.left.k !== 'price') bad('A drawing can only be compared with the price');
+    if (out.left.k === 'price' && (c.op === 'gt' || c.op === 'lt') && typeof c.tick === 'number' && c.tick > 0 && Number.isFinite(c.tick)) out.tick = c.tick;
     if (k === 'moving') {
       if (out.right.k !== 'value' || !(out.right.v > 0)) bad('Enter an amount above 0');
       const n = Math.round(+c.bars);
@@ -76,7 +87,6 @@
     return o;
   }
 
-  const operandsOf = (c) => [c.left, c.right, c.right2].filter(Boolean);
   const tfOf = (o, c) => o.tf || c.tf;
   /* Every timeframe the alert reads, and the smallest of them: bars and bar closes are counted on that one. */
   function tfsOf(conds) {
@@ -129,8 +139,10 @@
       if (!prev || !ok(prev.l) || !ok(prev.r) || !ok(prev.r2)) return false;
       return op === 'enter' ? !inside(prev) && inside(cur) : inside(prev) && !inside(cur);
     }
-    if (op === 'gt') return cur.l > cur.r;
-    if (op === 'lt') return cur.l < cur.r;
+    if (op === 'gt' || op === 'lt') { // on the price, TradingView wants it past the level by at least one minimum tick
+      const need = c.tick > 0 ? c.tick * (1 - 1e-6) : 0, d = op === 'gt' ? cur.l - cur.r : cur.r - cur.l;
+      return need ? d >= need : d > 0;
+    }
     if (!prev || !ok(prev.l) || !ok(prev.r)) return false;
     const a = prev.l - prev.r, b = cur.l - cur.r;
     const up = close ? a <= 0 && b > 0 : a < 0 && b >= 0, down = close ? a >= 0 && b < 0 : a > 0 && b <= 0;
@@ -145,6 +157,7 @@
   const tfShort = (tf) => I().TF.find((x) => x[0] === tf)?.[2] || tf;
   function operandText(o, c) {
     if (o.k === 'price') return 'Price';
+    if (o.k === 'draw') return o.label;
     if (o.k === 'value') return num(o.v);
     const d = I().get(o.id), plots = I().plotsOf(d, o.p), pl = plots.find((x) => x.k === o.plot);
     const title = I().titleOf(d, { ...o.p, tf: o.tf && o.tf !== c.tf ? o.tf : '' });

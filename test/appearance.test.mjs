@@ -89,3 +89,11 @@ test('Alerts tab settings: lines on by default, colour validated', () => {
   assert.equal(s.alertLines, false); assert.equal(s.alertColor, '#abcdef');
   assert.equal(A.sanitize({ alertColor: 'orange' }).alertColor, '#f5a623');
 });
+
+test('alert notification settings: only active, volume 0..100, auto-hide', () => {
+  assert.equal(D.alertsOnlyActive, true); assert.equal(D.alertVolume, 50); assert.equal(D.alertAutoHide, true);
+  const s = A.sanitize({ alertsOnlyActive: false, alertVolume: 140, alertAutoHide: false });
+  assert.equal(s.alertsOnlyActive, false); assert.equal(s.alertVolume, 100); assert.equal(s.alertAutoHide, false);
+  assert.equal(A.sanitize({ alertVolume: -5 }).alertVolume, 0);
+  assert.equal(A.sanitize({ alertVolume: 'loud' }).alertVolume, 50);
+});

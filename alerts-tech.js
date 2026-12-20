@@ -16,13 +16,19 @@
      rs       replay: { seen, prev } = M1 bars before seen have been replayed; prev = the last samples
      fires    times (ms) of the recent firings, for de-duplication and the too-often rule
      lastBar  Once per bar: start (s) of the bar that fired last
-   Live samples are in memory only. */
+     dsig     alerts on drawings: what the drawings it follows looked like when it was armed (AlertDraw.signature)
+   Live samples are in memory only.
+
+   Alerts on drawings (public/alert-draw.js) are the same conditions with a drawing's line as an operand. The line is read from
+   the saved drawing at every look, so it is where the drawing is now. When a drawing's points or extensions change the alert
+   restarts from that moment, as TradingView's does; when the drawing is deleted the alert stops and says why (a.why). */
 import './public/prices.js';
 import './public/candles.js';
 import './public/indicators.js';
+import './public/alert-draw.js';
 import './public/alert-rules.js';
 
-const { Candles: C, Indicators: I, AlertRules: R } = globalThis;
+const { Candles: C, Indicators: I, AlertRules: R, AlertDraw: D } = globalThis;
 const MIN = 60000, FIXED = 14400;
 export const SETTLE_MS = 30000;   // a closed M1 bar is final this long after it ended
 export const CLOSE_GRACE_MS = 2500; // how long after a bar's end the broker is asked for it
@@ -34,12 +40,20 @@ const MAX_BARS = 20000, PAGE = 2000, M1_BACK = 8 * 86400; // M1_BACK (s): replay
 const RESYNC_MS = 30000, REPLAY_MS = 60000;
 
 export const isTech = (a) => Array.isArray(a.conds);
+/* The ids of the drawings an alert follows */
+export const drawIdsOf = (a) => [...new Set((a.conds || []).flatMap(R.operandsOf).filter((o) => o.k === 'draw').map((o) => o.id))];
+/* What the drawings an alert follows look like now ('' when one of them is gone): the alert restarts when this changes */
+export const drawSig = (a, draws) => {
+  const ids = drawIdsOf(a);
+  return ids.every((id) => draws && draws.has(id)) ? ids.map((id) => D.signature(draws.get(id))).join('|') : '';
+};
 const endOf = (tf, t) => t + C.spanOf(tf, t);
 
 /* ---------- a world: bars per timeframe, and what the operands are worth on them ---------- */
-export function createWorld() {
+export function createWorld(draws = null) {
   const tfs = new Map();   // tf -> { bars, rev }
   const calcs = new Map(); // tf|id|inputs -> { st, rev, n }
+  const lines = new Map(); // tf|drawing|part -> the drawing's line on this timeframe's bars (AlertDraw.value)
   const at = (tf) => { let s = tfs.get(tf); if (!s) tfs.set(tf, (s = { bars: [], rev: 0 })); return s; };
   function outputs(o, tf, volume) {
     const s = at(tf), key = `${tf}|${o.id}|${JSON.stringify(o.p)}`;
@@ -51,7 +65,17 @@ export function createWorld() {
     c.rev = s.rev;
     return c.st.off ? null : c.st.o[o.plot];
   }
+  /* A drawing's price at bar i. The line is worked out again only when the bars, or the drawing itself, changed. */
+  function drawn(o, tf, bars, i) {
+    const d = w.draws && w.draws.get(o.id);
+    if (!d) return NaN;
+    const s = at(tf), key = `${tf}|${o.id}|${o.part}`;
+    let c = lines.get(key);
+    if (!c || c.rev !== s.rev || c.n !== bars.length || c.d !== d) lines.set(key, (c = { rev: s.rev, n: bars.length, d, line: D.value(d, o.part, bars, C.SPAN[tf]) }));
+    return c.line ? c.line.at(i) : NaN;
+  }
   const w = {
+    draws, // Map: drawing id -> drawing, or null
     at,
     tfs: () => tfs,
     set(tf, bars) { const s = at(tf); s.bars = bars; s.rev++; },
@@ -68,6 +92,7 @@ export function createWorld() {
       const tf = R.tfOf(o, c), b = at(tf).bars;
       if (i < 0 || i >= b.length) return NaN;
       if (o.k === 'price') return b[i].close;
+      if (o.k === 'draw') return drawn(o, tf, b, i);
       const out = outputs(o, tf, volume);
       return out ? out[i] : NaN;
     },
@@ -126,7 +151,7 @@ export function admit(a, t, bar) {
 
 export function rearm(a, now = Date.now()) {
   a.armedAt = now;
-  for (const k of ['closed', 'rs', 'fires', 'lastBar', 'firedAt', 'unchecked']) delete a[k];
+  for (const k of ['closed', 'rs', 'fires', 'lastBar', 'firedAt', 'unchecked', 'why']) delete a[k];
   return a;
 }
 
@@ -180,7 +205,7 @@ export function createHistory({ bars, now = Date.now }) {
 }
 
 /* What a set of alerts needs: tf -> { count, since (s) } */
-export function needs(alerts, nowSec) {
+export function needs(alerts, nowSec, draws = null) {
   const out = new Map();
   const add = (tf, count, since) => {
     const o = out.get(tf) || { count: 0, since: Infinity };
@@ -189,7 +214,12 @@ export function needs(alerts, nowSec) {
   for (const a of alerts) {
     add(R.baseTf(a.conds), 5, Infinity);
     for (const c of a.conds) {
-      for (const o of R.operandsOf(c)) if (o.k !== 'value') add(R.tfOf(o, c), R.warmup(o) + (c.bars || 0), R.historyStart(o, nowSec));
+      for (const o of R.operandsOf(c)) {
+        if (o.k === 'value') continue;
+        // a drawing's line is placed by counting bars from its first point, so the bars must reach back to it
+        const since = o.k === 'draw' ? D.startOf(draws && draws.get(o.id)) - 3 * C.SPAN[R.tfOf(o, c)] : R.historyStart(o, nowSec);
+        add(R.tfOf(o, c), R.warmup(o) + (c.bars || 0), since);
+      }
     }
   }
   return out;
@@ -199,13 +229,13 @@ export function needs(alerts, nowSec) {
    hist: tf -> the broker's bars of that timeframe (complete up to now). m1: ascending M1 bars.
    Runs the alerts' conditions over the closed M1 bars each alert has not seen. Returns [{ a, at, ctx }]: at most one
    firing per alert (the first). Mutates a.rs, and through admit() the alert's firing state. */
-export function replay(alerts, hist, m1, { now = Date.now(), shift = 0, volume = true } = {}) {
+export function replay(alerts, hist, m1, { now = Date.now(), shift = 0, volume = true, draws = null } = {}) {
   const found = [];
   const todo = alerts.filter((a) => a.trigger !== 'close' && (a.status === 'active' || (a.status === 'expired' && a.unchecked)));
   if (!todo.length || !m1.length) return found;
   const from = (a) => Math.max((a.armedAt || 0) + SKEW_MS, a.rs?.seen || 0);
   const start = Math.min(...todo.map(from));
-  const w = createWorld(), full = new Map(), next = new Map();
+  const w = createWorld(draws), full = new Map(), next = new Map();
   for (const [tf, bars] of hist) { full.set(tf, bars); next.set(tf, 0); w.set(tf, []); }
   const first = m1[0].time;
   for (const [tf, bars] of full) { // everything that had closed before the first M1 bar is the broker's own
@@ -273,8 +303,8 @@ export function replay(alerts, hist, m1, { now = Date.now(), shift = 0, volume =
    final only once a later bar exists or BAR_SETTLE_MS has passed (history can lag the stream right after a close).
    hist: tf -> the broker's bars. Returns
    [{ a, at, ctx }] (at most the newest firing) and moves a.closed. */
-export function closes(a, hist, { now = Date.now(), volume = true } = {}) {
-  const w = createWorld();
+export function closes(a, hist, { now = Date.now(), volume = true, draws = null } = {}) {
+  const w = createWorld(draws);
   for (const [tf, bars] of hist) w.set(tf, bars);
   const tf = R.baseTf(a.conds), bars = w.at(tf).bars, cutoff = now - 1000;
   const since = Math.max(a.closed || 0, (a.armedAt || 0));
@@ -296,7 +326,7 @@ export function closes(a, hist, { now = Date.now(), volume = true } = {}) {
 }
 
 /* ---------- the runner: owns the live worlds and the timers ---------- */
-export function createTech({ book, bars, fire, saved, changed = () => {}, shift = () => 0, volume = () => true, log = () => {}, now = Date.now }) {
+export function createTech({ book, bars, fire, saved, changed = () => {}, shift = () => 0, volume = () => true, drawings = () => null, log = () => {}, now = Date.now }) {
   const history = createHistory({ bars, now });
   const live = new Map();   // "src|sym" -> { src, sym, world, alerts, ready, loading, syncAt, nextClose, replayAt, prev: Map }
   const failing = new Set();
@@ -304,8 +334,27 @@ export function createTech({ book, bars, fire, saved, changed = () => {}, shift 
   const fail = (k, e) => { if (!failing.has(k)) { failing.add(k); log(`alert check ${k}: ${e.message} (will keep trying)`); } };
   const fine = (k) => { if (failing.delete(k)) log(`alert check ${k}: working again`); };
 
+  /* Alerts on drawings follow them: a moved drawing restarts the alert, a deleted one stops it. Returns whether any alert changed. */
+  function follow() {
+    let any = false;
+    for (const a of book.list()) {
+      if (!isTech(a) || a.status !== 'active') continue;
+      const ids = drawIdsOf(a);
+      if (!ids.length) continue;
+      const draws = drawings(a.src, a.symbol), sig = drawSig(a, draws);
+      if (!sig && a.dsig === undefined && now() - (a.created || 0) < 30000) continue; // just made: its drawing may still be on its way to the server
+      if (!sig) { a.status = 'paused'; a.why = 'A drawing it follows was deleted'; delete a.dsig; changed(a); any = true; continue; }
+      if (a.dsig === sig) continue;
+      const first = a.dsig === undefined;
+      a.dsig = sig; any = true;
+      if (!first) { rearm(a, now()); reset(a.id); }
+    }
+    return any;
+  }
+
   /* Re-reads the book: which symbols need a world. Call after any change to the alerts. */
   function refresh() {
+    follow();
     const by = new Map();
     for (const a of book.list()) {
       if (!due(a)) continue;
@@ -318,7 +367,10 @@ export function createTech({ book, bars, fire, saved, changed = () => {}, shift 
       let s = live.get(k);
       if (!s) { const [src, sym] = k.split('|'); live.set(k, (s = { k, src, sym, world: createWorld(), alerts: [], tfs: '', ready: false, loading: null, syncAt: 0, replayAt: 0, closeAt: 0, prev: new Map() })); }
       s.alerts = alerts;
-      const sig = [...needs(alerts, now() / 1000)].map(([tf, n]) => `${tf}:${n.count}`).join();
+      s.draws = drawings(s.src, s.sym);
+      s.world.draws = s.draws;
+      const dids = new Set(alerts.flatMap(drawIdsOf));
+      const sig = [...needs(alerts, now() / 1000, s.draws)].map(([tf, n]) => `${tf}:${n.count}`).join() + [...dids].map((id) => `|${D.signature(s.draws && s.draws.get(id))}`).join('');
       if (sig !== s.tfs) { s.tfs = sig; s.ready = false; s.syncAt = 0; }
       for (const id of s.prev.keys()) if (!alerts.some((a) => a.id === id)) s.prev.delete(id);
     }
@@ -328,7 +380,7 @@ export function createTech({ book, bars, fire, saved, changed = () => {}, shift 
 
   async function read(s, alerts = s.alerts) {
     const hist = new Map();
-    for (const [tf, n] of needs(alerts, now() / 1000)) hist.set(tf, await history.get(s.src, s.sym, tf, n.count, n.since));
+    for (const [tf, n] of needs(alerts, now() / 1000, s.draws)) hist.set(tf, await history.get(s.src, s.sym, tf, n.count, n.since));
     return hist;
   }
   function sync(s) {
@@ -382,7 +434,7 @@ export function createTech({ book, bars, fire, saved, changed = () => {}, shift 
     for (const a of list) {
       if (!due(a) || book.get(a.id) !== a) continue; // edited or deleted while the bars were on their way
       const was = a.closed, t = now();
-      for (const h of closes(a, hist, { now: t, volume: volume(s.src) })) {
+      for (const h of closes(a, hist, { now: t, volume: volume(s.src), draws: s.draws })) {
         const wasActive = a.status === 'active';
         if (!wasActive) a.status = 'active';
         a.firedAt = 0;
@@ -410,7 +462,7 @@ export function createTech({ book, bars, fire, saved, changed = () => {}, shift 
     const m1 = (await history.get(s.src, s.sym, 'M1', 5, since)).filter((b) => b.time >= since);
     const mine = list.filter((a) => due(a) && book.get(a.id) === a);
     const before = JSON.stringify(mine.map((a) => [a.status, a.rs]));
-    for (const h of replay(mine, hist, m1, { now: t, shift: shift(s.src, s.sym), volume: volume(s.src) })) announce(h.a, h.at, h.ctx, t - h.at > LATE_MS);
+    for (const h of replay(mine, hist, m1, { now: t, shift: shift(s.src, s.sym), volume: volume(s.src), draws: s.draws })) announce(h.a, h.at, h.ctx, t - h.at > LATE_MS);
     let dirty = JSON.stringify(mine.map((a) => [a.status, a.rs])) !== before;
     for (const a of mine) if (a.status === 'expired' && a.expires + MIN + SETTLE_MS <= t) { delete a.unchecked; dirty = true; }
     if (dirty) saved();
@@ -458,6 +510,14 @@ export function createTech({ book, bars, fire, saved, changed = () => {}, shift 
   }
   function wake(src) { for (const s of live.values()) if (!src || s.src === src) { s.replayAt = 0; s.closeAt = 0; s.syncAt = 0; s.prev.clear(); } }
 
+  /* A board's drawings were saved: restart or stop the alerts that follow them, and read the bars the new lines need. */
+  function drawingsChanged() {
+    const any = follow();
+    refresh();
+    if (any) saved();
+    return any;
+  }
+
   refresh();
-  return { refresh, reset, tick, pulse, wake, ready: (src, sym) => !!live.get(`${src}|${sym}`)?.ready };
+  return { refresh, reset, tick, pulse, wake, drawingsChanged, ready: (src, sym) => !!live.get(`${src}|${sym}`)?.ready };
 }

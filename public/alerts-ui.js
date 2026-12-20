@@ -210,10 +210,13 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   addEventListener('pointerdown', (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
   addEventListener('resize', closeMenu);
+  /* TradingView's right-click menus (the chart, an alert line) carry "Alert lines": show or hide them all */
+  const linesItem = () => ({ icon: S.alertLines ? 'check' : 'bell', label: S.alertLines ? 'Hide alert lines' : 'Show alert lines', fn: () => window.Appear?.set('alertLines', !S.alertLines) });
   const alertItems = (a) => [
     { head: `${a.name || a.symbol} · ${cond(a)}` },
     { icon: 'edit', label: 'Edit alert…', fn: () => edit(list.find((x) => x.id === a.id) || a) },
     a.status === 'active' ? { icon: 'stop', label: 'Stop alert', fn: () => stop(a) } : { icon: 'play', label: 'Restart alert', fn: () => restart(a) },
+    linesItem(),
     '-',
     { icon: 'trash', label: 'Delete alert', danger: true, fn: () => remove(a) },
   ];
@@ -241,8 +244,8 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
 <div class="ad-r"><label>Expiration</label><div class="ad-v"><label class="ad-ck"><input type="checkbox" name="open"><span>Open-ended alert</span></label><input type="datetime-local" name="expires" aria-label="Expiration date and time"></div></div>
 </div>
 <div data-p="m" hidden>
-<div class="ad-r col"><label for="ad-name">Alert name</label><input id="ad-name" name="name" type="text" maxlength="100" autocomplete="off"></div>
-<div class="ad-r col"><label for="ad-msg">Message</label><textarea id="ad-msg" name="message" maxlength="500"></textarea><p class="ad-hint" data-f="hint"></p></div>
+<div class="ad-r col"><label for="ad-name">Alert name</label><input id="ad-name" name="name" type="text" maxlength="300" autocomplete="off"></div>
+<div class="ad-r col"><label for="ad-msg">Message</label><textarea id="ad-msg" name="message" maxlength="4000"></textarea><p class="ad-hint" data-f="hint"></p></div>
 </div>
 <div data-p="n" hidden>
 <label class="ad-ck"><input type="checkbox" name="push"><span>Notify on phone<small class="ad-hint">Termux notification with sound</small></span></label>
@@ -296,16 +299,32 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     const s = F(side), pl = F(plotName), opts = [];
     if (side !== 'left') opts.push(['value', 'Value']);
     opts.push(['price', 'Price'], ...srcs.map((x, i) => [String(i), x.title]));
+    if (side !== 'left' && conds[cur].left.k === 'price') { // a drawing's line is a price, so only the price can be compared with it
+      if (o.k === 'draw') drawOf(o);
+      for (const [v, x] of drawOps) opts.push([v, x.label]);
+    }
     s.replaceChildren(...opts.map(([v, t]) => Object.assign(el('option', '', t), { value: v })));
     const i = o.k === 'ind' ? addSource(o) : -1;
-    s.value = o.k === 'ind' ? String(i) : o.k;
+    s.value = o.k === 'ind' ? String(i) : o.k === 'draw' ? dkey(o) : o.k;
     const plots = i >= 0 ? srcs[i].plots : [];
     pl.replaceChildren(...plots.map((x) => Object.assign(el('option', '', x.label), { value: x.k })));
     pl.hidden = plots.length < 2;
     if (i >= 0) pl.value = o.plot;
   }
+  /* the drawings the right side can read: every line of every drawing on this chart, plus the ones an edited alert already uses */
+  let drawOps = new Map();
+  const dkey = (o) => `d:${o.id}:${o.part}`;
+  const drawOf = (o) => { if (!drawOps.has(dkey(o))) drawOps.set(dkey(o), o); };
+  function collectDraws() {
+    drawOps = new Map();
+    const AD = globalThis.AlertDraw;
+    if (!AD || !chartSym) return;
+    for (const d of window.Draw?.items?.() || []) if (!d.draft && !d.temp && AD.supports(d)) for (const p of AD.parts(d)) drawOf({ k: 'draw', id: d.id, part: p.k, tool: d.type, label: AD.value ? labelOf(d, p, AD) : p.label });
+  }
+  const labelOf = (d, p, AD) => `${AD.nameOf(d)}${AD.parts(d).length > 1 ? `: ${p.label}` : ''}`;
   function readSide(side, plotName, input) {
     const v = F(side).value;
+    if (v.startsWith('d:')) return drawOps.get(v) || { k: 'value', v: NaN };
     if (v === 'price') return { k: 'price' };
     if (v === 'value') { const x = F(input).value.trim(); return { k: 'value', v: x === '' ? NaN : +x }; }
     const s = srcs[+v], plot = s.plots.some((x) => x.k === F(plotName).value) ? F(plotName).value : s.plots[0].k;
@@ -314,6 +333,8 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   function readForm() {
     const c = conds[cur], op = F('cond').value, k = R.kindOf(op);
     c.op = op; c.tf = F('tf').value; c.left = readSide('left', 'leftplot');
+    if (c.left.k === 'price' && (op === 'gt' || op === 'lt')) c.tick = +(10 ** -dataPrec).toFixed(dataPrec); // past the level by at least one minimum tick (TradingView)
+    else delete c.tick;
     c.right = k === 'moving' ? { k: 'value', v: F('price').value.trim() === '' ? NaN : +F('price').value } : readSide('right', 'rightplot', 'price');
     if (k === 'channel') c.right2 = readSide('right2', 'right2plot', 'price2'); else delete c.right2;
     if (k === 'moving') c.bars = Math.round(+F('bars').value); else delete c.bars;
@@ -384,6 +405,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
       if (c.right.k === 'value') { const v = valueOf(c.left); c.right.v = v === undefined ? NaN : +show(v, c.left); }
       if (c.right2?.k === 'value') c.right2.v = NaN;
     }
+    if (c.left.k !== 'price') for (const s of ['right', 'right2']) if (c[s]?.k === 'draw') c[s] = { k: 'value', v: NaN }; // a drawing is only a price
     fillForm();
   };
   for (const n of ['leftplot', 'right', 'rightplot', 'right2', 'right2plot', 'tf', 'trigger']) F(n).onchange = () => {
@@ -414,17 +436,23 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   /* a: the alert to edit, or null. at: for a new one, a price or { inst, value } (an indicator, and a level on it). */
   function edit(a, at) {
     if (!a && window.Replay?.on()) return toast('Alerts can\u2019t be created during Bar Replay');
-    const inst = !a && at?.inst, price = typeof at === 'number' ? at : last();
+    const inst = !a && at?.inst, dr = !a && at?.draw, price = typeof at === 'number' ? at : last();
     if (!a && !inst && !(price > 0)) return toast('Wait for the chart to load');
     closeMenu();
     const t = a || { src: st.src, symbol: key(st.sym), name: '', message: '', push: true, popup: true, sound: true, expires: null };
     chartSym = here(t);
     srcs = [];
+    collectDraws();
     for (const x of chartSym ? window.Ind?.items || [] : []) addSource(R.snapshot(x));
     let trigger = 'once';
     if (a?.conds) { conds = JSON.parse(JSON.stringify(a.conds)); trigger = a.trigger; for (const c of conds) for (const o of R.operandsOf(c)) if (o.k === 'ind') addSource(o); }
     else if (a) { conds = [{ tf: st.tf, op: a.cond, left: { k: 'price' }, right: { k: 'value', v: a.price } }]; trigger = a.repeat ? 'minute' : 'once'; }
-    else if (inst) {
+    else if (dr) {
+      const sg = AlertDraw.suggest(dr, last());
+      if (!sg) return toast('This drawing has no line to alert on');
+      conds = [{ tf: st.tf, op: sg.op, left: { k: 'price' }, right: sg.right }];
+      if (sg.right2) conds[0].right2 = sg.right2;
+    } else if (inst) {
       const left = R.snapshot(inst, at.plot), v = at.value ?? valueOf(left);
       conds = [{ tf: st.tf, op: 'cross', left, right: { k: 'value', v: Number.isFinite(v) ? +show(v, left) : NaN } }];
     } else conds = [{ tf: st.tf, op: 'cross', left: { k: 'price' }, right: { k: 'value', v: +price.toFixed(dataPrec) } }];
@@ -436,7 +464,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     fillForm();
     F('open').checked = !t.expires; F('expires').value = t.expires ? localInput(t.expires) : ''; syncExp();
     F('name').value = t.name || ''; F('message').value = t.message || '';
-    let ph = ''; try { ph = a?.conds || inst ? R.describe({ symbol: t.symbol, conds }) : `${t.symbol} ${OP[conds[0].op]} ${Prices.plain(conds[0].right.v)}`; } catch {}
+    let ph = ''; try { ph = a?.conds || inst || dr ? R.describe({ symbol: t.symbol, conds }) : `${t.symbol} ${OP[conds[0].op]} ${Prices.plain(conds[0].right.v)}`; } catch {}
     F('name').placeholder = ph; F('message').placeholder = ph;
     F('push').checked = t.push !== false; F('popup').checked = t.popup !== false; F('sound').checked = t.sound !== false;
     err.textContent = ''; tabTo('s');
@@ -478,7 +506,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   function row(a) {
     const r = el('div', `al-row${a.status === 'active' ? '' : ' off'}`, '', () => goto(a)), info = el('div', 'al-ri');
     const now = here(a) && candles.length ? candles[candles.length - 1].close : a.bid;
-    const [label, color] = STATUS[a.status] || STATUS.paused;
+    const [label, color] = a.why && a.status === 'paused' ? ['Stopped — drawing deleted', '#f57c00'] : STATUS[a.status] || STATUS.paused;
     const title = el('span'); title.append(el('b', '', a.name || a.symbol), el('span', 'c', a.name ? `${a.symbol} ${cond(a)}` : cond(a)));
     const st1 = el('span', 'al-st', label); st1.style.color = color;
     const source = sources.find((s) => s.id === a.src)?.label || a.src;
@@ -548,7 +576,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     const now = Date.now();
     for (const [id, until] of blink) if (until <= now) blink.delete(id);
     const want = new Map();
-    for (const a of list) if (here(a) && (a.status === 'active' || blink.has(a.id))) for (const l of levelsOf(a)) want.set(l.key, l);
+    for (const a of list) if (here(a) && (a.status === 'active' || blink.has(a.id) || !S.alertsOnlyActive)) for (const l of levelsOf(a)) want.set(l.key, l);
     for (const [id, t] of marks) if (want.get(id)?.ser !== t.ser) { unline(t); t.el.remove(); marks.delete(id); if (drag?.t === t) drag = null; }
     for (const [id, l] of want) {
       let t = marks.get(id);
@@ -559,6 +587,8 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
       }
       Object.assign(t, l);
       t.el.classList.toggle('blink', blink.has(l.a.id));
+      t.el.classList.toggle('stopped', l.a.status !== 'active'); // shown only while "Only active alerts" is off
+      t.line.applyOptions({ color: l.a.status === 'active' ? S.alertColor : '#787b86' });
       if (drag?.t !== t) t.line.applyOptions({ price: l.value });
     }
     const active = list.filter((a) => a.status === 'active').length;
@@ -572,7 +602,8 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   const sync = () => { syncT ||= requestAnimationFrame(() => { syncT = 0; if (!drag) render(); }); }; // the chart's indicators changed
   function restyle() {
     layer.style.setProperty('--alc', S.alertColor);
-    for (const t of marks.values()) t.line.applyOptions({ color: S.alertColor, lineVisible: S.alertLines });
+    for (const t of marks.values()) t.line.applyOptions({ color: t.a.status === 'active' ? S.alertColor : '#787b86', lineVisible: S.alertLines });
+    render(); // "Only active alerts" may have changed which marks there are
   }
   /* The + chip: a square as tall as the scale's crosshair label, in its colour, just left of the scale */
   function sizePlus() {
@@ -611,7 +642,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     g.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); menu(alertItems(t.a), e.clientX, e.clientY); };
     g.ondblclick = () => edit(t.a);
     g.onpointerdown = (e) => {
-      if (drag || e.button > 0) return;
+      if (drag || e.button > 0 || t.a.status !== 'active') return; // a stopped alert's mark cannot be dragged: moving it would set it again
       closeMenu(); g.setPointerCapture(e.pointerId);
       drag = { t, y: e.clientY, from: t.ser.priceToCoordinate(t.value), price: t.value, moved: false, touch: e.pointerType !== 'mouse' };
     };
@@ -694,7 +725,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   function chartMenu(cx, cy) {
     const { y, inst } = at(cx, cy), value = valueAt(y, inst);
     if (value === null || !candles.length || window.Replay?.on() || window.Replay?.selecting()) return;
-    menu([addItem(value, inst)], cx, cy);
+    menu([addItem(value, inst), '-', linesItem()], cx, cy);
   }
 
   addEventListener('pointermove', (e) => { // a mouse: the + follows the cursor over the chart and the price scale
@@ -751,10 +782,11 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     try {
       ac ||= new (window.AudioContext || window.webkitAudioContext)();
       if (ac.state === 'suspended') ac.resume();
-      const t0 = ac.currentTime;
+      const t0 = ac.currentTime, peak = 0.3 * (S.alertVolume / 100); // the Alerts tab's volume; 50 is the level this beep always had
+      if (!(peak > 0)) return; // muted
       [880, 1175].forEach((f, i) => {
         const o = ac.createOscillator(), g = ac.createGain(), s = t0 + i * 0.2;
-        o.frequency.value = f; g.gain.setValueAtTime(0.15, s); g.gain.exponentialRampToValueAtTime(0.0001, s + 0.18);
+        o.frequency.value = f; g.gain.setValueAtTime(peak, s); g.gain.exponentialRampToValueAtTime(0.0001, s + 0.18);
         o.connect(g).connect(ac.destination); o.start(s); o.stop(s + 0.19);
       });
     } catch {}
@@ -765,7 +797,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     body.append(el('b', '', a.name || 'Alert triggered'), el('span', '', text));
     p.append(ic, body, x); pops.prepend(p);
     while (pops.children.length > 3) pops.lastChild.remove();
-    setTimeout(() => p.remove(), 10000);
+    if (S.alertAutoHide) setTimeout(() => p.remove(), 20000); // 20 s, as TradingView; with the option off it stays until closed
   }
   function fired(m) {
     const a = m.alert || {};
@@ -782,5 +814,5 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   setInterval(() => { if (panel.classList.contains('open') && !document.hidden && !drag) refresh(); }, 5000); // distances
   restyle();
   refresh();
-  return { refresh, restyle, fired, sync, forIndicator: (inst) => edit(null, { inst }), close: () => panel.classList.contains('open') && toggle(false) };
+  return { refresh, restyle, fired, sync, forIndicator: (inst) => edit(null, { inst }), forDrawing: (d) => edit(null, { draw: d }), close: () => panel.classList.contains('open') && toggle(false) };
 })();

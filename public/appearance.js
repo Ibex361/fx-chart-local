@@ -32,7 +32,7 @@
     /* Events */
     econEvents: true,
     /* Alerts */
-    alertLines: true, alertColor: '#f5a623',
+    alertLines: true, alertColor: '#f5a623', alertsOnlyActive: true, alertVolume: 50, alertAutoHide: true,
     marginTop: 10, marginBottom: 8, rightBars: 10,
   });
 
@@ -53,7 +53,7 @@
   };
   const RANGES = {
     priceLineWidth: [1, 4], prevDayWidth: [1, 4], highLowWidth: [1, 4], bidAskWidth: [1, 4], crossWidth: [1, 4],
-    statusBgTransparency: [0, 100], marginTop: [0, 45], marginBottom: [0, 45], rightBars: [0, 200],
+    statusBgTransparency: [0, 100], alertVolume: [0, 100], marginTop: [0, 45], marginBottom: [0, 45], rightBars: [0, 200],
   };
   const HEX = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
 

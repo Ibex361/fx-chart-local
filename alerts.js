@@ -114,14 +114,31 @@ export function createAlertBook(initial = []) {
 }
 
 /* The record of firings (TradingView's Alerts log): the newest `cap`, oldest first */
-export function createLog(initial = [], cap = 500) {
-  const items = initial.slice(-cap);
+/* The Alerts log. TradingView removes triggers older than 30 days and keeps the latest 100 of each alert (cleaned daily; here at
+   every addition and when the file is read). `cap` is only a safety net for the whole log. */
+export const LOG_DAYS = 30, LOG_PER_ALERT = 100;
+export function createLog(initial = [], cap = 5000, { days = LOG_DAYS, per = LOG_PER_ALERT, now = Date.now } = {}) {
+  let items = initial.slice();
+  const tidy = () => {
+    const oldest = now() - days * 86400000, seen = new Map(), keep = [];
+    for (let i = items.length - 1; i >= 0; i--) { // newest first, so the first `per` of each alert are the latest
+      const e = items[i], n = (seen.get(e.id) || 0) + 1;
+      seen.set(e.id, n);
+      if (!(e.t < oldest) && n <= per) keep.push(e);
+    }
+    items = keep.reverse();
+    if (items.length > cap) items.splice(0, items.length - cap);
+  };
+  tidy();
   return {
-    add(e) { items.push(e); if (items.length > cap) items.splice(0, items.length - cap); return e; },
+    add(e) { items.push(e); tidy(); return e; },
     list: () => items.slice(),
     clear() { items.length = 0; },
   };
 }
+
+/* TradingView's limits: an alert's name 300 characters, its message 4,000 */
+export const NAME_MAX = 300, MESSAGE_MAX = 4000;
 
 /* Checks the editable fields of a request body; returns only those present */
 export function fields(body, now = Date.now()) {
@@ -130,9 +147,9 @@ export function fields(body, now = Date.now()) {
   if (body.price !== undefined) o.price = +body.price > 0 && Number.isFinite(+body.price) ? +body.price : bad();
   if (body.cond !== undefined) o.cond = ['cross', 'up', 'down'].includes(body.cond) ? body.cond : bad();
   if (body.repeat !== undefined) o.repeat = !!body.repeat;
-  if (body.name !== undefined) o.name = String(body.name).trim().slice(0, 100);
-  if (body.message !== undefined) o.message = String(body.message).slice(0, 500);
-  else if (body.note !== undefined) o.message = String(body.note).slice(0, 500); // older pages
+  if (body.name !== undefined) o.name = String(body.name).trim().slice(0, NAME_MAX);
+  if (body.message !== undefined) o.message = String(body.message).slice(0, MESSAGE_MAX);
+  else if (body.note !== undefined) o.message = String(body.note).slice(0, MESSAGE_MAX); // older pages
   for (const k of ['push', 'popup', 'sound']) if (body[k] !== undefined) o[k] = !!body[k];
   if (body.expires !== undefined) o.expires = body.expires === null ? null : Number.isFinite(+body.expires) && +body.expires > now ? Math.round(+body.expires) : bad();
   if (body.conds !== undefined) Object.assign(o, R.sanitize(body.conds, body.trigger));

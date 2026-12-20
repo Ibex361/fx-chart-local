@@ -794,7 +794,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     kids.push(ibtn(d.lock ? 'lk' : '', d.lock ? ICON.lock : ICON.unlock, d.lock ? 'Unlock' : 'Lock', () => { d.lock = !d.lock; save(); syncBar(); redraw(); }));
     if (tl.angle && !d.lock) kids.push(ibtn(opts.angle ? 'lk' : '', ICON.angle, '45° alignment', () => { opts.angle = !opts.angle; saveOpts(); syncBar(); }));
     kids.push(ibtn('dg', ICON.trash, 'Delete', () => ask(d)),
-      ibtn('', ICON.more, 'More', (e) => menu(e.currentTarget, [...(tl.editable && !d.lock ? [{ label: 'Edit text', fn: () => editText(d) }] : []), { label: 'Clone', icon: ICON.copy, fn: () => clone(d) }, { label: 'Bring to front', fn: () => order(d, 1e9) }, { label: 'Send to back', fn: () => order(d, 0) }])));
+      ibtn('', ICON.more, 'More', (e) => menu(e.currentTarget, [...(tl.editable && !d.lock ? [{ label: 'Edit text', fn: () => editText(d) }] : []), ...(window.AlertDraw?.supports(d) && window.Alerts ? [{ label: 'Add alert on ' + (window.AlertDraw.nameOf(d)) + '\u2026', fn: () => window.Alerts.forDrawing(d) }] : []), { label: 'Clone', icon: ICON.copy, fn: () => clone(d) }, { label: 'Bring to front', fn: () => order(d, 1e9) }, { label: 'Send to back', fn: () => order(d, 0) }])));
     b.hidden = false; b.replaceChildren(...kids); placeSel(b);
   }
   function change(d) {

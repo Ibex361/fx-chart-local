@@ -18,6 +18,8 @@ import { createDigits } from './digits.js';
 import { createNotifier } from './notify.js';
 import { createThrottle } from './backpressure.js';
 import { createAlertBook, createLog, arm, fields, render } from './alerts.js';
+import './public/alert-draw.js';
+import './public/drawings.js'; // boardId, shared with the page
 import { createWatchFeed } from './watchfeed.js';
 import { createRecovery, when } from './alert-recovery.js';
 import { createTech, isTech, rearm as rearmTech } from './alerts-tech.js';
@@ -151,7 +153,7 @@ try {
 } catch { log('alerts.json unreadable, starting empty'); }
 const book = createAlertBook(saved); // indexed by src:symbol, see alerts.js
 const saveAlerts = () => data.writeAtomic(AFILE, JSON.stringify(book.list()));
-const LFILE = data.path('alerts-log.json'); // the Alerts log: what fired, newest 500
+const LFILE = data.path('alerts-log.json'); // the Alerts log: what fired, 30 days and the latest 100 per alert (alerts.js)
 let firedSaved = [];
 try { if (existsSync(LFILE)) firedSaved = JSON.parse(readFileSync(LFILE, 'utf8')); } catch { log('alerts-log.json unreadable, starting empty'); }
 const fired = createLog(Array.isArray(firedSaved) ? firedSaved : []);
@@ -196,6 +198,19 @@ const recovery = createRecovery({
   },
 });
 /* Indicator alerts and the other technical alerts (alerts-tech.js): same book, log and notifications. */
+/* The saved drawings of a board as a Map by id, for the alerts that follow them (alert-draw.js). Cached until the board is saved. */
+const boards = new Map();
+function boardDrawings(src, sym) {
+  const id = globalThis.Drawings.boardId(src, sym);
+  if (!id) return null;
+  if (!boards.has(id)) {
+    let m = null;
+    try { const b = validBoard(id) && data.getDrawings(id); if (b) m = new Map(b.items.filter((d) => d && typeof d.id === 'string').map((d) => [d.id, d])); } catch {}
+    boards.set(id, m);
+  }
+  return boards.get(id);
+}
+
 const tech = createTech({
   book, log, saved: saveAlerts,
   bars: async (src, sym, tf, to, count) => {
@@ -205,6 +220,7 @@ const tech = createTech({
   },
   shift: (src, sym) => { const q = src === 'deriv' && quotes.get(`${src}:${sym}`); return q && q.a > q.b ? (q.a - q.b) / 2 : 0; },
   volume: (src) => providers.get(src)?.volume !== false,
+  drawings: (src, sym) => boardDrawings(src, sym), // the drawings alerts may follow, read from the saved board
   changed: (a) => release(a.src, a.symbol), // it fired for the last time: stop holding its price stream
   fire: (a, hit) => {
     let text = render(a, { ...hit, now: hit.at, exchange: providers.get(a.src).label });
@@ -270,6 +286,7 @@ const comparePage = readFileSync(here('./public/compare.html'));
 const candlesJs = readFileSync(here('./public/candles.js'));
 const alertsUi = readFileSync(here('./public/alerts-ui.js'));
 const alertRulesJs = readFileSync(here('./public/alert-rules.js'));
+const alertDrawJs = readFileSync(here('./public/alert-draw.js'));
 const pickersJs = readFileSync(here('./public/pickers.js'));
 const gotoJs = readFileSync(here('./public/goto.js'));
 const replayJs = readFileSync(here('./public/replay.js'));
@@ -332,6 +349,8 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'PUT') {
           const body = await readBody(req, 2e6), r = data.putDrawings(body.sym, body.items);
           broadcast({ store: 'drawings', sym: body.sym, from: String(body.from || '') });
+          boards.delete(body.sym); // alerts on drawings follow the saved drawings: moved ones restart, deleted ones stop
+          if (tech.drawingsChanged()) broadcast({ alerts: true });
           return json(res, 200, r);
         }
         const sym = q.get('sym');
@@ -352,6 +371,8 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(candlesJs);
       case '/alerts-ui.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(alertsUi);
+      case '/alert-draw.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(alertDrawJs);
       case '/alert-rules.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(alertRulesJs);
       case '/pickers.js':
@@ -431,14 +452,14 @@ const server = http.createServer(async (req, res) => {
         }
         let changed;
         if (req.method === 'POST') {
-          const body = await readBody(req), p = await useReady(body.src), n = norm(body.symbol), o = fields(body);
+          const body = await readBody(req, 6e4), p = await useReady(body.src), n = norm(body.symbol), o = fields(body);
           if (!(o.conds || o.price) || !(await p.symbols()).includes(n)) throw fail('Bad alert', 400);
           if (o.conds) { checkTfs(p, o.conds); delete o.price; delete o.cond; delete o.repeat; }
           const base = { id: randomUUID().slice(0, 8), src: p.id, symbol: n, created: Date.now() };
           changed = book.add(o.conds ? rearmTech({ ...base, ...o, status: 'active' }) : arm({ ...base, cond: 'cross', ...o, status: 'active' }, quotes.get(`${p.id}:${n}`)?.b));
           retain(p.id, n);
         } else if (req.method === 'PATCH') {
-          const o = fields(await readBody(req)), a = found(), was = a.status === 'active';
+          const o = fields(await readBody(req, 6e4)), a = found(), was = a.status === 'active';
           if (o.conds) checkTfs(providers.get(a.src), o.conds);
           const retyped = o.conds ? !isTech(a) : isTech(a) && o.price !== undefined; // a price alert became a technical one, or back
           if (retyped && o.conds) for (const k of ['price', 'cond', 'repeat', 'dir', 'armed', 'seen', 'gap']) delete a[k];
