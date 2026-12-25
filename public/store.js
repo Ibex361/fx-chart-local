@@ -14,7 +14,7 @@
      dropped (never one with an unsent change); housekeeping keeps the latest KEEP boards. Boards come back through pull().
    Pure of the page: create() takes its storage, fetch and callbacks, so test/store.test.mjs runs it in Node. */
 (() => {
-  const SYNC = ['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs'];
+  const SYNC = ['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs', 'tree'];
   const LIMIT = 5 * 1024 * 1024, WARN = 0.8, KEEP = 20, USE = 'dr.use'; // localStorage is about 5 MB per site, shared by every chart frame
   const fmt = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB` : `${(n / 1073741824).toFixed(1)} GB`);
   const isDr = (k) => /^dr:[A-Z0-9_]{1,30}\.[A-Z0-9]{1,40}$/.test(k);

@@ -629,6 +629,11 @@ globalThis.Drawings = (() => {
     const vis = Array.isArray(r.vis) ? migrateVis(r.vis, spans || {}) : cleanVis(r.vis);
     const d = { id: typeof r.id === 'string' && r.id ? r.id.slice(0, 12) : uid(), type: r.type, pts, s: mergeStyle(tl.def(), r.s), vis, lock: r.lock === true, name: typeof r.name === 'string' ? r.name.slice(0, 60) : '' };
     if (tl.screen) for (const p of d.pts) { p.t = clamp(p.t, 0, 1); p.p = clamp(p.p, 0, 1); }
+    /* the object tree's fields (objtree.js): hidden, the source it sits beneath, its groups */
+    if (r.hide === true) d.hide = true;
+    if (typeof r.below === 'string' && r.below) d.below = r.below.slice(0, 12);
+    const grp = globalThis.ObjTree?.cleanPath(r.grp);
+    if (grp) d.grp = grp;
     settle(d);
     return d;
   }
@@ -732,8 +737,10 @@ globalThis.Drawings = (() => {
       if (!d) { dropped++; continue; }
       if (have.has(sig(d))) { skipped++; continue; }
       if (current.length + added.length >= MAX_ITEMS) { dropped++; continue; }
+      delete d.below; // the other chart's indicators mean nothing here
       have.add(sig(d)); added.push(d);
     }
+    globalThis.ObjTree?.remap(added);
     return { added, skipped, dropped };
   }
 

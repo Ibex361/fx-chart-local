@@ -83,7 +83,7 @@ window.Appear = (() => {
     chart.applyOptions({ ...A.chartOptions(S),
       localization: { timeFormatter: (t) => A.timeLabel(S, t, TFS[st.tf]) },
       timeScale: { borderColor: S.lineColor, tickMarkFormatter: (t, type) => A.tickLabel(S, t, type, TFS[st.tf]) } });
-    cs.applyOptions(A.seriesOptions(S));
+    cs.applyOptions(A.seriesOptions(S)); window.Tree?.seriesOptions();
     if (changed('alertLines', 'alertColor', 'alertsOnlyActive')) window.Alerts?.restyle(); // the alert lines and marks follow the Alerts tab
     if (prev && changed('econEvents', 'timezone', 'dateFormat', 'hours')) window.Econ?.settings();
     if (changed('marginTop', 'marginBottom')) cs.priceScale().applyOptions({ scaleMargins: { top: S.marginTop / 100, bottom: S.marginBottom / 100 } });

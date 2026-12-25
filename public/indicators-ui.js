@@ -35,6 +35,7 @@ window.Ind = (() => {
   const uid = () => Math.random().toString(36).slice(2, 8);
   let saveT = 0;
   const save = (now) => {
+    window.Tree?.changed(true);
     clearTimeout(saveT);
     const go = () => Store.write('ind', items.map((i) => ({ id: i.id, t: i.type, on: i.on, p: i.p, s: i.s }))); // synced to the server (store.js)
     if (now) go(); else saveT = setTimeout(go, 300);
@@ -257,7 +258,7 @@ window.Ind = (() => {
     }
     lastPrec = p2;
     if (M) { M.clean(); if (candles.length) M.cover(candles[0].time); }
-    legend(); window.Alerts?.sync();
+    legend(); window.Alerts?.sync(); window.Tree?.changed(true);
   }
   function tick(from = candles.length - 1) { // a live tick or live bar: only the newest bar(s) change
     const L = candles.length - 1;
@@ -667,5 +668,23 @@ dialog.is{width:min(480px,calc(100vw - 24px));max-height:min(80dvh,720px)}
   });
 
   const relabel = () => { for (const o of items) if (o.row) place(o); }; // the status-line settings changed
-  return { relabel, reset, tick, feed, flush, legend, open: openAdd, count: () => items.length, items };
+  /* ---- for the object tree ---- */
+  const record = (i) => ({ id: i.id, t: i.type, on: i.on, p: i.p, s: i.s });
+  const seriesOf = (inst) => Object.values(inst.ser);
+  function reorder(ids) { // the stacking order of the price pane's indicators (back to front); others keep their places
+    const want = ids.map((id) => items.find((x) => x.id === id)).filter(Boolean), at = items.map((x, i) => (want.includes(x) ? i : -1)).filter((i) => i >= 0);
+    if (want.every((x, k) => items[at[k]] === x)) return;
+    want.forEach((x, k) => { items[at[k]] = x; });
+    for (const x of items) if (x.row && !x.pane) $('ind-ov').append(x.row);
+    head(); save(); window.Tree?.changed();
+  }
+  const snapshot = () => JSON.stringify(items.map(record));
+  function restore(snapped) { // Undo of a removal
+    for (const i of items.splice(0)) { destroy(i); i.row?.remove(); }
+    for (const r of JSON.parse(snapped)) { const d = I.get(r.t); if (d) items.push(make(d, I.sanitize(d, r, 0), r.on, r.id)); }
+    for (const inst of items) { ensureRow(inst); place(inst); }
+    reset(); trim(); save();
+  }
+
+  return { relabel, reset, tick, feed, flush, legend, open: openAdd, count: () => items.length, items, toggle, remove, settings: openSettings, reorder, snapshot, restore, seriesOf };
 })();

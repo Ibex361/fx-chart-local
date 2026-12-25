@@ -204,6 +204,7 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 <script src="/alert-draw.js"></script>
 <script src="/alert-rules.js"></script>
 <script src="/mtf.js"></script>
+<script src="/objtree.js"></script>
 <script src="/drawings.js"></script>
 <script src="/colorpicker.js"></script>
 <script src="/appearance.js"></script>
@@ -234,6 +235,7 @@ const base = A.chartOptions(S);
 const chart = createChart($('chart'), {
   ...base,
   autoSize: true,
+  hoveredSeriesOnTop: false, // the object tree decides what covers what
   crosshair: { ...base.crosshair, mode: CrosshairMode.Normal },
   timeScale: {
     ...base.timeScale, timeVisible: true, secondsVisible: false, rightOffset: S.rightBars,
@@ -255,7 +257,7 @@ const CD_GRACE = 5; // s past the end that still read 00:00, while the next tick
 function cdCalc() {
   const L = candles.length - 1;
   CD.on = false;
-  if (L < 0 || !synced || document.hidden || !S.countdown || !S.symbolLabel || window.Replay?.on()) return;
+  if (L < 0 || !synced || document.hidden || !S.countdown || !S.symbolLabel || window.Replay?.on() || window.Tree?.seriesHidden()) return;
   const left = Candles.closesIn(candles, Candles.spanOf(st.tf, candles[L].time), Date.now() / 1000);
   if (left === null || left < -CD_GRACE) return;
   const fs = chart.options().layout.fontSize || 12, off = Math.round((fs * 17) / 12); // a tag is fontSize + 2 x 2.5/12 fontSize high
@@ -320,7 +322,8 @@ for (const ev of ['pointerleave', 'pointerdown', 'blur']) $('sc-a').addEventList
 
 /* ---------- data model ---------- */
 const volPt = (i) => ({ time: candles[i].time, value: candles[i].volume, color: A.fade(colOf(upAt(i)), 0.4) });
-const candlePt = (i) => A.point(S, candles[i], candles[i - 1]);
+const HIDDEN = 'rgba(0,0,0,0)';
+const candlePt = (i) => (window.Tree?.seriesHidden() ? { ...A.point(S, candles[i], candles[i - 1]), color: HIDDEN, borderColor: HIDDEN, wickColor: HIDDEN } : A.point(S, candles[i], candles[i - 1]));
 /* Borrowed history (x: 1 = from the other source's intraday bars, 2 = from its daily bars only) is drawn muted (see
    Appearance.point), with a marker where Exness's own bars start (and where the daily-only stretch ends). */
 function seamMarks() {
@@ -385,7 +388,7 @@ function flush() {
   dirty = false;
   const L = candles.length - 1, c = candles[L];
   cs.update(candlePt(L)); vs.update(volPt(L));
-  window.Ind?.flush(); quote(); window.Appear?.tick();
+  window.Ind?.flush(); quote(); window.Appear?.tick(); window.Tree?.live();
 }
 
 /* ---------- daily change ----------
@@ -428,7 +431,7 @@ async function dayEnsure() {
 /* ---------- legend (legend.js) ---------- */
 const f = (v) => v.toFixed(prec);
 const legend = () => Legend.render();
-chart.subscribeCrosshairMove((p) => { Legend.hover(p.time); legend(); });
+chart.subscribeCrosshairMove((p) => { Legend.hover(p.time); legend(); window.Tree?.hover(p.time); });
 
 /* ---------- saved bars ----------
    The last SAVE_MAX bars of every source/symbol/timeframe (KEEP of them, newest used first) live in IndexedDB. Opening a
@@ -752,6 +755,7 @@ connect();
 <script src="/pickers.js"></script>
 <script src="/goto.js"></script>
 <script src="/watchlist-ui.js"></script>
+<script src="/objtree-ui.js"></script>
 <script src="/events.js"></script>
 <script src="/events-ui.js"></script>
 <script src="/multichart.js"></script>

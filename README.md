@@ -221,6 +221,16 @@ Colours, sizes and bold are TradingView's documented defaults (Advanced Charts o
 against its point are drawn to match, not copied, and Text, Anchored text and the notes use the colours of the older overrides
 page (the only one that lists them).
 
+## Object tree and data window
+The layers button in the toolbar (Alt+D for the Data window) opens a column beside the chart, or a sheet under it on
+a phone (drag its handle to resize). It lists the drawings, the indicators and the symbol, front first. Lock, hide or
+remove from the row. Drag to change what covers what: candles and indicators take part, so a drawing can sit behind
+them. Select several (Ctrl/Cmd or Shift; on a phone, press and hold a row > Select multiple) to group them, clone
+them or set their style and intervals together. Groups nest. Rename by clicking a selected row again, or from its menu.
+On a phone, press and hold then drag to reorder; hold and let go for the menu. **Manage drawings** lists every saved
+board. The Data window shows the values of the bar under the crosshair. Sources and open points:
+`docs/OBJECT-TREE-RESEARCH.md`.
+
 ## Price decimals
 Each symbol shows the decimals its broker quotes (cTrader `digits`, OANDA `displayPrecision`, Deriv `pip_size`,
 Capital.com `decimalPlacesFactor`, Exness `point_digits`), so very small prices such as 0.00001234 stay readable. If a

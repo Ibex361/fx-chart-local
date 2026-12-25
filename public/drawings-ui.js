@@ -77,6 +77,7 @@ window.Draw = (() => {
 
   /* ---------- state ---------- */
   let items = [], loaded = null, sel = null, tool = null, draft = null, layer = null, axisViews = [], timeViews = [], saveT = 0;
+  let multi = new Set(); // more than one selected (object tree, or Ctrl/Cmd-click); `sel` is one of them
   let cpos = null, cmode = 'mouse', cmoved = false, shiftDown = false; // the touch cursor (pane pixels), whether it has moved since the last tap
   let hov = null, ed = null, txtDlg = null, lastTap = { id: null, at: 0 }; // the note under the mouse; the text being edited; the dialog that edits it on a phone; the last tap on a drawing (a second one edits)
   const opts = { stay: false, lock: false, auto: false, hide: false, magnet: 0, fav: true, rmLocked: 'ask', angle: false, ...read('dopt', {}) };
@@ -90,7 +91,7 @@ window.Draw = (() => {
   const byId = (id) => items.find((d) => d.id === id);
   const symKey = () => D.boardId(st.src, key(st.sym)) || loaded; // the board on screen; before a source is chosen, the one already loaded
   const srcLabel = (id) => (window.App?.sources?.().find((x) => x.id === id) || {}).label || id;
-  const shown = (d) => !opts.hide && D.visibleOn(d.vis, TFS[st.tf]);
+  const shown = (d) => !opts.hide && !d.hide && D.visibleOn(d.vis, TFS[st.tf]);
   const saveOpts = () => write('dopt', opts);
   /* Auto-lock: every drawing but the selected one (and one still being made) is locked. Returns how many it locked. */
   function autoLock(list) {
@@ -105,10 +106,55 @@ window.Draw = (() => {
     if (autoLock(items)) { save(); syncBar(); redraw(); }
   });
   let unsaved = false; // an edit is waiting for its 300 ms save: a copy arriving from the server must not replace it
-  const persist = () => { unsaved = false; write('dr:' + loaded, items.filter((d) => !d.draft && !d.temp).map(({ id, type, pts, s, vis, lock, name }) => ({ id, type, pts, s, vis, lock, name }))); };
+  const record = ({ id, type, pts, s, vis, lock, name, hide, below, grp }) => ({ id, type, pts, s, vis, lock, name, hide: hide || undefined, below, grp });
+  const kept = () => items.filter((d) => !d.draft && !d.temp);
+  const persist = () => { unsaved = false; write('dr:' + loaded, kept().map(record)); };
   const save = (now) => { clearTimeout(saveT); if (loaded == null) return; unsaved = true; if (now) persist(); else saveT = setTimeout(persist, 300); };
   addEventListener('pagehide', () => { if (unsaved) save(true); }); // only an edit still waiting: a board shown unchanged must not overwrite a newer copy saved elsewhere
-  const redraw = () => layer?.req?.();
+  const redraw = () => { layer?.req?.(); window.Tree?.changed(); for (const p of painters.values()) p.req?.(); };
+
+  /* ---------- stacking (the object tree's order) ----------
+     `stack` is the price pane's sources, back to front: [{ key, series }] (series null while that source is hidden). Drawings with
+     no `below` sit above every source and are painted by the top layer; the others are painted by a small primitive on the
+     nearest drawn source beneath their place, so candles and indicator lines cover them as on TradingView. */
+  let stack = [], painters = new Map(); // series -> primitive
+  const sourceKeys = () => (stack.length ? stack.map((x) => x.key) : [ObjTree.SERIES]);
+  const ordered = () => { // every drawing, back to front, as painted
+    const tree = ObjTree.build(items, sourceKeys()), out = [];
+    for (let i = tree.length - 1; i >= 0; i--) if (tree[i].t !== 'src') ObjTree.leaves(tree[i], out);
+    return out;
+  };
+  function slots() { // which drawings each painter shows: series -> [drawings]; `null` is under everything
+    const map = new Map(), top = [], keys = sourceKeys(), tree = ObjTree.build(items, keys);
+    let beneath = null, wait = [];
+    for (let i = tree.length - 1; i >= 0; i--) {
+      const n = tree[i];
+      if (n.t !== 'src') { ObjTree.leaves(n, wait); continue; }
+      if (wait.length) map.set(beneath, [...(map.get(beneath) || []), ...wait]);
+      wait = [];
+      beneath = stack.find((x) => x.key === n.id)?.series || beneath;
+    }
+    top.push(...wait);
+    return { map, top };
+  }
+  function painter(series, under) {
+    const draw = (z) => (t) => t.useMediaCoordinateSpace(({ context }) => paintList(context, slots().map.get(z === 'bottom' ? null : series) || []));
+    const views = (under ? ['bottom', 'normal'] : ['normal']).map((z) => ({ zOrder: () => z, renderer: () => ({ draw: draw(z) }) }));
+    return { attached(p) { this.req = p.requestUpdate; }, detached() { this.req = null; }, updateAllViews() {}, paneViews: () => views };
+  }
+  function syncPainters() { // primitives exist only while some drawing is stacked beneath a source
+    const need = new Map(); // series -> also paints "under everything"
+    if (items.some((d) => d.below)) {
+      const { map } = slots();
+      for (const k of map.keys()) need.set(k || cs, k === null || need.get(k || cs) === true);
+    }
+    for (const [series, p] of painters) if (!need.has(series) || p.under !== need.get(series)) { try { series.detachPrimitive(p); } catch {} painters.delete(series); }
+    for (const [series, under] of need) if (!painters.has(series)) { const p = painter(series, under); p.under = under; series.attachPrimitive(p); painters.set(series, p); }
+  }
+  function setStack(list) {
+    for (const [series, p] of painters) { try { series.detachPrimitive(p); } catch {} } // indicator series come and go
+    painters = new Map(); stack = list; syncPainters(); redraw();
+  }
 
   /* ---------- context ---------- */
   const mctx = document.createElement('canvas').getContext('2d'); // measures text exactly as paint() draws it
@@ -163,22 +209,33 @@ window.Draw = (() => {
     if (sd && !cp) return sd.pts.map((q) => ({ coordinate: () => ts.logicalToCoordinate(c.idx(q.t)) ?? -1e5, text: () => timeText(q.t), textColor: () => '#fff', backColor: () => '#2962ff', visible: () => true, tickVisible: () => true }));
     return [{ coordinate: () => ts.logicalToCoordinate(c.idx(cp.t)) ?? -1e5, text: () => timeText(cp.t), textColor: () => '#fff', backColor: () => '#363a45', visible: () => true, tickVisible: () => true }];
   }
-  function paint(g) {
-    if (!candles.length || (!items.length && !cpos)) return;
-    const c = mkCtx();
-    g.save();
-    g.beginPath(); g.rect(0, 0, c.W, c.H); g.clip();
-    for (const d of items) if (shown(d)) {
+  function paintDrawings(g, list, c) {
+    for (const d of list) if (shown(d)) {
       const o = shapeOf(d, c);
       if (!o) continue;
       for (const p of o.polys) poly(g, p);
       for (const l of o.lines) line(g, l);
       for (const t of o.texts) text(g, t);
     }
-    const d = sel && byId(sel);
-    if (d && shown(d) && !d.lock && !d.temp) {
+  }
+  function paintList(g, list) { // drawings stacked beneath a source
+    if (!candles.length || !list.length) return;
+    const c = mkCtx();
+    g.save(); g.beginPath(); g.rect(0, 0, c.W, c.H); g.clip();
+    paintDrawings(g, list, c);
+    g.restore();
+  }
+  function paint(g) {
+    if (!candles.length || (!items.length && !cpos)) return;
+    const c = mkCtx();
+    g.save();
+    g.beginPath(); g.rect(0, 0, c.W, c.H); g.clip();
+    paintDrawings(g, slots().top, c);
+    for (const id of picked()) {
+      const d = byId(id);
+      if (!d || !shown(d) || d.temp || (d.lock && multi.size < 2)) continue;
       const o = shapeOf(d, c);
-      if (o) { const r = COARSE.matches ? (o.handles.length > 3 ? 9 : 14) : 6; for (const h of o.handles) ring(g, h.x, h.y, r, !COARSE.matches); }
+      if (o) { const r = COARSE.matches ? (o.handles.length > 3 || multi.size > 1 ? 9 : 14) : 6; for (const h of o.handles) ring(g, h.x, h.y, r, !COARSE.matches); }
     }
     let onRing = false;
     if (draft && cmode === 'touch') { // the points already set while a drawing is being made
@@ -242,8 +299,9 @@ window.Draw = (() => {
     if (opts.lock || opts.hide || !candles.length) return null;
     const c = mkCtx(), tol = touch ? 14 : 8, hr = touch ? 18 : 10, s = sel && byId(sel);
     if (s && shown(s) && !s.lock && !s.draft) { const h = D.hit(shapeOf(s, c), x, y, 0, hr, true); if (h?.handle) return { d: s, ...h }; }
-    for (let i = items.length - 1; i >= 0; i--) {
-      const d = items[i];
+    const list = ordered();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const d = list[i];
       if (!shown(d) || d.draft || d.temp) continue;
       const h = D.hit(shapeOf(d, c), x, y, tol, hr, d === s && !d.lock);
       if (h) return { d, ...h };
@@ -269,6 +327,19 @@ window.Draw = (() => {
     const h = pick(p.x, p.y, p.touch);
     dropTemp();
     if (!h) return;
+    if (!p.touch && (e.ctrlKey || e.metaKey)) { // add to or remove from the selection
+      stop(e);
+      const cur_ = new Set(picked());
+      if (cur_.has(h.d.id)) cur_.delete(h.d.id); else cur_.add(h.d.id);
+      selectMany([...cur_]); return;
+    }
+    if (multi.size > 1 && multi.has(h.d.id)) { // drag one of several: they move together
+      if (p.touch && h.d.lock) return;
+      stop(e);
+      const group = [...multi].map(byId).filter((d) => d && !d.lock && shown(d) && !D.TOOLS[d.type].screen);
+      g = { mode: 'multi', d: h.d, group, bases: group.map((d) => d.pts.map((q) => ({ ...q }))), l0: logical(p.x), p0: cs.coordinateToPrice(p.y), x0: p.x, y0: p.y, moved: false };
+      track(); return;
+    }
     // A swipe pans the chart: a touch takes only the selected drawing; others wait for a tap. A locked one never moves.
     if (p.touch && (h.d.lock || h.d.id !== sel)) { awaitTap(h.d, p); return; }
     if (h.d.lock) { select(h.d.id); return; }
@@ -307,6 +378,11 @@ window.Draw = (() => {
     if (!g.moved) return;
     if (g.mode === 'create') return float(place(p, aimFor()));
     const c = mkCtx(), d = g.d;
+    if (g.mode === 'multi') {
+      const di = Math.round(logical(p.x) - g.l0), dp = (cs.coordinateToPrice(p.y) ?? g.p0) - g.p0;
+      g.group.forEach((x, i) => { x.pts = D.moved(x, g.bases[i], di, dp, c); });
+      return redraw();
+    }
     if (g.mode === 'handle') D.drag(d, g.k, place(p, anchorOf(d, g.k, c)), c);
     else if (D.TOOLS[d.type].screen) d.pts = g.base.map((q) => ({ t: Math.min(Math.max(q.t + (p.x - g.x0) / c.W, 0), 1), p: Math.min(Math.max(q.p + (p.y - g.y0) / c.H, 0), 1) }));
     else d.pts = D.moved(d, g.base, Math.round(logical(p.x) - g.l0), (cs.coordinateToPrice(p.y) ?? g.p0) - g.p0, c);
@@ -319,6 +395,7 @@ window.Draw = (() => {
     if (k.mode === 'cur') { if (!cancel && !k.moved) confirm(); return; } // a tap sets the point under the cursor
     if (k.mode === 'create') { if (!cancel) up(k, e ? place(pos(e), aimFor()) : null); return; }
     if (k.moved) { save(); syncBar(); lastTap = { id: null, at: 0 }; return; }
+    if (k.mode === 'multi') { if (!cancel) select(k.d.id); return; }
     if (!cancel && D.TOOLS[k.d.type].editable && !k.d.lock) { // a second tap on the same drawing edits its text, as a double-click does
       const now = performance.now();
       if (lastTap.id === k.d.id && now - lastTap.at < 450) { lastTap = { id: null, at: 0 }; editText(k.d); } else lastTap = { id: k.d.id, at: now };
@@ -428,12 +505,12 @@ window.Draw = (() => {
   chart.subscribeClick((p) => { // a tap the chart itself handled: it was not on a drawing
     if (tool || !p.point) return;
     dropTemp();
-    if (sel && !pick(p.point.x, p.point.y, true)) select(null);
+    if ((sel || multi.size) && !pick(p.point.x, p.point.y, true)) select(null);
   });
   addEventListener('keydown', (e) => {
     if (e.target.closest?.('input,textarea,select') || document.querySelector('dialog[open]')) return;
     if (e.key === 'Escape') { if (tool || draft) setTool(null); else select(null); }
-    else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); ask(byId(sel)); }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && sel && !e.target.closest?.('#ot')) { e.preventDefault(); if (multi.size > 1) removeMany([...multi]); else ask(byId(sel)); }
   });
 
   /* ---------- tools and selection ---------- */
@@ -445,7 +522,22 @@ window.Draw = (() => {
     $('drawbtn').classList.toggle('on', !!id);
     hint(); favs_(); redraw();
   }
+  const picked = () => (multi.size > 1 ? [...multi] : sel ? [sel] : []);
+  function selectMany(ids) {
+    const list = ids.filter((id) => byId(id));
+    if (list.length < 2) { multi = new Set(); select(list[0] || null); return; }
+    const before = picked().map(byId).filter((d) => d && !list.includes(d.id));
+    multi = new Set(list); sel = list[list.length - 1];
+    if (autoLock(before)) save();
+    dropTemp(); ensureLayer(); syncBar(); redraw();
+  }
   function select(id, quiet) {
+    if (multi.size) { // leaving a multiple selection
+      const before = [...multi].filter((x) => x !== id).map(byId).filter(Boolean);
+      multi = new Set();
+      if (autoLock(before)) save();
+      if (sel === id) { syncBar(); redraw(); return; }
+    }
     if (sel === id) return;
     const old = sel && byId(sel);
     sel = id;
@@ -456,23 +548,60 @@ window.Draw = (() => {
   }
   /* Removing a locked drawing asks first, as on TradingView; "Don't show again" keeps the choice (Remove: always, Cancel: never),
      and the tools dialog can switch it back to asking. */
-  function ask(d, done) {
+  function ask(d, done, instead) { // instead: run this rather than removing the one drawing (a whole selection)
     if (!d) return;
-    if (!d.lock || opts.rmLocked === 'always') { remove(d.id); done?.(); return; }
+    if (!d.lock || opts.rmLocked === 'always') { if (instead) instead(); else remove(d.id); done?.(); return; }
     if (opts.rmLocked === 'never') { toast('Locked drawing kept: unlock it to remove it'); return; }
     if (!cfm) {
       cfm = mkDialog('draw-cfm', 'dwx', `<div class="sh-h"><b>Remove locked drawing?</b><button class="x" data-x aria-label="Cancel">${ICON.x}</button></div><div class="dwp"><div class="lb">This drawing is locked. Removing it can't be undone.</div></div><label class="dwp"><span class="lb">Don't show again</span><input type="checkbox" id="cf-n" aria-label="Don't show again"></label><div class="dwf"><span class="grow"></span><button id="cf-no">Cancel</button><button id="cf-yes" class="dg">Remove</button></div>`);
       $('cf-no').onclick = () => { if ($('cf-n').checked) { opts.rmLocked = 'never'; saveOpts(); } cfm.close(); };
-      $('cf-yes').onclick = () => { if ($('cf-n').checked) { opts.rmLocked = 'always'; saveOpts(); } const t = cfm._d; cfm.close(); if (t && byId(t.id)) { remove(t.id); cfm._done?.(); } };
+      $('cf-yes').onclick = () => { if ($('cf-n').checked) { opts.rmLocked = 'always'; saveOpts(); } const t = cfm._d, other = cfm._instead; cfm.close(); if (t && byId(t.id)) { if (other) other(); else remove(t.id); cfm._done?.(); } };
     }
-    cfm._d = d; cfm._done = done; $('cf-n').checked = false;
+    cfm._d = d; cfm._done = done; cfm._instead = instead; $('cf-n').checked = false;
     cfm.showModal(); $('cf-no').focus();
   }
-  function remove(id) { items = items.filter((d) => d.id !== id); if (sel === id) sel = null; save(); syncBar(); redraw(); }
-  function clone(d) {
-    const c = mkCtx(), n = D.make(d.type, D.moved(d, d.pts, 3, 0, c), null);
-    n.s = JSON.parse(JSON.stringify(d.s)); n.vis = d.vis && JSON.parse(JSON.stringify(d.vis)); n.name = d.name; items.push(n); save(); select(n.id);
+  function remove(id) { items = items.filter((d) => d.id !== id); multi.delete(id); if (sel === id) sel = null; save(); syncBar(); redraw(); }
+  const snapshot = () => ({ board: loaded, list: JSON.stringify(kept().map(record)) });
+  function restore(snapped) {
+    if (snapped.board !== loaded) return toast('The chart changed: nothing was undone');
+    items = JSON.parse(snapped.list).map((r) => D.sanitize(r, TFS)).filter(Boolean);
+    sel = null; multi = new Set(); if (items.length) ensureLayer(); syncPainters(); save(); syncBar(); redraw();
   }
+  /* Removes several at once, with Undo. Locked ones follow the "Remove locked" choice; asking is done once for all. */
+  function removeMany(ids, note) {
+    const list = ids.map(byId).filter(Boolean);
+    if (!list.length) return;
+    const locked = list.filter((d) => d.lock).length;
+    const go = (withLocked) => {
+      const before = snapshot(), gone = new Set(list.filter((d) => withLocked || !d.lock).map((d) => d.id));
+      if (!gone.size) return toast('Locked drawings kept: unlock them to remove them');
+      items = items.filter((d) => !gone.has(d.id)); if (gone.has(sel)) sel = null; multi = new Set();
+      syncPainters(); save(); syncBar(); redraw();
+      const n = gone.size;
+      toast(note || `${n} drawing${n > 1 ? 's' : ''} removed`, 'Undo', () => restore(before));
+    };
+    if (!locked || opts.rmLocked !== 'ask') return go(opts.rmLocked === 'always');
+    ask({ id: list.find((d) => d.lock).id, lock: true }, null, () => go(true));
+  }
+  /* Copies sit at the top of their own group (or of their own place in the stack), a few bars to the right. */
+  function cloneMany(ids) {
+    const c = mkCtx(), made = [];
+    for (const d of ordered().filter((x) => ids.includes(x.id))) {
+      if (items.length >= 300) { toast('A chart holds 300 drawings'); break; }
+      const n = D.make(d.type, D.moved(d, d.pts, 3, 0, c), null);
+      n.s = JSON.parse(JSON.stringify(d.s)); n.vis = d.vis && JSON.parse(JSON.stringify(d.vis)); n.name = d.name;
+      n.below = d.below; if (d.grp) n.grp = d.grp.map((x) => ({ ...x }));
+      items.push(n); made.push(n.id);
+    }
+    if (made.length) { syncPainters(); save(); selectMany(made); }
+  }
+  /* The object tree changed something (order, groups, names, lock, hide). */
+  function apply(list) {
+    if (list) { const temps = items.filter((d) => d.draft || d.temp); items = [...list, ...temps]; }
+    if (items.length) ensureLayer();
+    syncPainters(); save(); syncBar(); redraw();
+  }
+  const clone = (d) => cloneMany([d.id]);
 
   /* ---------- typing a drawing's text on the chart ----------
      A mouse edits where the text sits: a see-through box laid over the shape, in the shape's own font, so the shape grows as you
@@ -544,6 +673,7 @@ window.Draw = (() => {
 .dw-ui .sw2{width:22px;height:22px;border-radius:6px;border:1px solid #ffffff3a;background:var(--c)}
 #dfav .chv svg{transition:transform .12s}#dfav.c .chv svg{transform:rotate(-90deg)}
 #dsel{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;touch-action:pan-x;overscroll-behavior:contain}#dsel::-webkit-scrollbar{display:none}#dsel>*{flex:none}#dsel button{width:36px}@media (max-width:420px){#dsel button{width:34px}#dsel .tx{min-width:30px;padding:0 4px}}#dsel .tx{width:auto;min-width:34px;padding:0 6px}#dsel .gr{width:20px}
+.dw-ui .cnt{padding:0 8px;font-size:12px;font-weight:600;white-space:nowrap}
 #dhint{left:50%;bottom:42px;transform:translateX(-50%);padding:5px 6px 5px 12px;gap:6px;font-size:13px;white-space:nowrap}
 #dhint button{width:auto;height:32px;padding:0 10px;font-size:13px}
 dialog.dwd{width:min(460px,calc(100vw - 24px));height:min(640px,86dvh)}
@@ -775,7 +905,14 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
       { label: 'Reset settings', fn: () => { if (inDialog) resetDef = true; else { delete defs[d.type]; write('ddef', defs); } d.s = keep(D.defaults(d.type)); change(d); syncBar(); after?.(); toast('Settings reset for ' + D.TOOLS[d.type].name.toLowerCase()); } },
     ]);
   }
-  function order(d, to) { items = D.moveItem(items, items.indexOf(d), to); save(); redraw(); }
+  function order(ids, op) { // TradingView's Visual order, among the drawing's siblings in the tree
+    const tree = ObjTree.build(kept(), sourceKeys());
+    if (!ObjTree.order(tree, ids, op)) return;
+    const r = ObjTree.flatten(tree);
+    window.Tree?.sourcesMoved(r.sources);
+    apply(r.items);
+  }
+  const VISUAL = [['Bring to front', 'front'], ['Bring forward', 'forward'], ['Send backward', 'backward'], ['Send to back', 'back']];
   /* A bar button with a colour bar under its icon, like TradingView's pencil, bucket and T. */
   function uBtn(icon, color, label, open) {
     const b = ibtn('uc', icon, label, () => open(u)), u = el('i', 'ul');
@@ -785,9 +922,19 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     let b = $('dsel');
     const d = sel && byId(sel);
     closeMenu();
+    window.Tree?.changed();
     if (!d || d.temp || d.draft) { if (b) b.hidden = true; return; }
     css();
     if (!b) { b = el('div', 'dw-ui'); b.id = 'dsel'; wrap.append(b); draggable(b, selPos, 'dsb'); }
+    if (multi.size > 1) {
+      const ids = [...multi], all = ids.map(byId).filter(Boolean), locked = all.every((x) => x.lock);
+      b.hidden = false;
+      b.replaceChildren(ibtn('gr', ICON.grip, 'Move this toolbar', () => {}), el('span', 'cnt', `${all.length} selected`),
+        ibtn('', ICON.hex, 'Settings', () => openMulti(ids)),
+        ibtn(locked ? 'lk' : '', locked ? ICON.lock : ICON.unlock, locked ? 'Unlock' : 'Lock', () => { for (const x of all) x.lock = !locked; apply(); }),
+        ibtn('dg', ICON.trash, 'Delete', () => removeMany(ids)));
+      return placeSel(b);
+    }
     const tl = D.TOOLS[d.type], s = d.s;
     const kids = [ibtn('gr', ICON.grip, 'Move this toolbar', () => {}), ibtn('', ICON.tpl, 'Templates', (e) => tplMenu(e.currentTarget, d))];
     if (!d.lock) {
@@ -807,7 +954,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     kids.push(ibtn(d.lock ? 'lk' : '', d.lock ? ICON.lock : ICON.unlock, d.lock ? 'Unlock' : 'Lock', () => { d.lock = !d.lock; save(); syncBar(); redraw(); }));
     if (tl.angle && !d.lock) kids.push(ibtn(opts.angle ? 'lk' : '', ICON.angle, '45° alignment', () => { opts.angle = !opts.angle; saveOpts(); syncBar(); }));
     kids.push(ibtn('dg', ICON.trash, 'Delete', () => ask(d)),
-      ibtn('', ICON.more, 'More', (e) => menu(e.currentTarget, [...(tl.editable && !d.lock ? [{ label: 'Edit text', fn: () => editText(d) }] : []), ...(window.AlertDraw?.supports(d) && window.Alerts ? [{ label: 'Add alert on ' + (window.AlertDraw.nameOf(d)) + '\u2026', fn: () => window.Alerts.forDrawing(d) }] : []), { label: 'Clone', icon: ICON.copy, fn: () => clone(d) }, { label: 'Bring to front', fn: () => order(d, 1e9) }, { label: 'Send to back', fn: () => order(d, 0) }])));
+      ibtn('', ICON.more, 'More', (e) => menu(e.currentTarget, [...(tl.editable && !d.lock ? [{ label: 'Edit text', fn: () => editText(d) }] : []), ...(window.AlertDraw?.supports(d) && window.Alerts ? [{ label: 'Add alert on ' + (window.AlertDraw.nameOf(d)) + '\u2026', fn: () => window.Alerts.forDrawing(d) }] : []), { label: 'Clone', icon: ICON.copy, fn: () => clone(d) }, ...VISUAL.map(([label, op]) => ({ label, fn: () => order([d.id], op) })), ...(window.Tree ? [{ label: 'Object tree\u2026', fn: () => window.Tree.open('tree') }] : [])])));
     b.hidden = false; b.replaceChildren(...kids); placeSel(b);
   }
   function change(d) {
@@ -1098,8 +1245,11 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
         if (ax.includes('x')) { const n = el('input'); n.type = 'number'; n.step = '1'; n.value = Math.round(c.idx(p.t)); n.setAttribute('aria-label', `Point ${i + 1} bar`); n.onchange = () => { const v = n.valueAsNumber; if (Number.isFinite(v)) { p.t = c.at(Math.round(v)); change(d); } }; ct.push(n); }
         body.push(trow(`#${i + 1} (${ax === 'xy' ? 'price, bar' : ax === 'y' ? 'price' : 'bar'})`, ...ct));
       });
-    } else {
-      const v = D.cleanVis(d.vis) || D.visFull(), commit = () => { d.vis = D.cleanVis(v); change(d); };
+    } else body.push(...visRows(D.cleanVis(d.vis) || D.visFull(), (v) => { d.vis = D.cleanVis(v); change(d); }));
+    const b = $('ds-b'); b.replaceChildren(...body); b.scrollTop = 0;
+  }
+  function visRows(v, done) {
+      const body = [], commit = () => done(v);
       for (const u of D.VIS_UNITS) {
         if (!u.max) { body.push(trow(lab(chk(v[u.k], (x) => { v[u.k] = x; commit(); }), u.l))); continue; }
         const o = v[u.k], lo = numBox(o.min, 1, u.max), hi = numBox(o.max, 1, u.max), r = el('div', 'dwp vs');
@@ -1111,8 +1261,48 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
         r.append(lab(chk(o.on, (x) => { o.on = x; commit(); }), u.l), lo, sl, hi);
         body.push(r);
       }
+      return body;
+  }
+  /* A group, or several drawings: what they share (line colour, width, style) and their Visibility on intervals. Cancel restores. */
+  let mulDlg = null, mul = null;
+  function openMulti(ids) {
+    const list = ids.map(byId).filter(Boolean);
+    if (!list.length) return;
+    if (!mulDlg) {
+      mulDlg = mkDialog('draw-multi', 'dws wide', `<div class="sh-h"><div class="dwn"><b id="dm-t"></b></div><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="tabs" id="dm-tabs" role="tablist"></div><div class="dwb" id="dm-b"></div><div class="dwf"><span class="grow"></span><button type="button" id="dm-no">Cancel</button><button type="button" class="ok" id="dm-ok">Ok</button></div>`);
+      $('dm-ok').onclick = () => mulDlg.close('ok');
+      $('dm-no').onclick = () => mulDlg.close();
+      $('dm-tabs').onclick = (e) => { const t = e.target.closest('.tab'); if (t) { mul.tab = t.dataset.tab; drawMulti(); } };
+      mulDlg.addEventListener('close', () => {
+        const m = mul; mul = null; closeMenu();
+        if (!m) return;
+        if (mulDlg.returnValue !== 'ok') m.list.forEach((d, i) => { const o = JSON.parse(m.before[i]); d.s = o.s; d.vis = o.vis; });
+        m.list.forEach(snap); apply();
+      });
     }
-    const b = $('ds-b'); b.replaceChildren(...body); b.scrollTop = 0;
+    mul = { list, before: list.map((d) => JSON.stringify({ s: d.s, vis: d.vis })), tab: 'style' };
+    mulDlg.returnValue = ''; $('dm-t').textContent = `${list.length} drawing${list.length > 1 ? 's' : ''}`;
+    drawMulti(); if (!mulDlg.open) mulDlg.showModal();
+  }
+  function drawMulti() {
+    const lines = mul.list.filter((d) => D.TOOLS[d.type].main);
+    if (!lines.length) mul.tab = 'vis';
+    $('dm-tabs').replaceChildren(...[...(lines.length ? [['style', 'Style']] : []), ['vis', 'Visibility']].map(([k, t]) => { const b = el('button', 'tab' + (k === mul.tab ? ' on' : ''), t); b.type = 'button'; b.dataset.tab = k; b.setAttribute('role', 'tab'); return b; }));
+    const body = [], list = mul.list, first = lines[0];
+    if (mul.tab === 'style') {
+      const main = (d) => D.TOOLS[d.type].main;
+      const colour = el('button', 'dwc'), chip = el('span'); colour.type = 'button'; colour.setAttribute('aria-label', 'Colour'); chip.style.background = first.s[main(first)]; colour.append(chip);
+      colour.onclick = () => ColorPicker.open({ title: 'Colour', color: first.s[main(first)], onChange: (c) => { for (const d of lines) { const was = d.s[main(d)]; d.s[main(d)] = c; if (D.TOOLS[d.type].text && d.s.tc === was) d.s.tc = c; } chip.style.background = c; redraw(); } });
+      body.push(row('Colour', colour),
+        row('Line width', sel_(WIDTHS, first.s.width ?? 2, (v) => { for (const d of lines) if (d.s.width !== undefined) d.s.width = +v; redraw(); }, 'Line width')),
+        row('Line style', sel_(DASHES, first.s.dash ?? 0, (v) => { for (const d of lines) if (d.s.dash !== undefined) d.s.dash = +v; redraw(); }, 'Line style')));
+    } else body.push(...visRows(D.cleanVis(list[0].vis) || D.visFull(), (v) => { for (const d of list) d.vis = D.cleanVis(v); redraw(); }));
+    const b = $('dm-b'); b.replaceChildren(...body); b.scrollTop = 0;
+  }
+  function visPreset(ids, kind) {
+    const sp = TFS[st.tf], [unit, mult] = sp < 60 ? ['seconds', sp] : sp < 3600 ? ['minutes', sp / 60] : sp < 86400 ? ['hours', sp / 3600] : sp < 604800 ? ['days', sp / 86400] : sp < 2592000 ? ['weeks', sp / 604800] : ['months', 1];
+    for (const id of ids) { const d = byId(id); if (d) d.vis = D.cleanVis(ObjTree.visPreset(kind, unit, mult, D.VIS_UNITS)); }
+    apply();
   }
   function fibRows(d) {
     const s = d.s, out = [];
@@ -1143,7 +1333,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     items = (Array.isArray(raw) ? raw : []).slice(0, 300).map((r) => D.sanitize(r, TFS)).filter(Boolean);
     autoLock(items); // one left unlocked by a reload or a symbol change; not saved here, so a stale copy never overwrites a newer one
     if (items.length) ensureLayer();
-    syncBar();
+    syncPainters(); syncBar(); window.Tree?.changed();
   }
   function sync(k) {
     Store.pull('dr:' + k).then((r) => {
@@ -1152,7 +1342,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     });
   }
   function load(k) {
-    closeEditor(false); cancelDraft(); loaded = k; sel = null;
+    closeEditor(false); cancelDraft(); loaded = k; sel = null; multi = new Set();
     fill(k);
     sync(k);
   }
@@ -1165,5 +1355,8 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
   $('drawbtn').onclick = openDialog;
   favs_();
   /* refresh: another device saved this symbol and store.js already put its copy in the cache */
-  return { reset, refresh: (k) => { if (k === loaded && !draft && !unsaved) { sel = null; fill(k); redraw(); } }, open: openDialog, setTool, select, items: () => items, state: () => ({ tool, sel, draft: !!draft, opts }), place, pick, mkCtx };
+  return { reset, refresh: (k) => { if (k === loaded && !draft && !unsaved) { sel = null; multi = new Set(); fill(k); redraw(); } }, open: openDialog, setTool, select, items: () => items, state: () => ({ tool, sel, draft: !!draft, opts }), place, pick, mkCtx,
+    /* for the object tree */
+    kept, board: () => loaded, selected: picked, selectMany, apply, snapshot, restore, removeMany, cloneMany, order, visPreset, setStack, icons: ICON, importDrawings: openImport,
+    settings: (ids) => { const d = ids.length === 1 && byId(ids[0]); if (d) openSettings(d); else openMulti(ids); } };
 })();

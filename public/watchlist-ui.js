@@ -586,6 +586,7 @@ dialog.wm::backdrop{background:#0009}
   });
   let timer = 0, beat = 0;
   function show(yes) {
+    if (yes) window.Tree?.close();
     panel.classList.toggle('open', yes); button.classList.toggle('on', yes); button.setAttribute('aria-pressed', yes);
     prefs.open = yes; savePrefs();
     clearInterval(timer);

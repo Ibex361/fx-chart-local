@@ -2,8 +2,8 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 50,
-    "updated": "2026-12-17",
+    "revision": 51,
+    "updated": "2026-12-25",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
   "environment": {
@@ -344,6 +344,13 @@
       "title": "The browser cache is small and never loses a change",
       "decision": "localStorage holds about 5 MB per site, shared by all chart frames, so it is a disposable cache of the server. A value the browser refuses stays in memory (held), is read back and is still sent; the person is told once. Room comes from the least recently used drawing board the server is known to hold (index dr.use; confirmed by a flush, a pull, or the server's board list with the same count), never one with an unsent change or one not confirmed. At start chart 1 keeps the latest 20 boards and warns above 80%. Per-device writes use Store.save, never raw setItem. Settings > Storage shows usage; persistent storage is requested once per start.",
       "rationale": "A full quota used to drop a change silently, because the server request was built from the cache. Refines data_storage. Tests: test/store.test.mjs."
+    },
+    "object_tree": {
+      "since_revision": 51,
+      "status": "active",
+      "title": "Object tree and Data window, after TradingView",
+      "decision": "public/objtree.js (pure) is the model, public/objtree-ui.js the panel. A board stays one flat array, back to front; a drawing may carry grp (group path), below (the source it sits under) and hide. The indicators' stacking is their list order; the candles' place and eye are the synced key tree. Change drawings only through Draw, indicators only through Ind. docs/OBJECT-TREE-RESEARCH.md lists sources and open points.",
+      "rationale": "User requirement: 1:1 with TradingView. Its look is unverified until screenshots are available; do not guess further. Tests: test/objtree.test.mjs."
     }
   }
 }

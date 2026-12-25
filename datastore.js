@@ -12,7 +12,7 @@ import { homedir } from 'node:os';
 
 export const FORMAT = 1;
 /* Settings that follow the person across devices. Panel positions, sort orders and the last chart stay in the browser. */
-export const SETTING_KEYS = Object.freeze(['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs']);
+export const SETTING_KEYS = Object.freeze(['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs', 'tree']);
 export const MAX_DRAWINGS = 300; // per board, as the page already caps them
 const MAX_BYTES = 1e6; // one value / one symbol's drawings
 const BOARD = /^([A-Z0-9_]{1,30})\.([A-Z0-9]{1,40})$/; // SOURCE.SYMBOL

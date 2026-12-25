@@ -31,7 +31,7 @@ const mk = (ls, srv, extra = {}) => create({ ls, request: srv.request, boot: { r
 test('isDr and the synced keys', () => {
   assert.ok(!isDr('dr:EURUSD')); assert.ok(isDr('dr:OANDA.XAUUSD')); assert.ok(isDr('dr:EXNESS_CTRADER.XAUUSD'));
   assert.ok(!isDr('dr:eur')); assert.ok(!isDr('dr:')); assert.ok(!isDr('dbar')); assert.ok(!isDr('dr:OANDA.')); assert.ok(!isDr('dr:A.B.C'));
-  assert.deepEqual(SYNC, ['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs']);
+  assert.deepEqual(SYNC, ['ap', 'apt', 'ind', 'asc', 'dopt', 'dfav', 'ddef', 'favs', 'tree']);
 });
 
 test('start: the server settings replace the cache', () => {

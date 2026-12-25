@@ -5,7 +5,7 @@
 (() => {
   const n = +new URLSearchParams(location.search).get('cell');
   window.__CELL = window.parent !== window && Number.isInteger(n) && n > 0 && n < 8 ? n : 0;
-  const own = /^(fx|ap|ind|asc|wlui|sync\.dirty|rp(\..+)?)$/;
+  const own = /^(fx|ap|ind|asc|wlui|otui|tree|sync\.dirty|rp(\..+)?)$/;
   const P = Storage.prototype, { getItem, setItem, removeItem } = P;
   const map = (k) => (window.__CELL && own.test(k) ? `${k}@${window.__CELL}` : k);
   P.getItem = function (k) { return getItem.call(this, map(k)); };

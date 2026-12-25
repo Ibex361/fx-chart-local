@@ -725,7 +725,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   function chartMenu(cx, cy) {
     const { y, inst } = at(cx, cy), value = valueAt(y, inst);
     if (value === null || !candles.length || window.Replay?.on() || window.Replay?.selecting()) return;
-    menu([addItem(value, inst), '-', linesItem()], cx, cy);
+    menu([addItem(value, inst), '-', linesItem(), ...(window.Tree ? ['-', { label: 'Object tree', fn: () => window.Tree.open('tree') }] : [])], cx, cy);
   }
 
   addEventListener('pointermove', (e) => { // a mouse: the + follows the cursor over the chart and the price scale
@@ -807,7 +807,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     refresh();
   }
 
-  const toggle = (open) => { if (open) window.Watch?.close(); panel.classList.toggle('open', open); $('al').classList.toggle('on', open); if (open) { refresh(); renderList(); } };
+  const toggle = (open) => { if (open) { window.Watch?.close(); window.Tree?.close(); } panel.classList.toggle('open', open); $('al').classList.toggle('on', open); if (open) { refresh(); renderList(); } };
   $('al').onclick = () => toggle(!panel.classList.contains('open'));
   $('al-x').onclick = () => toggle(false);
   $('al-new').onclick = () => edit();
