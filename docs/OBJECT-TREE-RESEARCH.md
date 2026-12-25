@@ -29,7 +29,7 @@ Researched 2026-12-25 from the sources below, not from memory. Where a source is
 
 ## Open points
 
-- **Look.** No screenshots of TradingView's panel were available to measure. Icons, sizes, colours and spacing are approximations.
+- **Look.** Follows the user's desktop stills (2026-12-25); icons are redrawn, so not pixel-identical. The lock states deliberately differ from TradingView, at the user's request.
 - Exact order of the row menu and of the panel's top buttons.
 - The quick visibility item: one help article calls it "Intervals visibility", another "Visibility on intervals". The names of its four choices are not documented.
 - The phone layout: no source describes TradingView's mobile object tree.

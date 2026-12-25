@@ -673,7 +673,7 @@ function setTf(k) {
 function volume() {
   hasVol = cur().volume;
   countTicks = hasVol && cur().tickVolume; // otherwise the forming bar shows the broker's last synced volume
-  vs.applyOptions({ visible: hasVol });
+  vs.applyOptions({ visible: hasVol && !window.Tree?.volumeHidden() });
   $('l-vw').style.display = hasVol && S.statusVolume ? '' : 'none';
 }
 
