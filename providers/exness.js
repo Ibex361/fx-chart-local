@@ -212,18 +212,30 @@ export default function exness({ env, emit, status, log }) {
 
   const need = () => { if (!ready) throw fail('Connecting to Exness…', 503); };
   /* The instrument list is names only; an instrument's conditions carry point_digits, the decimals of its prices
-     (the server checks trade prices against it). Asked once per instrument, in the lane like every Exness request. */
-  const digitsOf = memo(async (name) => {
+     (the server checks trade prices against it), contract_size, the units in one lot, and the lot limits. Asked once
+     per instrument, in the lane like every Exness request; decimals and contract size share the answer. */
+  const conditionsOf = memo(async (name) => {
     const r = await getPaced(host, `/v1/configuration/accounts/${account}/instruments/${encodeURIComponent(name)}/conditions`, { prio: priority() });
-    return Prices.valid(r.point_digits ?? r.conditions?.point_digits ?? r.instrument?.point_digits);
+    const pick = (k) => r[k] ?? r.conditions?.[k] ?? r.instrument?.[k];
+    const positive = (k) => (+pick(k) > 0 ? +pick(k) : null);
+    const c = { digits: Prices.valid(pick('point_digits')), contractSize: positive('contract_size'), volumeMin: positive('volume_min'), volumeMax: positive('volume_max') };
+    return c.digits == null && c.contractSize == null ? null : c; // an empty answer is asked again soon (memo)
   });
+  async function contract(sym) {
+    need();
+    if (!map.has(sym)) throw fail(`Exness has no ${sym}`, 404);
+    const c = await conditionsOf(map.get(sym));
+    if (!c?.contractSize) throw fail(`Exness sent no contract size for ${sym}`, 502);
+    return { symbol: sym, contractSize: c.contractSize, volumeMin: c.volumeMin, volumeMax: c.volumeMax };
+  }
   return {
     id: 'exness', label: 'Exness', volume: true, tickVolume: false, tfs: Object.keys(TF), // its volume is ~2x the ticks we receive
     configured,
     start: init,
     ready: () => ready,
     async symbols() { need(); return [...map.keys()].sort(); },
-    digits: (sym) => (ready && map.has(sym) ? digitsOf(map.get(sym)) : null),
+    digits: (sym) => (ready && map.has(sym) ? conditionsOf(map.get(sym)).then((c) => c?.digits ?? null) : null),
+    contract,
     digitsPaced: true, // the decimals share the candles' request lane: asked after the bars, never in front of them (digits.js)
     bars(sym, tf, to, count) {
       need();

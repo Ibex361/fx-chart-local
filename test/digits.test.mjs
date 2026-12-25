@@ -57,7 +57,7 @@ const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x'), send = (o) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
   if (u.pathname.endsWith('/instruments')) return send({ instruments: ['EURUSD'] });
   if (u.pathname.endsWith('/limits')) return send({});
-  if (u.pathname.endsWith('/conditions')) { asked.push('conditions'); return setTimeout(() => send({ point_digits: 5 }), 10); }
+  if (u.pathname.endsWith('/conditions')) { asked.push('conditions'); return setTimeout(() => send({ point_digits: 5, contract_size: 100000, volume_min: 0.01, volume_max: 200 }), 10); }
   if (u.pathname.endsWith('/candles')) {
     const from = Date.parse(u.searchParams.get('from')), to = Date.parse(u.searchParams.get('to'));
     asked.push('candles');
@@ -95,4 +95,11 @@ test('exness: the decimals request comes after the candle pages, not between the
   assert.ok(took < 60 * 2 + 150, `took ${took} ms`);
   const again = await createDigits().withBars(prov, 'EURUSD', () => prov.bars('EURUSD', 'M1', Date.now() - 864e5, 100));
   assert.equal(again.digits, 5, 'the next request carries the decimals');
+});
+
+test('exness: the contract size comes from the same conditions answer as the decimals', async () => {
+  asked.length = 0;
+  assert.deepEqual(await prov.contract('EURUSD'), { symbol: 'EURUSD', contractSize: 100000, volumeMin: 0.01, volumeMax: 200 });
+  assert.deepEqual(asked, [], 'no second request');
+  await assert.rejects(prov.contract('NOPE'), (e) => e.status === 404);
 });

@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 53,
+    "revision": 54,
     "updated": "2026-12-25",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -356,7 +356,7 @@
       "since_revision": 53,
       "status": "active",
       "title": "Long/Short position, after TradingView",
-      "decision": "Both tools are reg() entries in public/drawings.js with TradingView's formulas and defaults; point value 1; a bar reaching stop and target counts as the stop. Sources and open points: docs/POSITION-TOOL-RESEARCH.md. Tests: test/position.test.mjs.",
+      "decision": "Both tools are reg() entries in public/drawings.js with TradingView's formulas and defaults; point value 1; a bar reaching stop and target counts as the stop. Simple mode (ours, not TradingView's): lot = risk / |entry - stop| / Exness contract_size, cut to 0.01, never rounded up; contract size only from Exness (/api/contract), never typed or guessed; no currency conversion (user choice). Sources and open points: docs/POSITION-TOOL-RESEARCH.md. Tests: test/position.test.mjs.",
       "rationale": "User requirement: 1:1 with TradingView."
     }
   }

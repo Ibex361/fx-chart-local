@@ -60,3 +60,33 @@ test('stat labels stay inside the pane when the box runs past its edge', () => {
     assert.ok(t.x - half >= 0 && t.x + half <= c.W, t.text[0]);
   }
 });
+
+test('simple mode: the lot is risk / stop distance / contract size, cut to 0.01 and never rounded up', () => {
+  assert.equal(D.lotsFor(200, 3631.627 - 3628.917, 100), 0.73); // 0.738...
+  assert.equal(D.lotsFor(200, 2, 100), 1);
+  assert.equal(D.lotsFor(29, 1, 100), 0.29); // 0.29 * 100 is 28.999999999999996 in floating point
+  assert.equal(D.lotsFor(200, 1.1001 - 1.0981, 100000), 1); // 0.999999999999... from the subtraction
+  assert.equal(D.lotsFor(1, 10, 100), 0);
+  assert.equal(D.lotsFor(200, 0, 100), null);
+  assert.equal(D.lotsFor(200, 5, undefined), null);
+});
+const gold = (style = {}, k = { status: 'ok', size: 100, min: 0.01, max: 200 }, bars = [bar(3630, 3633, 3632)]) => {
+  const d = make('long', 3631.627, 3637.047, 3628.917, 10, { simple: true, accountSize: 2000, risk: 10, leverage: 1, lotSize: 7, ...style });
+  const c = { ...ctx(bars), tick: 0.001, prec: 3, contract: () => k };
+  return D.positionText(d, D.positionStats(d, c), c);
+};
+test('simple mode: lot, risk, target, open P&L and RR in money; leverage and lot size play no part', () => {
+  const t = gold();
+  assert.deepEqual([t.stop, t.target, t.lots], ['Risk: 200.00', 'Target: 395.66', 0.73]);
+  assert.deepEqual(t.middle, ['Lot: 0.73', 'Open P&L: +27.23, RR: 2']);
+  assert.deepEqual(gold({ compact: true }).middle, ['Lot: 0.73', '+27.23, 2']);
+  assert.equal(gold({ riskMode: 'money', risk: 200 }).lots, 0.73);
+});
+test('simple mode: says what it cannot work out, and warns outside the broker\'s lot limits', () => {
+  assert.equal(gold({}, { status: 'loading' }).middle[0], 'Lot: \u2026');
+  assert.equal(gold({}, { status: 'error', missing: true }).middle[0], 'Lot: \u2014 (not on Exness)');
+  assert.equal(gold({}, { status: 'error' }).target, 'Target: \u2014');
+  assert.equal(gold({ risk: 0.01 }).middle[0], 'Lot: below 0.01');
+  assert.equal(gold({}, { status: 'ok', size: 100, min: 1, max: 200 }).middle[0], 'Lot: 0.73 (below min 1)');
+  assert.equal(gold({}, undefined, [bar(3600, 3610)]).middle[1], 'Open P&L: not filled, RR: 2');
+});

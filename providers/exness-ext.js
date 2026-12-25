@@ -169,6 +169,7 @@ export function exnessPlus(srcId, offsetsUrl = new URL('../feed-offsets.json', i
       symbols: () => inner.symbols(),
       digitsPaced: true, // inner's lane (see digits.js)
       digits: (s) => inner.digits(s), // the Exness decimals: its bars are what is shown, the borrowed ones are shifted onto them
+      contract: (s) => inner.contract(s),
       bars: core.bars,
       compare: core.compare,
       watch: (s) => inner.watch(s),

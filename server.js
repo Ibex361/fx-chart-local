@@ -437,6 +437,10 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, barCache ? { on: true, ...barCache.stats() } : { on: false });
       case '/api/symbols':
         return json(res, 200, await (await useReady(q.get('src'))).symbols());
+      case '/api/contract': { // contract size for a position's lot (Simple mode): always Exness's, whatever source the chart shows
+        const own = providers.get(canon(q.get('src'))), p = await useReady(own?.contract ? own.id : 'exness');
+        return json(res, 200, await p.contract(norm(q.get('symbol'))));
+      }
       case '/api/bars': {
         const p = await useReady(q.get('src')), sym = norm(q.get('symbol')), tf = q.get('tf');
         if (!p.tfs.includes(tf)) throw fail(`${p.label} has no ${tf} timeframe`, 400);

@@ -603,7 +603,10 @@ globalThis.Drawings = (() => {
   /* ---------- long / short position (TradingView's risk/reward tools) ----------
      Points: 0 entry (its time is the left edge), 1 target, 2 stop, 3 the right edge. Formulas are those of TradingView's help article
      "How to use long and short position drawing tools"; defaults are RiskrewardlongLineToolOverrides (docs/POSITION-TOOL-RESEARCH.md).
-     The instruments here have no point value, so it is 1. */
+     The instruments here have no point value, so it is 1.
+     Simple mode (s.simple) is ours: the lot to trade = risk / |entry - stop| / the contract size the broker gives (c.contract()), cut
+     (never rounded up) to 0.01; the account's leverage and the typed Lot size play no part. */
+  const lotsFor = (risk, down, size) => (down > 0 && size > 0 ? Math.floor((risk / down / size) * 100 + 1e-7) / 100 : null);
   function positionStats(d, c) {
     const s = d.s, dir = d.type === 'long' ? 1 : -1, bars = c.bars || [], L = bars.length - 1;
     const [E, T, S] = [d.pts[0].p, d.pts[1].p, d.pts[2].p], up = Math.abs(T - E), down = Math.abs(E - S);
@@ -611,7 +614,7 @@ globalThis.Drawings = (() => {
     const risk = Math.max(0, s.riskMode === 'money' ? s.risk : (s.risk / 100) * acct);
     const qtyRisk = down > 0 ? risk / down / lot : Infinity, qtyLvg = E > 0 ? (acct * Math.max(0, s.leverage)) / E / lot : Infinity;
     const q = Math.min(qtyRisk, qtyLvg), qty = Number.isFinite(q) ? q : 0;
-    const out = { qty, rr: down > 0 ? up / down : 0, up, down, upPct: E ? (up / Math.abs(E)) * 100 : 0, downPct: E ? (down / Math.abs(E)) * 100 : 0,
+    const out = { risk, qty, rr: down > 0 ? up / down : 0, up, down, upPct: E ? (up / Math.abs(E)) * 100 : 0, downPct: E ? (down / Math.abs(E)) * 100 : 0,
       upTicks: Math.round(up / c.tick), downTicks: Math.round(down / c.tick), targetAmount: acct + up * qty * lot, stopAmount: acct - down * qty * lot,
       pnl: 0, closed: null, entry: null, exit: null, exitPrice: E };
     if (L < 0) return out;
@@ -635,7 +638,29 @@ globalThis.Drawings = (() => {
     return `${v < 0 ? '\u2212' : ''}${int.replace(/\B(?=(\d{3})+$)/g, ',')}${frac ? `.${frac}` : ''}`;
   };
   const trimmed = (v, dp) => String(+v.toFixed(dp)).replace('-', '\u2212');
+  /* Simple mode's labels, in money. `contract` is { status: 'loading' | 'ok' | 'error', size, min, max, missing }. Target and P&L are
+     what the shown (cut) lot makes; the risk is the budget typed in. */
+  const cash = (v, sign) => { const x = Math.round(v * 100) / 100; return `${sign && x > 0 ? '+' : ''}${grouped(x, 2)}`; };
+  function simpleText(d, r, c) {
+    const s = d.s, k = c.contract?.() || { status: 'loading' };
+    const ok = k.status === 'ok', lots = ok ? lotsFor(r.risk, r.down, k.size) : null, units = lots > 0 ? lots * k.size : 0;
+    let lot = '\u2014';
+    if (k.status === 'loading') lot = '\u2026';
+    else if (!ok) lot = `\u2014 (${k.missing ? 'not on Exness' : 'no contract size'})`;
+    else if (lots === 0) lot = 'below 0.01';
+    else if (lots != null) lot = `${lots.toFixed(2)}${lots < k.min ? ` (below min ${k.min})` : lots > k.max ? ` (above max ${k.max})` : ''}`;
+    const target = units ? cash(r.up * units) : '\u2014', risk = cash(r.risk), rr = trimmed(r.rr, 2);
+    const filled = r.entry != null, pnl = filled && units ? cash(r.pnl * units, true) : '\u2014';
+    const state = `${r.closed ? 'Closed' : 'Open'} P&L: ${filled ? pnl : 'not filled'}`;
+    return {
+      lots, filled,
+      target: s.compact ? target : `Target: ${target}`,
+      stop: s.compact ? risk : `Risk: ${risk}`,
+      middle: s.compact ? [`Lot: ${lot}`, `${pnl}, ${rr}`] : [`Lot: ${lot}`, `${state}, RR: ${rr}`],
+    };
+  }
   function positionText(d, r, c) {
+    if (d.s.simple) return simpleText(d, r, c);
     const s = d.s, qty = trimmed(Math.floor(r.qty * 10 ** (s.qtyPrec < 0 ? 3 : s.qtyPrec) + 1e-7) / 10 ** (s.qtyPrec < 0 ? 3 : s.qtyPrec), 8);
     const side = (name, off, pct, ticks, amount) => `${s.compact ? '' : `${name}: `}${grouped(off, c.prec)} (${pct.toFixed(2)}%) ${grouped(ticks, 0)}, ${s.compact ? '' : 'Amount: '}${trimmed(amount, 2)}`;
     const pnl = grouped(r.pnl, c.prec);
@@ -655,10 +680,10 @@ globalThis.Drawings = (() => {
   }
   const position = (id, name, dir) => reg({
     id, name, cat: 3, n: 4, move: 'xy', hover: true, stats: true, inputs: true, priceTags: true,
-    def: () => ({ color: '#808080', width: 1, stop: '#F23645', stopOp: 0.2, target: '#089981', targetOp: 0.2, tc: '#FFFFFF', ts: 12, showPrice: true, compact: false, always: false,
+    def: () => ({ color: '#808080', width: 1, stop: '#F23645', stopOp: 0.2, target: '#089981', targetOp: 0.2, tc: '#FFFFFF', ts: 12, showPrice: true, compact: false, simple: false, always: false,
       accountSize: 1000, lotSize: 1, risk: 25, riskMode: 'percents', leverage: 10000, qtyPrec: -1 }),
     ui: [{ t: 'line', l: 'Lines', c: 'color', w: 'width' }, { t: 'area', l: 'Stop color', c: 'stop', o: 'stopOp' }, { t: 'area', l: 'Target color', c: 'target', o: 'targetOp' },
-      { t: 'textsize', l: 'Text', c: 'tc', s: 'ts' }, { t: 'bool', k: 'showPrice', l: 'Price labels' }, { t: 'bool', k: 'compact', l: 'Compact stats mode' }, { t: 'bool', k: 'always', l: 'Always show stats' }],
+      { t: 'textsize', l: 'Text', c: 'tc', s: 'ts' }, { t: 'bool', k: 'showPrice', l: 'Price labels' }, { t: 'bool', k: 'compact', l: 'Compact stats mode' }, { t: 'bool', k: 'simple', l: 'Simple mode' }, { t: 'bool', k: 'always', l: 'Always show stats' }],
     /* One click places it: equal reward and risk, sized from what is on screen. */
     born(pt, c) {
       const y = c.Y(pt.p), x = c.X(pt.t), i = c.idx(pt.t);
@@ -707,7 +732,7 @@ globalThis.Drawings = (() => {
         plate(o, c, s, [text.stop], mid, outside(yS, dir < 0), s.stop);
         /* it sits on the entry line, unless touch handles would cover its words: then just under the line */
         const wide = c.tw ? Math.max(...text.middle.map((t) => c.tw(t, s.ts))) + 12 : 0, under = c.hr && d.hot && x1 - x0 < wide + c.hr * 4;
-        plate(o, c, s, text.middle, mid, under ? yE + c.hr + 4 : yE - h(2) / 2, r.pnl >= 0 ? s.target : s.stop, '#FFFFFF');
+        plate(o, c, s, text.middle, mid, under ? yE + c.hr + 4 : yE - h(2) / 2, s.simple && !text.filled ? s.color : r.pnl >= 0 ? s.target : s.stop, '#FFFFFF');
       }
       return o;
     },
@@ -859,5 +884,5 @@ globalThis.Drawings = (() => {
     return { added, skipped, dropped };
   }
 
-  return { positionStats, positionText, boardId, parseBoard, sameInstrument, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, settle, wrapText, textBlock, bubble, toEdge, arrowPoly, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
+  return { positionStats, positionText, lotsFor, boardId, parseBoard, sameInstrument, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, settle, wrapText, textBlock, bubble, toEdge, arrowPoly, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
 })();

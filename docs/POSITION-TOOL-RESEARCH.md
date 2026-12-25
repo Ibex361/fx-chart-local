@@ -21,6 +21,12 @@ P&L in the label is a price difference, as the stills show (market 70,587.26, en
 - One click places equal target and stop, sized from what is on screen.
 - Stat labels are kept inside the chart pane.
 
+## Simple mode (ours)
+
+- Lot = risk / |entry - stop| / contract size, cut to 0.01. Contract size and lot limits come from Exness instrument conditions, for the same symbol name, on every chart source.
+- Shows lot, risk (the typed budget), target and P&L (what the cut lot makes) and reward:risk. Lot size, leverage and QTY precision are muted.
+- No currency conversion: exact only where the instrument is quoted in the account's currency.
+
 ## Not built
 
 - "Create limit order" (no broker connection), and the account currency choice.

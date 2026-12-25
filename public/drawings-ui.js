@@ -163,10 +163,33 @@ window.Draw = (() => {
   /* ---------- context ---------- */
   const mctx = document.createElement('canvas').getContext('2d'); // measures text exactly as paint() draws it
   const measure = (s, size, bold, italic) => { mctx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px system-ui, sans-serif`; return mctx.measureText(s).width; };
+  /* The broker's contract size of the chart's symbol, for a position in Simple mode. Asked only when one needs it, once per source and
+     symbol and page visit; a failure is asked again later (5 s while the source connects, else a minute). */
+  const contracts = new Map();
+  function contractOf() {
+    const src = st.src, sym = key(st.sym), k = `${src}|${sym}`;
+    let e = contracts.get(k);
+    if (!src || (e && (e.status !== 'error' || Date.now() < e.until))) return e || { status: 'loading' };
+    contracts.set(k, (e = { status: 'loading' }));
+    api(`/api/contract?src=${encodeURIComponent(src)}&symbol=${encodeURIComponent(sym)}`)
+      .then((r) => Object.assign(e, { status: 'ok', size: r.contractSize, min: r.volumeMin, max: r.volumeMax }))
+      .catch((err) => {
+        const wait = !err.status || err.status >= 500 ? 5000 : 60000;
+        Object.assign(e, { status: 'error', missing: err.status === 404, why: err.message, until: Date.now() + wait });
+        setTimeout(() => { redraw(); contractNote(); }, wait + 50);
+      })
+      .finally(() => { redraw(); contractNote(); });
+    return e;
+  }
+  function contractText() { // the line under Lot size in the settings dialog
+    const k = contractOf();
+    return k.status === 'ok' ? `Lot is automatic. Exness contract size: ${k.size.toLocaleString('en-US')}` : k.status === 'loading' ? 'Asking Exness for the contract size\u2026' : `No contract size: ${k.why}`;
+  }
+  function contractNote() { const n = setDlg?.open && $('ds-cs'); if (n) n.textContent = contractText(); }
   function mkCtx() {
     const ts = chart.timeScale(), span = TFS[st.tf], ps = chart.paneSize();
     const idx = (t) => D.idxOf(candles, t, span), at = (i) => D.timeAt(candles, i, span);
-    return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** dataPrec, bars: candles, hr: COARSE.matches ? 9 : 0, price: (y) => cs.coordinateToPrice(y), idx, at, tw: measure, fmt: (p) => p.toFixed(prec), X: (t) => ts.logicalToCoordinate(idx(t)), Y: (p) => cs.priceToCoordinate(p) };
+    return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** dataPrec, bars: candles, contract: contractOf, hr: COARSE.matches ? 9 : 0, price: (y) => cs.coordinateToPrice(y), idx, at, tw: measure, fmt: (p) => p.toFixed(prec), X: (t) => ts.logicalToCoordinate(idx(t)), Y: (p) => cs.priceToCoordinate(p) };
   }
   /* `hot`: a note shows its text while selected or under the mouse, a pin only while selected (drawings.js reads it) */
   const shapeOf = (d, c) => {
@@ -743,6 +766,8 @@ dialog.dws .dwp.tv .ct{justify-content:flex-start}
 dialog.dws select,dialog.dws input[type=text],dialog.dws input[type=number],dialog.dws textarea{height:48px;padding:0 14px;border:1px solid #363a45;border-radius:12px;background:#000;color:#e0e3eb;font:inherit;font-size:16px}
 dialog.dws .dwp select{flex:1;min-width:0;max-width:210px}dialog.dws .dwp.tv .lb{flex:0 0 34%}dialog.dws .dwp.tv .ct{flex:1;min-width:0}dialog.dws .dwp.tv select{padding:0 8px 0 12px}
 dialog.dws .dwb>.dwx2:first-child{margin-top:10px}
+dialog.dws input:disabled,dialog.dws select:disabled{opacity:.4;cursor:not-allowed}
+.dwnote{padding:0 0 6px;font-size:13px;line-height:18px;color:var(--mut)}
 dialog.dws textarea{display:block;width:100%;height:132px;padding:12px 14px;resize:none}
 dialog.dws .dwp input[type=number]{width:128px}dialog.dws .dwp.tv .lb:has(+.ct:empty){flex:1}dialog.dws .dwp.tv .ct:empty{display:none}
 dialog.dws input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:26px;height:26px;margin:0;padding:0;border:2px solid #6a6d78;border-radius:7px;background:transparent}
@@ -1282,18 +1307,24 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     const entry = field('Entry price', () => price(d.pts[0].p), (v) => { // the levels keep their distance, in ticks
       const by = v - d.pts[0].p; if (v > 0) for (const q of d.pts) q.p += by;
     }, Prices.step(dataPrec));
+    /* Simple mode works out the lot itself: the fields it does not use take no input. */
+    const off = (label, hint) => { const n = el('input'); n.type = 'number'; n.disabled = true; n.placeholder = hint; n.setAttribute('aria-label', label); return n; };
+    const note = () => { const n = el('div', 'dwnote', contractText()); n.id = 'ds-cs'; return n; };
+    const precision = sel_([[-1, 'Default'], ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => [n, String(n)])], s.qtyPrec, (v) => { s.qtyPrec = +v; change(d); }, 'Quantity precision');
+    precision.disabled = s.simple;
     return [
       trow('Account size', num('Account size', 'accountSize', 0, 'any')),
-      trow('Lot size', num('Lot size', 'lotSize', 1e-9, 'any')),
+      trow('Lot size', s.simple ? off('Lot size', 'Auto') : num('Lot size', 'lotSize', 1e-9, 'any')),
+      ...(s.simple ? [note()] : []),
       trow('Risk', num('Risk', 'risk', 0, 'any'), sel_([['percents', '%'], ['money', 'Amount']], s.riskMode, (v) => { // switching keeps the same money at risk
         if (v !== s.riskMode && s.accountSize > 0) s.risk = +(v === 'money' ? (s.risk / 100) * s.accountSize : (s.risk / s.accountSize) * 100).toFixed(2);
         s.riskMode = v; change(d); synced.forEach((f) => f());
       }, 'Risk unit')),
       trow('Entry price', entry),
-      trow('Leverage', num('Leverage', 'leverage', 1, 'any')),
+      trow('Leverage', s.simple ? off('Leverage', 'Not used') : num('Leverage', 'leverage', 1, 'any')),
       el('div', 'dwt', 'PROFIT LEVEL'), ...level(1, dir),
       el('div', 'dwt', 'STOP LEVEL'), ...level(2, -dir),
-      trow('QTY precision', sel_([[-1, 'Default'], ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => [n, String(n)])], s.qtyPrec, (v) => { s.qtyPrec = +v; change(d); }, 'Quantity precision')),
+      trow('QTY precision', precision),
     ];
   }
   function visRows(v, done) {
