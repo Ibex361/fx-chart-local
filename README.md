@@ -174,8 +174,8 @@ call in `public/indicators.js`: the dialogs, legend, panes and saving read its d
 
 ## Drawing tools
 Tap the pencil button in the toolbar for the tools dialog: trend line, ray, extended line, horizontal line and ray,
-vertical line, parallel channel, fib retracement, rectangle, measure, date and price range, and the annotation tools
-(below). Tap a tool. On a phone a pill counts the steps ("1 of 4"): drag anywhere to move the crosshair, tap to set
+vertical line, parallel channel, fib retracement, rectangle, long and short position, measure, date and price range, and
+the annotation tools (below). Tap a tool. On a phone a pill counts the steps ("1 of 4"): drag anywhere to move the crosshair, tap to set
 each point where it is; with a mouse, click the points or press, drag and release. The star beside a
 tool adds it to the floating favourites bar (drag the grip to move it, the arrow folds it). To reorder them, drag a tool along the bar (a tap still arms it; Alt + the left or right arrow
 key does the same from the keyboard). The dialog also holds
@@ -198,6 +198,12 @@ under another name, and other symbols; the search box narrows it. Pick one and I
 already there, and the message has an Undo. Copies keep their original prices, so a different instrument's drawings may sit off
 screen. A new tool is
 one `reg()` call in `public/drawings.js`.
+
+### Long and short position
+TradingView's risk/reward tools, under **Forecasting and measurement tools**. One tap places entry, target and stop. Drag
+the squares to move target or stop, the left circle to move the entry, the right circle to set the width. Select it to see
+the stats (or tick **Always show stats**). Settings > **Inputs** has account size, lot size, risk (% or amount), entry,
+leverage, target and stop (ticks or price) and quantity precision. Details: `docs/POSITION-TOOL-RESEARCH.md`.
 
 ### Annotation tools
 Text, Anchored text, Note, Anchored note, Pin, Callout, Comment, Balloon, Price label, Price note, Signpost, Arrow marker,

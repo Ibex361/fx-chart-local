@@ -44,6 +44,10 @@ window.Draw = (() => {
     eye: svg('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.7"/>', 18),
     grip: svg('<circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>', 18),
   };
+  Object.assign(ICON, {
+    long: svg('<path d="M3 5h18M3 14h18M3 19h18"/><path d="M6 11l9-4" stroke-dasharray="2 2.5"/><circle cx="3.5" cy="5" r="1.6"/><circle cx="3.5" cy="14" r="1.6"/><circle cx="20.5" cy="19" r="1.6"/>'),
+    short: svg('<path d="M3 5h18M3 10h18M3 19h18"/><path d="M6 13l9 4" stroke-dasharray="2 2.5"/><circle cx="20.5" cy="5" r="1.6"/><circle cx="3.5" cy="10" r="1.6"/><circle cx="3.5" cy="19" r="1.6"/>'),
+  });
   Object.assign(ICON, { /* the floating bar and the settings dialog */
     tpl: svg('<rect x="4" y="4" width="6.5" height="6.5" rx="1.3"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.3"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.3"/><path d="M16.75 13.5v7M13.25 17h7"/>', 22),
     pencil: svg('<path d="M4.5 19.5l.9-3.9L16.6 4.4a2 2 0 0 1 2.8 2.8L8.2 18.4z"/><path d="M14.8 6.2l3 3"/>', 22),
@@ -162,14 +166,14 @@ window.Draw = (() => {
   function mkCtx() {
     const ts = chart.timeScale(), span = TFS[st.tf], ps = chart.paneSize();
     const idx = (t) => D.idxOf(candles, t, span), at = (i) => D.timeAt(candles, i, span);
-    return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** dataPrec, idx, at, tw: measure, fmt: (p) => p.toFixed(prec), X: (t) => ts.logicalToCoordinate(idx(t)), Y: (p) => cs.priceToCoordinate(p) };
+    return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** dataPrec, bars: candles, hr: COARSE.matches ? 9 : 0, price: (y) => cs.coordinateToPrice(y), idx, at, tw: measure, fmt: (p) => p.toFixed(prec), X: (t) => ts.logicalToCoordinate(idx(t)), Y: (p) => cs.priceToCoordinate(p) };
   }
   /* `hot`: a note shows its text while selected or under the mouse, a pin only while selected (drawings.js reads it) */
   const shapeOf = (d, c) => {
     try {
       if (!candles.length) return null;
       const tl = D.TOOLS[d.type];
-      d.hot = !!tl.text && (d.id === sel || (!!tl.hover && d.id === hov));
+      d.hot = !!(tl.text || tl.stats) && (d.id === sel || (!!tl.hover && d.id === hov));
       return tl.shape(d, c);
     } catch (e) { console.error('drawing', e); return null; }
   };
@@ -194,8 +198,12 @@ window.Draw = (() => {
       const p = d.pts[0].p;
       out.push({ coordinate: () => cs.priceToCoordinate(p) ?? -1e5, text: () => p.toFixed(prec), textColor: () => '#fff', backColor: () => d.s.color, visible: () => true, tickVisible: () => true });
     }
+    for (const d of items) { // a position's entry, target and stop stay on the price scale
+      if (!shown(d) || !D.TOOLS[d.type].priceTags || !d.s.showPrice) continue;
+      [['#787b86', d.pts[0].p], [d.s.target, d.pts[1].p], [d.s.stop, d.pts[2].p]].forEach(([col, p]) => out.push({ coordinate: () => cs.priceToCoordinate(p) ?? -1e5, text: () => p.toFixed(prec), textColor: () => '#fff', backColor: () => col, visible: () => true, tickVisible: () => true }));
+    }
     const sd = selShown(); // a selected drawing shows each point's price on the axis, in blue, as on TradingView (not an anchored one: it has no price)
-    if (sd && !D.TOOLS[sd.type].screen) for (const q of sd.pts) out.push({ coordinate: () => cs.priceToCoordinate(q.p) ?? -1e5, text: () => q.p.toFixed(prec), textColor: () => '#fff', backColor: () => '#2962ff', visible: () => true, tickVisible: () => true });
+    if (sd && !D.TOOLS[sd.type].screen && !(D.TOOLS[sd.type].priceTags && sd.s.showPrice)) for (const q of sd.pts) out.push({ coordinate: () => cs.priceToCoordinate(q.p) ?? -1e5, text: () => q.p.toFixed(prec), textColor: () => '#fff', backColor: () => '#2962ff', visible: () => true, tickVisible: () => true });
     const cp = scrNow() ? null : curPt(); // the touch cursor's price, on the axis like TradingView's crosshair (an anchored tool has no price)
     if (cp) out.push({ coordinate: () => cs.priceToCoordinate(cp.p) ?? -1e5, text: () => cp.p.toFixed(prec), textColor: () => '#fff', backColor: () => '#363a45', visible: () => true, tickVisible: () => true });
     return out;
@@ -206,7 +214,7 @@ window.Draw = (() => {
     const cp = scrNow() ? null : curPt(), sd0 = selShown(), sd = sd0 && !D.TOOLS[sd0.type].screen ? sd0 : null;
     if (!cp && !sd) return [];
     const ts = chart.timeScale(), c = mkCtx();
-    if (sd && !cp) return sd.pts.map((q) => ({ coordinate: () => ts.logicalToCoordinate(c.idx(q.t)) ?? -1e5, text: () => timeText(q.t), textColor: () => '#fff', backColor: () => '#2962ff', visible: () => true, tickVisible: () => true }));
+    if (sd && !cp) return sd.pts.filter((q, i) => sd.pts.findIndex((x) => x.t === q.t) === i).map((q) => ({ coordinate: () => ts.logicalToCoordinate(c.idx(q.t)) ?? -1e5, text: () => timeText(q.t), textColor: () => '#fff', backColor: () => '#2962ff', visible: () => true, tickVisible: () => true }));
     return [{ coordinate: () => ts.logicalToCoordinate(c.idx(cp.t)) ?? -1e5, text: () => timeText(cp.t), textColor: () => '#fff', backColor: () => '#363a45', visible: () => true, tickVisible: () => true }];
   }
   function paintDrawings(g, list, c) {
@@ -235,7 +243,7 @@ window.Draw = (() => {
       const d = byId(id);
       if (!d || !shown(d) || d.temp || (d.lock && multi.size < 2)) continue;
       const o = shapeOf(d, c);
-      if (o) { const r = COARSE.matches ? (o.handles.length > 3 || multi.size > 1 ? 9 : 14) : 6; for (const h of o.handles) ring(g, h.x, h.y, r, !COARSE.matches); }
+      if (o) { const r = COARSE.matches ? (o.handles.length > 3 || multi.size > 1 ? 9 : 14) : 6; for (const h of o.handles) ring(g, h.x, h.y, r, !COARSE.matches, h.sq); }
     }
     let onRing = false;
     if (draft && cmode === 'touch') { // the points already set while a drawing is being made
@@ -248,8 +256,8 @@ window.Draw = (() => {
     g.restore();
   }
   /* A handle: TradingView's blue ring (hollow and large for a finger, filled and small for a mouse). */
-  function ring(g, x, y, r, fill) {
-    g.beginPath(); g.arc(x, y, r, 0, 7);
+  function ring(g, x, y, r, fill, square) {
+    g.beginPath(); if (square) g.roundRect(x - r, y - r, r * 2, r * 2, 2); else g.arc(x, y, r, 0, 7);
     if (fill) { g.fillStyle = S.bg; g.fill(); }
     g.lineWidth = r > 8 ? 3 : 2; g.strokeStyle = '#2962FF'; g.setLineDash([]); g.stroke();
   }
@@ -273,7 +281,7 @@ window.Draw = (() => {
     const lh = t.size * 1.3, ws = t.text.map((s) => g.measureText(s).width), w = Math.max(...ws), h = lh * t.text.length, pad = t.pad || 0;
     const x0 = t.align === 'center' ? t.x - w / 2 : t.align === 'right' ? t.x - w : t.x;
     const y0 = t.base === 'top' ? t.y : t.base === 'bottom' ? t.y - h : t.y - h / 2;
-    if (t.bg) { g.fillStyle = t.bg; g.beginPath(); g.roundRect(x0 - pad, y0 - pad + 1, w + pad * 2, h + pad * 2 - 2, 4); g.fill(); }
+    if (t.bg) { g.fillStyle = t.bg; g.beginPath(); g.roundRect(x0 - pad, y0 - pad + 1, w + pad * 2, h + pad * 2 - 2, 4); g.fill(); if (t.border) { g.strokeStyle = t.border; g.lineWidth = 1; g.setLineDash([]); g.stroke(); } }
     g.fillStyle = t.color; g.textBaseline = 'top'; g.textAlign = 'left';
     t.text.forEach((s, i) => g.fillText(s, t.align === 'center' ? x0 + (w - ws[i]) / 2 : t.align === 'right' ? x0 + w - ws[i] : x0, y0 + i * lh + (lh - t.size) / 2));
   }
@@ -409,11 +417,13 @@ window.Draw = (() => {
       ensureLayer(); dropTemp();
       const d = D.make(tool, Array.from({ length: tl.n }, () => pt), defs[tool]);
       d.draft = true; draft = { d, k: 0 }; items.push(d); select(null, true);
+      if (tl.born) return born(d, tl, pt);
       if (tl.n > 1) draft.k = 1;
     } else float(pt);
     g = { mode: 'create', first, x0: p.x, y0: p.y, moved: false };
     hint(); redraw(); track();
   }
+  function born(d, tl, pt) { d.pts = tl.born(pt, mkCtx()).map((q) => ({ t: q.t, p: q.p })); D.settle(d); finish(); } // placed by one click or tap
   function float(pt) { if (!draft) return; const { d, k } = draft; for (let i = k; i < d.pts.length; i++) d.pts[i] = { ...pt }; D.settle(d); redraw(); }
   /* ---- the touch cursor ---- */
   const centre = () => { const z = chart.paneSize(); return { x: z.width / 2, y: z.height / 2 }; };
@@ -437,7 +447,7 @@ window.Draw = (() => {
     return place(cpos, aimFor());
   }
   function stepInfo() { // "2 of 4": move, tap, move, tap
-    const n = D.TOOLS[tool].n, k = draft ? draft.k : 0;
+    const n = D.TOOLS[tool].born ? 1 : D.TOOLS[tool].n, k = draft ? draft.k : 0;
     return { no: k * 2 + (cmoved ? 2 : 1), total: n * 2, text: cmoved ? (k === n - 1 ? 'Tap to finish up' : `Tap to set ${['first', 'second'][k]} point`) : k === 0 ? 'Move cursor to start point' : 'Move cursor to next point' };
   }
   function curDown(p) {
@@ -460,6 +470,7 @@ window.Draw = (() => {
       ensureLayer(); dropTemp();
       const d = D.make(tool, Array.from({ length: tl.n }, () => pt), defs[tool]);
       d.draft = true; draft = { d, k: 0 }; items.push(d); select(null, true);
+      if (tl.born) return born(d, tl, pt);
     }
     float(pt); draft.k++; cmoved = false;
     if (draft.k >= tl.n) finish(); else { hint(); redraw(); }
@@ -733,7 +744,7 @@ dialog.dws select,dialog.dws input[type=text],dialog.dws input[type=number],dial
 dialog.dws .dwp select{flex:1;min-width:0;max-width:210px}dialog.dws .dwp.tv .lb{flex:0 0 34%}dialog.dws .dwp.tv .ct{flex:1;min-width:0}dialog.dws .dwp.tv select{padding:0 8px 0 12px}
 dialog.dws .dwb>.dwx2:first-child{margin-top:10px}
 dialog.dws textarea{display:block;width:100%;height:132px;padding:12px 14px;resize:none}
-dialog.dws .dwp input[type=number]{width:128px}
+dialog.dws .dwp input[type=number]{width:128px}dialog.dws .dwp.tv .lb:has(+.ct:empty){flex:1}dialog.dws .dwp.tv .ct:empty{display:none}
 dialog.dws input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:26px;height:26px;margin:0;padding:0;border:2px solid #6a6d78;border-radius:7px;background:transparent}
 dialog.dws input[type=checkbox]:checked{border-color:#f2f2f2;background:#f2f2f2 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/18px no-repeat}
 dialog.dws input[type=checkbox]:focus-visible{outline:2px solid #2962ff;outline-offset:2px}
@@ -1102,7 +1113,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
   /* ---------- the settings dialog (TradingView's phone dialog: Cancel puts everything back, Ok keeps it) ---------- */
   let setDlg = null, cur = null, tab = 'style', before = null, resetDef = false, titleEl = null;
   function openSettings(d) {
-    cur = d; tab = 'style'; resetDef = false;
+    cur = d; tab = D.TOOLS[d.type].inputs ? 'inputs' : 'style'; resetDef = false;
     before = JSON.stringify({ s: d.s, pts: d.pts, vis: d.vis, name: d.name });
     if (!setDlg) {
       setDlg = mkDialog('draw-set', 'dws', `<div class="sh-h"><div class="dwn"><b id="ds-t"></b><button type="button" class="dwe" id="ds-n" aria-label="Rename">${ICON.pencil}</button></div><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="tabs" id="ds-tabs" role="tablist"></div><div class="dwb" id="ds-b"></div><div class="dwf"><button type="button" class="dwm" id="ds-tp" aria-label="Templates">${ICON.more}</button><span class="grow"></span><button type="button" id="ds-no">Cancel</button><button type="button" class="ok" id="ds-ok">Ok</button></div>`);
@@ -1159,7 +1170,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     const paint = () => {
       const col = opKey ? D.rgba(st_[c], st_[opKey]) : st_[c];
       chip.style.background = `linear-gradient(${col},${col}),repeating-conic-gradient(#8a8d97 0 25%,#c9ccd3 0 50%) 0 0/10px 10px`;
-      if (pv) pv.style.borderTop = `${Math.min(st_[w], 4)}px ${['solid', 'dotted', 'dashed'][st_[dd]]} ${st_[c]}`;
+      if (pv) pv.style.borderTop = `${Math.min(st_[w], 4)}px ${['solid', 'dotted', 'dashed'][st_[dd] || 0]} ${st_[c]}`;
     };
     b.onclick = () => ColorPicker.open({ title: label, color: st_[c], opacity: opKey ? st_[opKey] : undefined, width: w ? st_[w] : undefined, lineStyle: dd ? st_[dd] : undefined,
       onChange: (col, o) => { st_[c] = col; if (opKey && o != null) st_[opKey] = o; paint(); change(cur); },
@@ -1198,14 +1209,17 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
   const TEXT_SIZES = [10, 11, 12, 14, 16, 20, 24, 28, 32, 40];
   function drawSettings() {
     const d = cur, tl = D.TOOLS[d.type], s = d.s, tabs = [];
+    if (tl.inputs) tabs.push(['inputs', 'Inputs']);
     if (tl.ui.length) tabs.push(['style', 'Style']); // a text box has nothing to style but its text
     if (tl.text) tabs.push(['text', 'Text']);
-    tabs.push(['coords', 'Coordinates'], ['vis', 'Visibility']);
+    if (!tl.inputs) tabs.push(['coords', 'Coordinates']); // a position's prices are on its Inputs tab
+    tabs.push(['vis', 'Visibility']);
     if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
     $('ds-tabs').replaceChildren(...tabs.map(([k, t]) => { const b = el('button', 'tab' + (k === tab ? ' on' : ''), t); b.dataset.tab = k; b.setAttribute('role', 'tab'); return b; }));
     const body = [];
     setDlg.classList.toggle('wide', tab === 'vis');
-    if (tab === 'style') for (const u of tl.ui) {
+    if (tab === 'inputs') body.push(...positionRows(d));
+    else if (tab === 'style') for (const u of tl.ui) {
       if (u.t === 'extend') body.push(trow('Extend', sel_([['none', 'Don’t extend'], ['left', 'Extend left'], ['right', 'Extend right'], ['both', 'Extend both']], s.extL && s.extR ? 'both' : s.extL ? 'left' : s.extR ? 'right' : 'none',
         (v) => { s.extL = v === 'left' || v === 'both'; s.extR = v === 'right' || v === 'both'; change(d); }, 'Extend')));
       else if (u.t === 'line') body.push(lineRow(s, u, u.l, s));
@@ -1215,6 +1229,8 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
       else if (u.t === 'fib') body.push(...fibRows(d));
       else if (u.t === 'font') body.push(el('div', 'dwt', u.l), fontRow(d, u.c, u.s, u.b, u.i));
       else if (u.t === 'emoji') body.push(...emojiRows(d));
+      else if (u.t === 'area') body.push(trow(u.l, lineBtn(u.l, s, u.c, null, null, u.o)));
+      else if (u.t === 'textsize') body.push(trow(u.l, lineBtn('Text colour', s, u.c), sel_(TEXT_SIZES.map((n) => [n, String(n)]), s[u.s], (v) => { s[u.s] = +v; change(d); }, 'Text size')));
     }
     else if (tab === 'text') {
       const top = fontRow(d, 'tc', 'ts', 'tb', 'ti'), ta = el('textarea');
@@ -1247,6 +1263,38 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
       });
     } else body.push(...visRows(D.cleanVis(d.vis) || D.visFull(), (v) => { d.vis = D.cleanVis(v); change(d); }));
     const b = $('ds-b'); b.replaceChildren(...body); b.scrollTop = 0;
+  }
+  /* The position tools' Inputs tab, in TradingView's order. Ticks and Price are two views of one level, so each follows the other. */
+  function positionRows(d) {
+    const s = d.s, c = mkCtx(), tick = c.tick, dir = d.type === 'long' ? 1 : -1, synced = [];
+    const price = (v) => Prices.plain(+v.toFixed(dataPrec));
+    const field = (label, get, set, step) => {
+      const n = el('input'); n.type = 'number'; n.step = step; n.inputMode = 'decimal'; n.setAttribute('aria-label', label);
+      const sync = () => { n.value = get(); };
+      n.onchange = () => { const v = n.valueAsNumber; if (Number.isFinite(v)) set(v); change(d); synced.forEach((f) => f()); };
+      synced.push(sync); sync(); return n;
+    };
+    const num = (label, key, min, step) => field(label, () => s[key], (v) => { if (v >= min) s[key] = v; }, step);
+    const level = (i, side) => [
+      trow(`Ticks`, field(`${i === 1 ? 'Profit' : 'Stop'} level in ticks`, () => Math.round(Math.abs(d.pts[i].p - d.pts[0].p) / tick), (v) => { d.pts[i].p = d.pts[0].p + side * Math.max(1, Math.round(v)) * tick; }, 1)),
+      trow(`Price`, field(`${i === 1 ? 'Profit' : 'Stop'} level price`, () => price(d.pts[i].p), (v) => { d.pts[i].p = v; }, Prices.step(dataPrec))),
+    ];
+    const entry = field('Entry price', () => price(d.pts[0].p), (v) => { // the levels keep their distance, in ticks
+      const by = v - d.pts[0].p; if (v > 0) for (const q of d.pts) q.p += by;
+    }, Prices.step(dataPrec));
+    return [
+      trow('Account size', num('Account size', 'accountSize', 0, 'any')),
+      trow('Lot size', num('Lot size', 'lotSize', 1e-9, 'any')),
+      trow('Risk', num('Risk', 'risk', 0, 'any'), sel_([['percents', '%'], ['money', 'Amount']], s.riskMode, (v) => { // switching keeps the same money at risk
+        if (v !== s.riskMode && s.accountSize > 0) s.risk = +(v === 'money' ? (s.risk / 100) * s.accountSize : (s.risk / s.accountSize) * 100).toFixed(2);
+        s.riskMode = v; change(d); synced.forEach((f) => f());
+      }, 'Risk unit')),
+      trow('Entry price', entry),
+      trow('Leverage', num('Leverage', 'leverage', 1, 'any')),
+      el('div', 'dwt', 'PROFIT LEVEL'), ...level(1, dir),
+      el('div', 'dwt', 'STOP LEVEL'), ...level(2, -dir),
+      trow('QTY precision', sel_([[-1, 'Default'], ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => [n, String(n)])], s.qtyPrec, (v) => { s.qtyPrec = +v; change(d); }, 'Quantity precision')),
+    ];
   }
   function visRows(v, done) {
       const body = [], commit = () => done(v);

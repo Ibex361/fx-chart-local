@@ -600,6 +600,121 @@ globalThis.Drawings = (() => {
     },
   });
 
+  /* ---------- long / short position (TradingView's risk/reward tools) ----------
+     Points: 0 entry (its time is the left edge), 1 target, 2 stop, 3 the right edge. Formulas are those of TradingView's help article
+     "How to use long and short position drawing tools"; defaults are RiskrewardlongLineToolOverrides (docs/POSITION-TOOL-RESEARCH.md).
+     The instruments here have no point value, so it is 1. */
+  function positionStats(d, c) {
+    const s = d.s, dir = d.type === 'long' ? 1 : -1, bars = c.bars || [], L = bars.length - 1;
+    const [E, T, S] = [d.pts[0].p, d.pts[1].p, d.pts[2].p], up = Math.abs(T - E), down = Math.abs(E - S);
+    const lot = s.lotSize > 0 ? s.lotSize : 1, acct = Math.max(0, s.accountSize);
+    const risk = Math.max(0, s.riskMode === 'money' ? s.risk : (s.risk / 100) * acct);
+    const qtyRisk = down > 0 ? risk / down / lot : Infinity, qtyLvg = E > 0 ? (acct * Math.max(0, s.leverage)) / E / lot : Infinity;
+    const q = Math.min(qtyRisk, qtyLvg), qty = Number.isFinite(q) ? q : 0;
+    const out = { qty, rr: down > 0 ? up / down : 0, up, down, upPct: E ? (up / Math.abs(E)) * 100 : 0, downPct: E ? (down / Math.abs(E)) * 100 : 0,
+      upTicks: Math.round(up / c.tick), downTicks: Math.round(down / c.tick), targetAmount: acct + up * qty * lot, stopAmount: acct - down * qty * lot,
+      pnl: 0, closed: null, entry: null, exit: null, exitPrice: E };
+    if (L < 0) return out;
+    const i0 = Math.max(0, Math.ceil(c.idx(d.pts[0].t) - 1e-6)), i1 = Math.floor(c.idx(d.pts[3].t) + 1e-6), end = Math.min(L, i1);
+    /* The trade opens on the first bar in the box that trades at the entry; then the stop or the target closes it. A bar that
+       reaches both counts as the stop: bars do not say which came first. */
+    for (let i = i0; i <= end; i++) {
+      const b = bars[i];
+      if (out.entry == null) { if (b.low > E || b.high < E) continue; out.entry = i; }
+      const hitS = dir > 0 ? b.low <= S : b.high >= S, hitT = dir > 0 ? b.high >= T : b.low <= T;
+      if (hitS || hitT) { out.closed = hitS ? 'stop' : 'target'; out.exit = i; out.exitPrice = hitS ? S : T; out.pnl = hitS ? -down : up; return out; }
+    }
+    /* still open: the right edge's close, or the last price while the edge is in the future */
+    const at = Math.max(0, end);
+    out.pnl = (bars[at].close - E) * dir; out.exitPrice = bars[at].close;
+    if (out.entry != null) out.exit = at;
+    return out;
+  }
+  const grouped = (v, dp) => { // separators in the whole part only
+    const [int, frac] = Math.abs(v).toFixed(dp).split('.');
+    return `${v < 0 ? '\u2212' : ''}${int.replace(/\B(?=(\d{3})+$)/g, ',')}${frac ? `.${frac}` : ''}`;
+  };
+  const trimmed = (v, dp) => String(+v.toFixed(dp)).replace('-', '\u2212');
+  function positionText(d, r, c) {
+    const s = d.s, qty = trimmed(Math.floor(r.qty * 10 ** (s.qtyPrec < 0 ? 3 : s.qtyPrec) + 1e-7) / 10 ** (s.qtyPrec < 0 ? 3 : s.qtyPrec), 8);
+    const side = (name, off, pct, ticks, amount) => `${s.compact ? '' : `${name}: `}${grouped(off, c.prec)} (${pct.toFixed(2)}%) ${grouped(ticks, 0)}, ${s.compact ? '' : 'Amount: '}${trimmed(amount, 2)}`;
+    const pnl = grouped(r.pnl, c.prec);
+    return {
+      target: side('Target', r.up, r.upPct, r.upTicks, r.targetAmount),
+      stop: side('Stop', r.down, r.downPct, r.downTicks, r.stopAmount),
+      middle: s.compact ? [`${pnl}, ${qty}`, trimmed(r.rr, 2)] : [`${r.closed ? 'Closed' : 'Open'} P&L: ${pnl}, Qty: ${qty}`, `Risk/Reward Ratio: ${trimmed(r.rr, 2)}`],
+    };
+  }
+  /* A label on a filled plate, centred on x; `y` is its top edge. */
+  function plate(o, c, s, lines, x, y, bg, border) {
+    if (c.tw) { // a box near either side of the pane (a phone's usual case) keeps its words on screen
+      const half = Math.max(...lines.map((t) => c.tw(t, s.ts))) / 2 + 9;
+      x = half * 2 > c.W ? c.W / 2 : clamp(x, half, c.W - half);
+    }
+    o.texts.push({ x, y: y + 5, text: lines, color: s.tc, size: s.ts, bold: false, italic: false, align: 'center', base: 'top', bg, pad: 6, border });
+  }
+  const position = (id, name, dir) => reg({
+    id, name, cat: 3, n: 4, move: 'xy', hover: true, stats: true, inputs: true, priceTags: true,
+    def: () => ({ color: '#808080', width: 1, stop: '#F23645', stopOp: 0.2, target: '#089981', targetOp: 0.2, tc: '#FFFFFF', ts: 12, showPrice: true, compact: false, always: false,
+      accountSize: 1000, lotSize: 1, risk: 25, riskMode: 'percents', leverage: 10000, qtyPrec: -1 }),
+    ui: [{ t: 'line', l: 'Lines', c: 'color', w: 'width' }, { t: 'area', l: 'Stop color', c: 'stop', o: 'stopOp' }, { t: 'area', l: 'Target color', c: 'target', o: 'targetOp' },
+      { t: 'textsize', l: 'Text', c: 'tc', s: 'ts' }, { t: 'bool', k: 'showPrice', l: 'Price labels' }, { t: 'bool', k: 'compact', l: 'Compact stats mode' }, { t: 'bool', k: 'always', l: 'Always show stats' }],
+    /* One click places it: equal reward and risk, sized from what is on screen. */
+    born(pt, c) {
+      const y = c.Y(pt.p), x = c.X(pt.t), i = c.idx(pt.t);
+      const away = y == null ? 0 : Math.abs(c.price(y + c.H * 0.12) - pt.p);
+      const h = Math.max(c.tick, Math.round((away || pt.p * 0.005) / c.tick) * c.tick);
+      const spacing = x == null ? 0 : Math.abs(c.X(c.at(i + 1)) - x);
+      const t1 = c.at(i + Math.max(3, Math.round((c.W * (c.W < 600 ? 0.4 : 0.22)) / (spacing || 8))));
+      return [pt, { t: pt.t, p: pt.p + dir * h }, { t: pt.t, p: pt.p - dir * h }, { t: t1, p: pt.p }];
+    },
+    fix(d) { // the levels stay on their own side of the entry, the anchors share its time and price
+      const [e, t, s, r] = d.pts;
+      t.t = s.t = e.t; r.p = e.p;
+      if ((t.p - e.p) * dir < 0) t.p = e.p;
+      if ((e.p - s.p) * dir < 0) s.p = e.p;
+      if (r.t <= e.t) r.t = e.t + 1;
+    },
+    drag(d, k, pt, c) {
+      const [e, t, s, r] = d.pts, tick = c.tick, snapped = Math.round(pt.p / tick) * tick;
+      if (k === 0) { // the entry moves between the two levels, and takes the left edge with it
+        const lo = Math.min(t.p, s.p) + tick, hi = Math.max(t.p, s.p) - tick;
+        if (hi >= lo) e.p = clamp(snapped, lo, hi);
+        e.t = Math.min(pt.t, c.at(c.idx(r.t) - 1));
+      } else if (k === 1) t.p = dir > 0 ? Math.max(snapped, e.p + tick) : Math.min(snapped, e.p - tick);
+      else if (k === 2) s.p = dir > 0 ? Math.min(snapped, e.p - tick) : Math.max(snapped, e.p + tick);
+      else r.t = Math.max(pt.t, c.at(c.idx(e.t) + 1));
+    },
+    shape(d, c) {
+      const s = d.s, x0 = c.X(d.pts[0].t), x1 = c.X(d.pts[3].t), yE = c.Y(d.pts[0].p), yT = c.Y(d.pts[1].p), yS = c.Y(d.pts[2].p);
+      if ([x0, x1, yE, yT, yS].some((v) => v == null)) return null;
+      const o = O(), r = positionStats(d, c), box = (xa, xb, ya, yb) => [[xa, ya], [xb, ya], [xb, yb], [xa, yb]];
+      o.polys.push({ pts: box(x0, x1, yT, yE), fill: rgba(s.target, s.targetOp), stroke: null, area: true },
+        { pts: box(x0, x1, yE, yS), fill: rgba(s.stop, s.stopOp), stroke: null, area: true });
+      if (r.entry != null) { // how far the trade went: a second layer of colour and a dashed path from entry to exit
+        const xa = c.X(c.at(r.entry)), xb = c.X(c.at(r.exit)), y = c.Y(r.exitPrice), win = r.pnl >= 0;
+        if (xa != null && xb != null && y != null && xb > xa) {
+          o.polys.push({ pts: box(xa, xb, yE, y), fill: rgba(win ? s.target : s.stop, win ? s.targetOp : s.stopOp), stroke: null, nohit: true });
+          o.lines.push({ x1: xa, y1: yE, x2: xb, y2: y, color: '#9598a1', width: 1, dash: 2 });
+        }
+      }
+      o.lines.push({ x1: x0, y1: yE, x2: x1, y2: yE, color: s.color, width: s.width, dash: 0 });
+      o.handles.push({ k: 0, x: x0, y: yE }, { k: 1, x: x0, y: yT, sq: true }, { k: 2, x: x0, y: yS, sq: true }, { k: 3, x: x1, y: yE });
+      if ((s.always || d.hot) && x1 > 0 && x0 < c.W) {
+        const text = positionText(d, r, c), mid = (x0 + x1) / 2, h = (n) => n * s.ts * 1.3 + 10;
+        const outside = (y, above) => (above ? y - h(1) - 3 : y + 3);
+        plate(o, c, s, [text.target], mid, outside(yT, dir > 0), s.target);
+        plate(o, c, s, [text.stop], mid, outside(yS, dir < 0), s.stop);
+        /* it sits on the entry line, unless touch handles would cover its words: then just under the line */
+        const wide = c.tw ? Math.max(...text.middle.map((t) => c.tw(t, s.ts))) + 12 : 0, under = c.hr && d.hot && x1 - x0 < wide + c.hr * 4;
+        plate(o, c, s, text.middle, mid, under ? yE + c.hr + 4 : yE - h(2) / 2, r.pnl >= 0 ? s.target : s.stop, '#FFFFFF');
+      }
+      return o;
+    },
+  });
+  position('long', 'Long position', 1);
+  position('short', 'Short position', -1);
+
   /* ---------- items ---------- */
   const NAMES = Object.keys(TOOLS);
   const defaults = (type, saved) => mergeStyle(TOOLS[type].def(), saved);
@@ -744,5 +859,5 @@ globalThis.Drawings = (() => {
     return { added, skipped, dropped };
   }
 
-  return { boardId, parseBoard, sameInstrument, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, settle, wrapText, textBlock, bubble, toEdge, arrowPoly, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
+  return { positionStats, positionText, boardId, parseBoard, sameInstrument, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, settle, wrapText, textBlock, bubble, toEdge, arrowPoly, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
 })();

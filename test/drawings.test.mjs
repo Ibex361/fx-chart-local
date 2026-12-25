@@ -256,7 +256,7 @@ test('defaults saved by the user are applied to new drawings, validated the same
 test('every tool is described fully: name, category, points, defaults, settings, shape', () => {
   for (const id of D.NAMES) {
     const t = D.TOOLS[id];
-    assert.ok(t.name && D.CATS[t.cat] && t.n >= 1 && t.n <= 3, id);
+    assert.ok(t.name && D.CATS[t.cat] && t.n >= 1 && t.n <= (t.born ? 4 : 3), id); // a one-click tool may keep more anchors than it asks for
     assert.equal(typeof t.def, 'function'); assert.ok(Array.isArray(t.ui)); assert.equal(typeof t.shape, 'function');
     const d = D.make(id, Array.from({ length: t.n }, (_, i) => ({ t: 1000 + (i + 2) * SPAN, p: 1.05 + i * 0.02 })));
     const o = t.shape(d, ctx());
