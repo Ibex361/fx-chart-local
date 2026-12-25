@@ -79,7 +79,7 @@ window.Draw = (() => {
   let items = [], loaded = null, sel = null, tool = null, draft = null, layer = null, axisViews = [], timeViews = [], saveT = 0;
   let cpos = null, cmode = 'mouse', cmoved = false, shiftDown = false; // the touch cursor (pane pixels), whether it has moved since the last tap
   let hov = null, ed = null, txtDlg = null, lastTap = { id: null, at: 0 }; // the note under the mouse; the text being edited; the dialog that edits it on a phone; the last tap on a drawing (a second one edits)
-  const opts = { stay: false, lock: false, hide: false, magnet: 0, fav: true, rmLocked: 'ask', angle: false, ...read('dopt', {}) };
+  const opts = { stay: false, lock: false, auto: false, hide: false, magnet: 0, fav: true, rmLocked: 'ask', angle: false, ...read('dopt', {}) };
   if (!['ask', 'always', 'never'].includes(opts.rmLocked)) opts.rmLocked = 'ask';
   let favs = read('dfav', ['rect', 'hline', 'fib']).filter((k) => D.TOOLS[k]);
   /* Every setting tweaked on a drawing becomes the starting value for the next drawing of that tool, as on TradingView: no "save as
@@ -92,6 +92,18 @@ window.Draw = (() => {
   const srcLabel = (id) => (window.App?.sources?.().find((x) => x.id === id) || {}).label || id;
   const shown = (d) => !opts.hide && D.visibleOn(d.vis, TFS[st.tf]);
   const saveOpts = () => write('dopt', opts);
+  /* Auto-lock: every drawing but the selected one (and one still being made) is locked. Returns how many it locked. */
+  function autoLock(list) {
+    let n = 0;
+    if (opts.auto) for (const d of list) if (!d.lock && !d.draft && !d.temp && d.id !== sel) { d.lock = true; n++; }
+    return n;
+  }
+  /* another chart of a layout, or another tab, changed the preferences: follow its Auto-lock, so this one neither ignores it nor saves the old choice back */
+  addEventListener('storage', (e) => {
+    if (e.key !== 'dopt') return;
+    opts.auto = read('dopt', {}).auto === true;
+    if (autoLock(items)) { save(); syncBar(); redraw(); }
+  });
   let unsaved = false; // an edit is waiting for its 300 ms save: a copy arriving from the server must not replace it
   const persist = () => { unsaved = false; write('dr:' + loaded, items.filter((d) => !d.draft && !d.temp).map(({ id, type, pts, s, vis, lock, name }) => ({ id, type, pts, s, vis, lock, name }))); };
   const save = (now) => { clearTimeout(saveT); if (loaded == null) return; unsaved = true; if (now) persist(); else saveT = setTimeout(persist, 300); };
@@ -438,6 +450,7 @@ window.Draw = (() => {
     const old = sel && byId(sel);
     sel = id;
     const nd = id && byId(id); if (nd) snap(nd);
+    if (old && autoLock([old])) save(); // Auto-lock: tapping away locks the drawing again
     if (old?.temp && !quiet) dropTemp();
     syncBar(); redraw();
   }
@@ -827,7 +840,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
   function drawDialog() {
     const q = $('dw-q'), l = $('dw-l');
     const quick = (cls, html, on) => { const b = el('button', cls); b.type = 'button'; b.innerHTML = html; b.onclick = on; return b; };
-    const sw = (key, label, icon) => quick(opts[key] ? 'on' : '', `${icon}<span>${label}</span>`, () => { opts[key] = !opts[key]; saveOpts(); if (key === 'hide') { select(null); redraw(); } if (key === 'lock') select(null); drawDialog(); });
+    const sw = (key, label, icon) => quick(opts[key] ? 'on' : '', `${icon}<span>${label}</span>`, () => { opts[key] = !opts[key]; saveOpts(); if (key === 'hide') { select(null); redraw(); } if (key === 'lock') select(null); if (key === 'auto' && opts.auto) { select(null); if (autoLock(items)) { save(); syncBar(); redraw(); } } if (key === 'fav') favs_(); drawDialog(); });
     let confirm = q._c;
     const gone = (d) => !d.draft && (!d.lock || opts.rmLocked === 'always');
     const rm = quick('dg', `${ICON.trash}<span>${confirm ? 'Tap again to remove' : 'Remove all'}</span><small>${items.filter(gone).length}</small>`, () => {
@@ -842,9 +855,8 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     const lk = quick(opts.rmLocked === 'always' ? 'on' : '', `${ICON.lock}<span>Remove locked</span><small>${RL[opts.rmLocked]}</small>`, () => { opts.rmLocked = { ask: 'always', always: 'never', never: 'ask' }[opts.rmLocked]; saveOpts(); drawDialog(); });
     q.replaceChildren(
       quick(opts.magnet ? 'on' : '', `${ICON.magnet}<span>Magnet</span><small>${MAG[opts.magnet]}</small>`, () => { opts.magnet = (opts.magnet + 1) % 3; saveOpts(); drawDialog(); }),
-      sw('stay', 'Stay in drawing mode', ICON.draw), sw('lock', 'Lock all', ICON.lock), sw('hide', 'Hide all', ICON.eye), sw('fav', 'Favourites bar', ICON.star), lk, rm,
+      sw('stay', 'Stay in drawing mode', ICON.draw), sw('lock', 'Lock all', ICON.lock), sw('auto', 'Auto-lock', ICON.lock), sw('hide', 'Hide all', ICON.eye), sw('fav', 'Favourites bar', ICON.star), lk, rm,
       quick('', `${ICON.copy}<span>Import drawings</span>`, () => { dlg.close(); openImport(); }));
-    q.children[4].onclick = () => { opts.fav = !opts.fav; saveOpts(); favs_(); drawDialog(); };
     const frag = document.createDocumentFragment();
     const find = $('dw-s').value.trim().toLowerCase();
     D.CATS.forEach((name, ci) => {
@@ -931,7 +943,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
     if (k !== loaded) return toast('The chart changed: open Import drawings again');
     const r = D.mergeImport(items, from, TFS);
     if (!r.added.length) return toast(r.skipped ? 'Those drawings are already here' : 'Nothing to import');
-    cancelDraft(); items.push(...r.added); ensureLayer(); save(true); syncBar(); redraw();
+    cancelDraft(); autoLock(r.added); items.push(...r.added); ensureLayer(); save(true); syncBar(); redraw();
     const ids = new Set(r.added.map((d) => d.id)), n = r.added.length;
     const extra = [r.skipped && `${r.skipped} already here`, r.dropped && `${r.dropped} could not be imported`].filter(Boolean).join(', ');
     toast(`Imported ${n} drawing${n > 1 ? 's' : ''} from ${name}${extra ? ` (${extra})` : ''}`, 'Undo', () => {
@@ -1129,6 +1141,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
   function fill(k) {
     const raw = read('dr:' + k, []);
     items = (Array.isArray(raw) ? raw : []).slice(0, 300).map((r) => D.sanitize(r, TFS)).filter(Boolean);
+    autoLock(items); // one left unlocked by a reload or a symbol change; not saved here, so a stale copy never overwrites a newer one
     if (items.length) ensureLayer();
     syncBar();
   }
