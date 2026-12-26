@@ -72,7 +72,7 @@ window.Alerts = (() => {
 .al-mk:hover .al-chip,.al-mk.drag .al-chip{transform:scale(1.12)}
 .al-mk.blink .al-chip{animation:al-blink .5s steps(2,jump-none) infinite}
 @keyframes al-blink{50%{opacity:.2}}
-#al-plus{position:absolute;display:none;place-items:center;padding:0;border:0;border-radius:3px 0 0 3px;background:#363a45;color:#fff;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#al-plus{position:absolute;display:none;place-items:center;padding:0;border:0;border-radius:3px 0 0 3px;background:#3d3d3d;color:#fff;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #al-plus::before{content:'';position:absolute;inset:-6px 0 -6px -10px} /* the grab area is larger than the chip: TradingView's chip is small, a finger is not */
 #al-plus svg{display:block}
 @media (hover:hover){#al-plus:hover{filter:brightness(1.25)}}#al-plus:active{filter:brightness(1.4)}

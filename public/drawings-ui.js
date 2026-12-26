@@ -731,9 +731,9 @@ window.Draw = (() => {
 
   /* ---------- floating bars (favourites, selection) and the hint ---------- */
   const CSS = `
-.dw-ui{position:absolute;z-index:6;display:flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--ln);border-radius:10px;background:#161a22f2;color:var(--fg);touch-action:none;user-select:none;-webkit-user-select:none}
+.dw-ui{position:absolute;z-index:6;display:flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--ln);border-radius:10px;background:#1f1f1ff2;color:var(--fg);touch-action:none;user-select:none;-webkit-user-select:none}
 .dw-ui button{display:grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-radius:8px;background:none;color:var(--fg);-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.dw-ui button:hover{background:#232834}.dw-ui button.on{background:#2962ff;color:#fff}.dw-ui button.dg{color:#ef5350}
+.dw-ui button:hover{background:#3d3d3d}.dw-ui button.on{background:#f2f2f2;color:#0f0f0f}.dw-ui button.dg{color:#ef5350}
 .dw-ui .gr{width:22px;color:var(--mut);cursor:grab;touch-action:none}.dw-ui .tx{width:auto;min-width:38px;padding:0 8px;font-size:12px;font-weight:650}
 .dw-ui .sp{width:1px;height:22px;margin:0 3px;background:var(--ln)}
 .dw-ui .sw2{width:22px;height:22px;border-radius:6px;border:1px solid #ffffff3a;background:var(--c)}
@@ -744,56 +744,56 @@ window.Draw = (() => {
 #dhint button{width:auto;height:32px;padding:0 10px;font-size:13px}
 dialog.dwd{width:min(460px,calc(100vw - 24px));height:min(640px,86dvh)}
 dialog.dwx{width:min(380px,calc(100vw - 24px))}
-.dwp input[type=checkbox]{width:22px;height:22px;accent-color:#2962ff}
+.dwp input[type=checkbox]{width:22px;height:22px}
 .dwq{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px 14px 8px}
-.dwq button{display:flex;align-items:center;gap:8px;height:40px;padding:0 10px;font-size:13px;line-height:1.15;border:1px solid var(--ln);border-radius:10px;background:#1b1f27;color:var(--fg);text-align:left;font-size:13px}
-.dwq button.on{background:#1a2540;border-color:#2962ff;color:#8ab4ff}.dwq button small{margin-left:auto;color:var(--mut)}.dwq .dg{color:#ef5350}
-.dws0{padding:0 14px 8px}.dws0 input{width:100%;height:40px;padding:0 12px 0 38px;border:1px solid var(--ln);border-radius:10px;background:#1b1f27 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23868993' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") 11px 50%/18px no-repeat;color:var(--fg);font-size:15px}.dws0 input:focus{outline:none;border-color:#2962ff}
+.dwq button{display:flex;align-items:center;gap:8px;height:40px;padding:0 10px;font-size:13px;line-height:1.15;border:1px solid var(--ln);border-radius:10px;background:#2e2e2e;color:var(--fg);text-align:left;font-size:13px}
+.dwq button.on{background:#f2f2f2;border-color:#f2f2f2;color:#0f0f0f}.dwq button small{margin-left:auto;color:var(--mut)}.dwq .dg{color:#ef5350}
+.dws0{padding:0 14px 8px}.dws0 input{width:100%;height:40px;padding:0 12px 0 38px;border:1px solid var(--ln);border-radius:10px;background:#2e2e2e url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23868993' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") 11px 50%/18px no-repeat;color:var(--fg);font-size:15px}.dws0 input:focus{outline:none;border-color:#8c8c8c}
 .dwl{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--ln)}
-.dwh{position:sticky;top:0;z-index:1;padding:14px 16px 8px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#868993;background:#12161d}
+.dwh{position:sticky;top:0;z-index:1;padding:14px 16px 8px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#8c8c8c;background:#1f1f1f}
 .dwr{display:flex;align-items:center}
-.dwr .dwi{flex:1;min-width:0;display:flex;align-items:center;gap:16px;height:48px;padding:0 6px 0 16px;border:0;border-radius:0;background:none;color:#d1d4dc;text-align:left;font-size:15px}
+.dwr .dwi{flex:1;min-width:0;display:flex;align-items:center;gap:16px;height:48px;padding:0 6px 0 16px;border:0;border-radius:0;background:none;color:#dbdbdb;text-align:left;font-size:15px}
 .dwr .dwi span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dwr .dwi:active,.dwr .dwi:focus-visible{background:#1e222d;outline:none}.dwr .dwi.on{color:#8ab4ff;background:#1a2540}
-.dwr .dwi svg{flex:none;width:24px;height:24px;color:#b2b5be}.dwr .dwi.on svg{color:#8ab4ff}
-.dwr .st{width:52px;height:48px;color:#5d606b}.dwr .st.on{color:#f5a623}.dwr .st svg{width:22px;height:22px}
-.dwe0{padding:28px 16px;text-align:center;color:#868993;font-size:14px}
-#dfav .fv.mv{transition:transform .12s}#dfav .fv.lift{position:relative;z-index:2;background:#232834;box-shadow:0 4px 14px #000a;cursor:grabbing}
+.dwr .dwi:active,.dwr .dwi:focus-visible{background:#2e2e2e;outline:none}.dwr .dwi.on{color:#f2f2f2;background:#2e2e2e}
+.dwr .dwi svg{flex:none;width:24px;height:24px;color:#b8b8b8}.dwr .dwi.on svg{color:#f2f2f2}
+.dwr .st{width:52px;height:48px;color:#5c5c5c}.dwr .st.on{color:#f5a623}.dwr .st svg{width:22px;height:22px}
+.dwe0{padding:28px 16px;text-align:center;color:#8c8c8c;font-size:14px}
+#dfav .fv.mv{transition:transform .12s}#dfav .fv.lift{position:relative;z-index:2;background:#3d3d3d;box-shadow:0 4px 14px #000a;cursor:grabbing}
 .dwb{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .dwf{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--ln)}.dwf .grow{flex:1}.dwf .dg{color:#ef5350}.dwf button{height:38px;padding:0 14px}
-.dwp{display:flex;align-items:center;gap:12px;min-height:54px;padding:6px 16px;border-bottom:1px solid #1a1e26}
+.dwp{display:flex;align-items:center;gap:12px;min-height:54px;padding:6px 16px;border-bottom:1px solid #2e2e2e}
 .dwp .lb{flex:1;min-width:0;font-size:14px}.dwp .ct{display:flex;align-items:center;gap:8px;flex:none}
-.dwp select,.dwp input[type=text],.dwp input[type=number]{height:38px;padding:0 10px;border:1px solid var(--ln);border-radius:9px;background:#1b1f27;color:var(--fg);font:inherit;font-size:14px}
+.dwp select,.dwp input[type=text],.dwp input[type=number]{height:38px;padding:0 10px;border:1px solid var(--ln);border-radius:9px;background:#2e2e2e;color:var(--fg);font:inherit;font-size:14px}
 .dwp input[type=number]{width:104px}.dwp input[type=text]{width:190px}.dwp input[type=range]{width:150px}
 .dwp.sub{padding-left:32px;min-height:46px}.dwt{padding:12px 16px 4px;font-size:12px;font-weight:650;color:var(--mut)}
-.dwk{flex:none;width:42px;height:26px;padding:0;border:0;border-radius:13px;background:#363a45;position:relative}
+.dwk{flex:none;width:42px;height:26px;padding:0;border:0;border-radius:13px;background:#3d3d3d;position:relative}
 .dwk::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .12s}
-.dwk[aria-checked=true]{background:#2962ff}.dwk[aria-checked=true]::after{transform:translateX(16px)}
+.dwk[aria-checked=true]{background:#f2f2f2}.dwk[aria-checked=true]::after{background:#0f0f0f;transform:translateX(16px)}
 .dwc{position:relative;flex:none;width:36px;height:36px;padding:0;border:1px solid #ffffff2e;border-radius:9px;overflow:hidden;background:repeating-conic-gradient(#8a8d97 0 25%,#c9ccd3 0 50%) 0 0/10px 10px}
 .dwc span{position:absolute;inset:0}
-.dw-pill{top:6px;left:34%;right:6px;justify-content:space-between;gap:10px;padding:6px 6px 6px 6px;border:0;border-radius:12px;background:#2a2e39f2;font-size:15px;z-index:9}
-.dw-pill b{flex:none;padding:7px 10px;border-radius:8px;background:#434651;font-size:14px;font-weight:650}
+.dw-pill{top:6px;left:34%;right:6px;justify-content:space-between;gap:10px;padding:6px 6px 6px 6px;border:0;border-radius:12px;background:#2e2e2ef2;font-size:15px;z-index:9}
+.dw-pill b{flex:none;padding:7px 10px;border-radius:8px;background:#4a4a4a;font-size:14px;font-weight:650}
 .dw-pill span{flex:1;min-width:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dw-pill button{width:40px;height:38px}
 .dw-ui button.lk{background:#f2f2f2;color:#0f0f0f}
 .dw-ui .uc{position:relative}.dw-ui .ul{position:absolute;left:10px;right:10px;bottom:5px;height:3px;border-radius:2px}
 .dw-ui .lw{display:flex;align-items:center;gap:6px;width:auto;padding:0 6px}
 .mi{display:block;flex:none;width:18px;height:0;border-top:2px solid currentColor}
-.dw-menu{position:fixed;z-index:40;display:flex;flex-direction:column;min-width:176px;padding:6px;border:1px solid var(--ln);border-radius:12px;background:#1e222d;box-shadow:0 8px 24px #000a}
+.dw-menu{position:fixed;z-index:40;display:flex;flex-direction:column;min-width:176px;padding:6px;border:1px solid var(--ln);border-radius:12px;background:#2e2e2e;box-shadow:0 8px 24px #000a}
 .dw-menu button{display:flex;align-items:center;gap:12px;height:42px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--fg);text-align:left;font-size:14px}
-.dw-menu button:hover,.dw-menu button.on{background:#2a2e39}
+.dw-menu button:hover,.dw-menu button.on{background:#3d3d3d}
 /* the settings dialog, as TradingView's phone app: black card, grey tabs on a track, outlined Cancel and a white Ok */
-dialog.dws{width:min(440px,calc(100vw - 24px));max-height:min(86dvh,780px);border:1px solid #2a2e39;border-radius:24px;background:#000}
+dialog.dws{width:min(440px,calc(100vw - 24px));max-height:min(86dvh,780px);border:1px solid #3d3d3d;border-radius:24px;background:#000}
 dialog.dws .sh-h{padding:18px 16px 6px 22px}
-.dwn{display:flex;align-items:center;gap:8px;min-width:0}.dwn b{font-size:22px;font-weight:600;color:#c8cad0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dwn{display:flex;align-items:center;gap:8px;min-width:0}.dwn b{font-size:22px;font-weight:600;color:#dbdbdb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dwn input{width:min(230px,56vw);height:40px}
-.dwe{display:grid;place-items:center;flex:none;width:34px;height:34px;padding:0;border:0;background:none;color:#9598a1}
-dialog.dws .tabs{gap:24px;padding:6px 22px 0;border-bottom:3px solid #363a45}
-dialog.dws .tab{height:46px;padding:0;border-bottom:3px solid transparent;margin-bottom:-3px;font-size:17px;font-weight:600;color:#9598a1}
+.dwe{display:grid;place-items:center;flex:none;width:34px;height:34px;padding:0;border:0;background:none;color:#8c8c8c}
+dialog.dws .tabs{gap:24px;padding:6px 22px 0;border-bottom:3px solid #3d3d3d}
+dialog.dws .tab{height:46px;padding:0;border-bottom:3px solid transparent;margin-bottom:-3px;font-size:17px;font-weight:600;color:#8c8c8c}
 dialog.dws .tab.on{color:#fff;border-bottom-color:#fff}
 dialog.dws .dwb{padding:10px 22px}
 dialog.dws .dwp{min-height:60px;padding:6px 0;border:0}
-dialog.dws .dwp .lb{font-size:16px;color:#e0e3eb}
+dialog.dws .dwp .lb{font-size:16px;color:#dbdbdb}
 dialog.dws .dwp.tv .ct{justify-content:flex-start}
 dialog.dws select,dialog.dws input[type=text],dialog.dws input[type=number],dialog.dws textarea{height:48px;padding:0 14px;border:1px solid #363a45;border-radius:12px;background:#000;color:#e0e3eb;font:inherit;font-size:16px}
 dialog.dws .dwp select{flex:1;min-width:0;max-width:210px}dialog.dws .dwp.tv .lb{flex:0 0 34%}dialog.dws .dwp.tv .ct{flex:1;min-width:0}dialog.dws .dwp.tv select{padding:0 8px 0 12px}
@@ -805,24 +805,24 @@ dialog.dws .dwp input[type=number]{width:128px}dialog.dws .dwp.tv .lb:has(+.ct:e
 dialog.dws input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:26px;height:26px;margin:0;padding:0;border:2px solid #6a6d78;border-radius:7px;background:transparent}
 dialog.dws input[type=checkbox]:checked{border-color:#f2f2f2;background:#f2f2f2 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/18px no-repeat}
 dialog.dws input[type=checkbox]:focus-visible{outline:2px solid #2962ff;outline-offset:2px}
-.cb{display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:14px;min-width:0;font-size:16px;color:#e0e3eb}
-.dwlb{display:flex;align-items:center;gap:10px;height:48px;padding:0 10px;border:1px solid #363a45;border-radius:12px;background:#000}
+.cb{display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:14px;min-width:0;font-size:16px;color:#dbdbdb}
+.dwlb{display:flex;align-items:center;gap:10px;height:48px;padding:0 10px;border:1px solid #3d3d3d;border-radius:12px;background:#000}
 .dwlb .chip{flex:none;width:32px;height:32px;border-radius:8px;box-shadow:inset 0 0 0 1px #ffffff2e}
 .dwlb .pv{flex:none;width:44px;height:0}
 .dwimp .dwl{flex:1;min-height:180px;overflow:auto;padding:0 0 4px}.dwimp .dws0{padding-top:2px}
-.dwimp .dwl .dwi{display:flex;width:100%;flex-direction:column;align-items:flex-start;gap:3px;height:auto;min-height:58px;padding:9px 16px;border:0;border-radius:0;background:none;color:#d1d4dc;text-align:left;font-size:15px}
-.dwimp .dwl .dwi b{font-weight:600}.dwimp .dwl .dwi small{color:var(--mut);font-size:12px;line-height:1.3}.dwimp .dwl .dwi.on{color:#8ab4ff;background:#1a2540}.dwimp .dwl .dwi.on small{color:#8ab4ffcc}
+.dwimp .dwl .dwi{display:flex;width:100%;flex-direction:column;align-items:flex-start;gap:3px;height:auto;min-height:58px;padding:9px 16px;border:0;border-radius:0;background:none;color:#dbdbdb;text-align:left;font-size:15px}
+.dwimp .dwl .dwi b{font-weight:600}.dwimp .dwl .dwi small{color:var(--mut);font-size:12px;line-height:1.3}.dwimp .dwl .dwi.on{color:#f2f2f2;background:#2e2e2e}.dwimp .dwl .dwi.on small{color:#f2f2f2cc}
 .dwimp .dwt{padding:10px 16px 6px;font-weight:500}dialog.dwimp .dwf button.ok{background:#f2f2f2;color:#000}dialog.dwimp .dwf button.ok:disabled{opacity:.4}
 .dwx2{display:flex;gap:10px;align-items:center;margin-bottom:14px}
 .dwx2 select{flex:none;width:132px}
-.dwg{flex:none;width:52px;height:48px;padding:0;border:1px solid #363a45;border-radius:12px;background:#000;color:#e0e3eb;font-size:18px;font-weight:700}
+.dwg{flex:none;width:52px;height:48px;padding:0;border:1px solid #3d3d3d;border-radius:12px;background:#000;color:#dbdbdb;font-size:18px;font-weight:700}
 .dwg[aria-pressed=true]{border-color:#f2f2f2;background:#f2f2f2;color:#000}.dwg.it{font-style:italic;font-family:Georgia,serif}
 .dwp.vs{display:grid;grid-template-columns:112px 68px minmax(0,1fr) 68px;gap:10px;align-items:center}
 .dwp.vs .cb{white-space:nowrap;gap:12px}
 dialog.dws .dwp.vs input[type=number]{width:100%;padding:0 10px;text-align:left}
 dialog.dws.wide{width:min(520px,calc(100vw - 24px))}
 .dd{position:relative;height:28px;min-width:0}
-.dd::before{content:'';position:absolute;left:0;right:0;top:11px;height:6px;border-radius:3px;background:#363a45}
+.dd::before{content:'';position:absolute;left:0;right:0;top:11px;height:6px;border-radius:3px;background:#3d3d3d}
 .dd i{position:absolute;top:11px;height:6px;background:#d9d9d9}
 .dd input{position:absolute;inset:0;width:100%;height:28px;margin:0;padding:0;border:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
 .dd input::-webkit-slider-runnable-track{background:none;height:28px}
@@ -831,10 +831,10 @@ dialog.dws.wide{width:min(520px,calc(100vw - 24px))}
 dialog.dws .dwf{gap:12px;padding:14px 22px 20px;border:0}
 dialog.dws .dwf button{height:48px;padding:0 22px;border:1px solid #f2f2f2;border-radius:12px;background:none;color:#fff;font-size:17px;font-weight:600}
 dialog.dws .dwf button.ok{background:#f2f2f2;color:#000}
-dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#363a45}
+dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
 .dw-ed{position:absolute;z-index:8;box-sizing:content-box;margin:0;padding:0;border:0;outline:1px dashed #2962ff;outline-offset:3px;background:transparent;resize:none;overflow:hidden;caret-color:currentColor;border-radius:0;-webkit-tap-highlight-color:transparent}
 .dwem{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:0 0 14px}
-.dwem button{height:44px;padding:0;border:1px solid #363a45;border-radius:10px;background:#000;font-size:22px;line-height:1}.dwem button[aria-pressed=true]{border-color:#f2f2f2;background:#1e222d}
+.dwem button{height:44px;padding:0;border:1px solid #3d3d3d;border-radius:10px;background:#000;font-size:22px;line-height:1}.dwem button[aria-pressed=true]{border-color:#f2f2f2;background:#2e2e2e}
 @media (prefers-reduced-motion:reduce){.dwk::after,#dfav .chv svg,#dfav .fv.mv{transition:none}}`;
   function css() { if (!$('dw-css')) { const s = el('style'); s.id = 'dw-css'; s.textContent = CSS; document.head.append(s); } }
   const ibtn = (cls, html, label, on) => { const b = el('button', cls); b.type = 'button'; b.innerHTML = html; b.title = label; b.setAttribute('aria-label', label); b.onclick = on; return b; };

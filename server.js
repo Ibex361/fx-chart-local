@@ -282,6 +282,8 @@ const calendar = createCalendar({ file: data.path('calendar.json'), write: data.
 
 /* ---------- HTTP + browser WebSocket ---------- */
 const page = readFileSync(here('./public/index.html'));
+const uiCss = readFileSync(here('./public/ui.css'));
+const uiJs = readFileSync(here('./public/ui.js'));
 const comparePage = readFileSync(here('./public/compare.html'));
 const candlesJs = readFileSync(here('./public/candles.js'));
 const alertsUi = readFileSync(here('./public/alerts-ui.js'));
@@ -336,6 +338,10 @@ const server = http.createServer(async (req, res) => {
     switch (u.pathname) {
       case '/':
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(pageNow());
+      case '/ui.css':
+        res.writeHead(200, { 'content-type': 'text/css', 'cache-control': 'no-cache' }); return res.end(uiCss);
+      case '/ui.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(uiJs);
       case '/store.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(storeJs);
       case '/api/store/settings': {

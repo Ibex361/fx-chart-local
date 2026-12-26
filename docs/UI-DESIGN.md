@@ -1,0 +1,21 @@
+# UI design, after TradingView
+
+## Sources
+- The owner's screenshots of TradingView's Android app (dark): interval sheet and Go to. Colours were pixel-sampled and sizes measured from them.
+- Advanced Charts docs, Time Frames (the interval behind each date range): https://ar.tradingview.com/charting-library-docs/v25/core_concepts/Time-Frames
+- Advanced Charts docs, CSS Color Themes and Custom themes (theming is by named roles and colour ramps; default hex values are not published in the text): https://www.tradingview.com/charting-library-docs/v29/customization/styles/CSS-Color-Themes
+
+## Philosophy (read from the screenshots)
+- Neutral greys only, no blue tint. Depth comes from surface steps (#0f0f0f chart, #1f1f1f sheet, #2e2e2e control) and hairlines (#3d3d3d), not borders around everything.
+- Selected item and primary button are inverted: #f2f2f2 with dark text.
+- Blue #2962ff: focus ring, date picker, badges, marks on the chart. Not selection.
+- Large touch targets (48px tiles, 40px list rows), 12px radius on phone tiles and sheets.
+- Groups that do not fit scroll sideways rather than wrap.
+
+Tokens are in public/ui.css (`--tv-*`). Menus, date and time pickers are in public/ui.js.
+
+## Not verified against TradingView (send screenshots to correct)
+- Drop-down list, time picker, checkboxes, switches, sliders.
+- Custom range tabs inside the date picker (the Android picker shown has none).
+- YTD uses 1D bars and All uses 1M bars (the docs' default list has neither).
+- Dialogs without a screenshot follow the philosophy above.

@@ -1,6 +1,6 @@
 'use strict';
 /* TradingView's "Go to": jump to a date (and time) or show a custom range. Opened from the Interval dialog or Alt+G.
-   Older bars are read until the date is reached, then drawn once. The wanted bar is highlighted; when the date has no
+   The dialog is TradingView's Android date picker. Older bars are read until the date is reached, then drawn once. The wanted bar is highlighted; when the date has no
    bar the next one to the right is taken; when history starts later, the first bar gets a red "No earlier data" tag.
    The helpers at the top are pure, so test/goto.test.mjs runs them in Node. */
 (() => {
@@ -34,21 +34,31 @@
     if (i >= 0 && target < posOf(bars[i].time, span) + len(bars[i].time)) return i;
     return Math.min(bars.length - 1, i + 1);
   }
-  /* The 42 days of a month's calendar page, weeks starting on Monday: [y, m, d, inMonth]. */
-  function monthGrid(y, m) {
-    const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
-    return Array.from({ length: 42 }, (_, i) => {
-      const u = new Date(Date.UTC(y, m - 1, 1 - lead + i));
-      return [u.getUTCFullYear(), u.getUTCMonth() + 1, u.getUTCDate(), u.getUTCMonth() === m - 1];
-    });
+  /* The date-range buttons, as TradingView's: the interval each one switches to (Advanced Charts' time_frames for
+     1D, 5D, 1M, 3M, 6M, 1Y and 5Y; YTD and All are our choice). */
+  const RANGES = [['1D', 'M1'], ['5D', 'M5'], ['1M', 'M30'], ['3M', 'H1'], ['6M', 'H2'], ['YTD', 'D1'], ['1Y', 'D1'], ['5Y', 'W1'], ['All', 'MN1']];
+  /* Where a range that ends at the time `end` (s) begins. 1D and 5D return a point safely before it: the trading days
+     are then counted on the loaded bars (tradingDays). */
+  function rangeStart(id, end) {
+    const e = new Date(end * 1000);
+    const back = (months) => { const y = e.getUTCFullYear(), m = e.getUTCMonth() - months, last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return Date.UTC(y, m, Math.min(e.getUTCDate(), last), e.getUTCHours(), e.getUTCMinutes()) / 1000; };
+    if (id === '1D') return end - DAY;
+    if (id === '5D') return end - 5 * DAY;
+    if (id === 'YTD') return Date.UTC(e.getUTCFullYear(), 0, 1) / 1000;
+    if (id === 'All') return 0;
+    return back({ '1M': 1, '3M': 3, '6M': 6, '1Y': 12, '5Y': 60 }[id]);
   }
-  const api_ = { parseDate, parseTime, iso, zoned, posOf, locate, monthGrid };
+  /* Time of the first bar of the last n days that have bars. day(t) = the date a bar belongs to. */
+  function tradingDays(bars, n, day) {
+    let i = bars.length - 1, seen = 1;
+    for (; i > 0; i--) if (day(bars[i - 1].time) !== day(bars[i].time) && ++seen > n) break;
+    return bars[Math.max(0, i)].time;
+  }
+  const api_ = { parseDate, parseTime, iso, zoned, posOf, locate, RANGES, rangeStart, tradingDays };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api_; return; }
 
   /* ---------- browser part (uses the page's globals: chart, cs, candles, st, S, gen, api, q, paint, toast) ---------- */
   const MAX_PAGES = 100; // 100,000 bars in one jump; a further Go to continues from there
-  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  const ICON = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
   const span = () => Candles.SPAN[st.tf];
   const len = (t) => Candles.spanOf(st.tf, t);
 
@@ -130,121 +140,75 @@
     redraw();
   }
 
-  /* ---------- dialog ---------- */
-  let dlg, $, tab = 'date', field = 'from', page = [2000, 1], picking = false, run = 0;
-  const val = { date: '', time: '00:00', from: '', fromT: '00:00', to: '', toT: '23:59' };
-  const today = () => { const p = Appearance.parts(Date.now() / 1000, S.timezone); return [p.y, p.m, p.d]; };
-  const dayField = () => (tab === 'date' ? 'date' : field);
-
-  const row = (label, date, time) => `<div class="gt-row"><label for="gt-${date}">${label}</label><input id="gt-${date}" data-d="${date}" inputmode="numeric" autocomplete="off" placeholder="YYYY-MM-DD" maxlength="10"><input data-t="${time}" type="time" aria-label="${label} time"></div>`;
-  function build() {
-    dlg = document.createElement('dialog');
-    dlg.id = 'goto-dlg'; dlg.className = 'sheet'; dlg.setAttribute('aria-label', 'Go to');
-    dlg.innerHTML = `<div class="sh-h"><b>Go to</b><button class="x" data-x aria-label="Close" autofocus>${ICON('M6 6l12 12M18 6L6 18')}</button></div>
-      <div class="tabs" role="tablist"><button class="tab" role="tab" data-tab="date">Date</button><button class="tab" role="tab" data-tab="range">Custom range</button></div>
-      <div class="gt-b">
-        <div data-pane="date">${row('Date', 'date', 'time')}</div>
-        <div data-pane="range">${row('From', 'from', 'fromT')}${row('To', 'to', 'toT')}</div>
-        <div class="gt-h"><button class="x" data-step="-1" aria-label="Previous">${ICON('M15 6l-6 6 6 6')}</button><button class="gt-m" data-pick></button><button class="x" data-step="1" aria-label="Next">${ICON('M9 6l6 6-6 6')}</button></div>
-        <div class="gt-g"></div>
-        <div class="gt-s" role="status"></div>
-      </div>
-      <div class="gt-f"><button class="gt-c">Cancel</button><button class="gt-go">Go to</button></div>`;
-    document.body.append(dlg);
-    $ = (sel) => dlg.querySelector(sel);
-    dlg.addEventListener('close', () => { run++; busy(false); });
-    dlg.addEventListener('click', (e) => {
-      if (e.target === dlg) return dlg.close();
-      const b = e.target.closest('button');
-      if (!b) return;
-      if (b.matches('[data-x], .gt-c')) dlg.close();
-      else if (b.matches('.gt-go')) go();
-      else if (b.dataset.tab) { tab = b.dataset.tab; picking = false; open_(dayField()); }
-      else if (b.matches('[data-pick]')) { picking = !picking; draw(); }
-      else if (b.dataset.step) { const [y, m] = page, k = y * 12 + m - 1 + +b.dataset.step * (picking ? 12 : 1); page = [Math.floor(k / 12), (k % 12) + 1]; draw(); }
-      else if (b.dataset.m) { page = [page[0], +b.dataset.m]; picking = false; draw(); }
-      else if (b.dataset.day) {
-        val[dayField()] = b.dataset.day; page = parseDate(b.dataset.day).slice(0, 2);
-        if (tab === 'range' && field === 'from') field = 'to'; // next pick is the end
-        fill(); draw();
+  /* ---------- date-range buttons ---------- */
+  let run = 0;
+  const loaded = async (tf, live) => { // the interval switch has drawn the broker's bars
+    for (let n = 0; n < 150 && live(); n++) {
+      if (st.tf === tf && synced && candles.length) return true;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  };
+  async function range(id) {
+    const tf = RANGES.find((r) => r[0] === id)?.[1];
+    if (!tf || !App.tfs().includes(tf)) return;
+    const me = ++run, live = () => me === run;
+    unmark(); App.setTf(tf);
+    try {
+      if (!(await loaded(tf, live))) { if (live()) toast('The chart is still loading. Try again in a moment.'); return; }
+      const end = candles[candles.length - 1].time, start = rangeStart(id, end);
+      const n = { '1D': 1, '5D': 5 }[id]; // counted in days that have bars: read further back only over a weekend or holiday
+      const day = (t) => { const p = Appearance.parts(t, S.timezone); return `${p.y}-${p.m}-${p.d}`; };
+      let res;
+      for (const back of n ? [n, n + 3, n + 6] : [0]) {
+        res = await reach(n ? end - back * DAY : start, live, () => toast('Loading history…'));
+        if (!res) return;
+        if (!n || res.ended || tradingDays(candles, n, day) > candles[0].time) break;
       }
-    });
-    dlg.addEventListener('input', (e) => {
-      const i = e.target;
-      val[i.dataset.d || i.dataset.t] = i.value;
-      const d = i.dataset.d && parseDate(i.value);
-      if (d) { page = d.slice(0, 2); picking = false; draw(); }
-      $('.gt-s').textContent = '';
-    });
-    dlg.addEventListener('focusin', (e) => { const k = e.target.dataset.d; if (k && k !== 'date') { field = k; open_(k); } });
-    dlg.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); go(); } });
+      const a = n ? tradingDays(candles, n, day) : id === 'All' ? candles[0].time : start;
+      show(res, a, end);
+    } catch (e) { toast(e.message); }
   }
-  function open_(k) { page = (parseDate(val[k]) || today()).slice(0, 2); draw(); }
-  function fill() {
-    for (const i of dlg.querySelectorAll('input')) {
-      i.value = val[i.dataset.d || i.dataset.t];
-      if (i.dataset.t) i.disabled = span() >= DAY; // as TradingView: no time of day on daily and longer intervals
-    }
-  }
-  function draw() {
-    for (const b of dlg.querySelectorAll('[data-tab]')) { b.classList.toggle('on', b.dataset.tab === tab); b.setAttribute('aria-selected', b.dataset.tab === tab); }
-    for (const p of dlg.querySelectorAll('[data-pane]')) p.hidden = p.dataset.pane !== tab;
-    const [y, m] = page, now = iso(...today()), g = $('.gt-g');
-    $('[data-pick]').textContent = picking ? String(y) : `${MONTHS[m - 1]} ${y}`;
-    g.className = 'gt-g' + (picking ? ' months' : '');
-    if (picking) {
-      g.innerHTML = MONTHS.map((n, i) => `<button data-m="${i + 1}" class="${i + 1 === m ? 'on' : ''}"${iso(y, i + 1, 1) > now ? ' disabled' : ''}>${n.slice(0, 3)}</button>`).join('');
-      return;
-    }
-    const picked = tab === 'date' ? [val.date] : [val.from, val.to], inRange = (s) => tab === 'range' && s > val.from && s < val.to;
-    g.innerHTML = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((d) => `<span>${d}</span>`).join('') + monthGrid(y, m).map(([Y, M, D, cur]) => {
-      const s = iso(Y, M, D), cls = [!cur && 'out', s === now && 'now', picked.includes(s) && 'on', inRange(s) && 'in'].filter(Boolean).join(' ');
-      return `<button data-day="${s}" class="${cls}"${s > now ? ' disabled' : ''}>${D}</button>`;
-    }).join('');
-  }
-  function busy(on, first) {
-    if (!dlg) return;
-    $('.gt-go').disabled = on;
-    $('.gt-s').textContent = on && first ? `Loading history before ${iso(...Object.values(Appearance.parts(first, S.timezone)).slice(0, 3))}…` : '';
-  }
-  async function go() {
-    if ($('.gt-go').disabled) return;
-    const say = (s) => { $('.gt-s').textContent = s; };
-    const at = (dk, tk) => {
-      const d = parseDate(val[dk]);
+
+  /* ---------- dialog (the picker itself is ui.js) ---------- */
+  const today = () => { const p = Appearance.parts(Date.now() / 1000, S.timezone); return iso(p.y, p.m, p.d); };
+  const values = { date: { d: '', t: '00:00' }, from: { d: '', t: '00:00' }, to: { d: '', t: '23:59' } };
+  let tab = 'date', dlg = null;
+  const MODES = [
+    { id: 'date', label: 'Date', fields: [{ key: 'date', label: 'Date' }] },
+    { id: 'range', label: 'Custom range', fields: [{ key: 'from', label: 'From' }, { key: 'to', label: 'To' }] },
+  ];
+  async function go(mode, V, ctl) {
+    tab = mode;
+    const at = (k) => {
+      const d = parseDate(V[k].d);
       if (!d) return null;
       if (span() >= DAY) return Date.UTC(d[0], d[1] - 1, d[2]) / 1000;
-      const t = parseTime(val[tk]);
+      const t = parseTime(V[k].t);
       return t && zoned(d, t, S.timezone, Appearance.parts);
     };
-    const a = tab === 'date' ? at('date', 'time') : at('from', 'fromT');
-    const b = tab === 'date' ? undefined : at('to', 'toT');
-    if (a === null || b === null) return say('Enter a date as YYYY-MM-DD and a time as HH:MM.');
-    if (b !== undefined && b <= a) return say('“To” must be later than “From”.');
-    if (!candles.length || !synced) return say('The chart is still loading. Try again in a moment.');
-    const me = ++run, live = () => me === run && dlg.open;
-    busy(true);
+    const a = at(mode === 'date' ? 'date' : 'from'), b = mode === 'date' ? undefined : at('to');
+    if (b !== undefined && b <= a) return void ctl.say('“To” must be later than “From”.');
+    if (!candles.length || !synced) return void ctl.say('The chart is still loading. Try again in a moment.');
+    const me = ++run, live = () => me === run && ctl.open();
+    ctl.busy(true);
     try {
-      const res = await reach(a, live, (first) => busy(true, first));
-      if (!res) { if (live()) dlg.close(); return; } // the symbol or interval changed
+      const res = await reach(a, live, (first) => { const p = Appearance.parts(first, S.timezone); ctl.say(`Loading history before ${iso(p.y, p.m, p.d)}…`); });
+      if (!res) return true; // cancelled, or the symbol or interval changed
       show(res, a, b);
-      dlg.close();
-    } catch (e) { if (live()) { busy(false); say(e.message); } }
+      return true;
+    } catch (e) { if (live()) { ctl.busy(false); ctl.say(e.message); } }
   }
-
   function open() {
-    if (!dlg) build();
-    if (dlg.open) return;
-    const now = iso(...today());
-    val.date ||= now; val.to ||= now;
-    val.from ||= iso(...today().map((v, i) => (i === 2 ? 1 : v))); // the start of this month
-    field = 'from'; picking = false;
-    dlg.showModal();
-    fill(); busy(false); open_(dayField());
+    if (dlg?.open) return;
+    const now = today();
+    values.date.d ||= now; values.to.d ||= now; values.from.d ||= `${now.slice(0, 8)}01`; // the start of this month
+    dlg = UI.datePicker({ label: 'Go to', modes: MODES, mode: tab, values, time: span() < DAY, max: now, onOk: go, onClose: () => { run++; } }); // no time of day on daily and longer intervals
+    dlg.id = 'goto-dlg';
   }
   addEventListener('keydown', (e) => {
     if (!e.altKey || e.ctrlKey || e.metaKey || e.code !== 'KeyG' || document.querySelector('dialog[open]')) return;
     e.preventDefault(); open();
   });
-  window.GoTo = { open };
+  window.GoTo = { open, range, ranges: () => RANGES.filter((r) => App.tfs().includes(r[1])).map((r) => r[0]) };
 })();

@@ -30,7 +30,10 @@
   const TF_INFO = { M1: '1 minute', M2: '2 minutes', M3: '3 minutes', M5: '5 minutes', M15: '15 minutes', M30: '30 minutes', H1: '1 hour', H2: '2 hours', H4: '4 hours', D1: '1 day', W1: '1 week', MN1: '1 month' };
   const TF_GROUPS = [['Minutes', ['M1', 'M2', 'M3', 'M5', 'M15', 'M30']], ['Hours', ['H1', 'H2', 'H4']], ['Days', ['D1', 'W1', 'MN1']]]; // TradingView's menu: weeks and months sit under Days
 
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { describe, entry, rank, TF_GROUPS }; return; }
+  /* The label TradingView shows for an interval: M5 -> 5m, H4 -> 4h, D1 -> 1D, MN1 -> 1M. */
+  const short = (k) => { const [, u, n] = /^(MN|M|H|D|W)(\d+)$/.exec(k) || []; return u ? n + { M: 'm', H: 'h', D: 'D', W: 'W', MN: 'M' }[u] : k; };
+
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { short, describe, entry, rank, TF_GROUPS }; return; }
 
   /* ---------- browser part ---------- */
   window.describeSym = describe; // the legend's title (Settings > Status line)
@@ -65,8 +68,8 @@
   function openTf() {
     const have = A.tfs();
     if (!tfd) {
-      tfd = sheet('tf-dlg', 'tf', `<div class="sh-h"><b>Interval</b><button class="x" data-x aria-label="Close">${ICON.close}</button></div><div class="sh-b" id="tf-b"></div><button class="tf-go">${ICON.calendar}<span>Go to…</span><kbd>Alt + G</kbd></button>`);
-      tfd.querySelector('.tf-go').onclick = () => { tfd.close(); window.GoTo.open(); };
+      tfd = sheet('tf-dlg', 'tf', `<div class="sh-h"><button class="x" data-x aria-label="Close">${ICON.close}</button></div><div class="sh-b" id="tf-b"></div>`);
+      tfd.setAttribute('aria-label', 'Interval');
       tfd.querySelector('[data-x]').onclick = () => tfd.close();
       tfd.addEventListener('keydown', (e) => { // arrows move between tiles
         const h = { ArrowLeft: -1, ArrowRight: 1 }[e.key], v = { ArrowUp: -1, ArrowDown: 1 }[e.key];
@@ -89,27 +92,37 @@
       $('tf-b').onclick = (e) => {
         const b = e.target.closest('.tile');
         if (!b) return;
-        A.setTf(b.dataset.tf); // starts the load first,
+        if (b.id === 'tf-go') { tfd.close(); return void window.GoTo.open(); }
+        if (b.dataset.range) window.GoTo.range(b.dataset.range);
+        else A.setTf(b.dataset.tf); // starts the load first,
         tfd.close();           // then the dialog goes
       };
     }
     const body = $('tf-b'), frag = document.createDocumentFragment();
+    const section = (title, cls, tiles) => {
+      const g = document.createElement('div'); g.className = 'tg ' + cls;
+      g.innerHTML = `<div class="tl"></div><div class="tt"></div>`;
+      g.firstChild.textContent = title; g.lastChild.append(...tiles);
+      frag.append(g);
+    };
+    const tile = (text, name) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'tile'; b.textContent = text; b.setAttribute('aria-label', name); return b; };
+    const ranges = window.GoTo.ranges().map((id) => { const b = tile(id, `Date range ${id}`); b.dataset.range = id; return b; });
+    const go = tile('', 'Go to');
+    go.id = 'tf-go'; go.innerHTML = `${ICON.search}<span>Go to</span>`;
+    section('Date range', 'dr', [...ranges, go]);
+    frag.append(Object.assign(document.createElement('h2'), { textContent: 'Interval' }));
     for (const [name, list] of TF_GROUPS) {
       const row = list.filter((k) => have.includes(k));
       if (!row.length) continue;
-      const g = document.createElement('div'); g.className = 'tg';
-      g.innerHTML = `<div class="tl">${name}</div><div class="tt"></div>`;
-      g.lastChild.append(...row.map((k) => {
-        const b = document.createElement('button');
-        b.className = 'tile' + (k === A.st.tf ? ' on' : ''); b.dataset.tf = k; b.setAttribute('aria-pressed', k === A.st.tf);
-        b.innerHTML = '<b></b><small></small>'; b.firstChild.textContent = k; b.lastChild.textContent = TF_INFO[k] || '';
+      section(name, '', row.map((k) => {
+        const b = tile(short(k), TF_INFO[k] || k);
+        b.classList.toggle('on', k === A.st.tf); b.dataset.tf = k; b.setAttribute('aria-pressed', k === A.st.tf);
         return b;
       }));
-      frag.append(g);
     }
     body.replaceChildren(frag);
     tfd.showModal();
-    (body.querySelector('.tile.on') || body.querySelector('.tile'))?.focus({ preventScroll: true });
+    (body.querySelector('.tile.on') || body.querySelector('[data-tf]'))?.focus({ preventScroll: true });
   }
 
   /* ---------- symbol sheet ---------- */

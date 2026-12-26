@@ -272,6 +272,7 @@ public/appearance-ui.js  the Settings dialog and everything that puts the settin
 public/candles.js      candle engine: pure functions shared by the page and the tests
 public/indicators.js   indicator registry and maths (EMA, SMA, RSI, VWAP, EMA cloud): pure functions, shared with the tests
 public/indicators-ui.js  add dialog, per-indicator settings, legend rows, series and panes
+public/ui.css, public/ui.js  Shared TradingView-style colours and controls: drop-down lists, date and time pickers (docs/UI-DESIGN.md)
 public/goto.js           Go to (Interval dialog or Alt+G): jump to a date and time, or show a custom date range
 public/mtf.js            live bars of the other timeframes the indicators calculate on (Calculation > Timeframe)
 public/drawings.js     drawing tool registry and maths (fib, measure, geometry, hit testing): pure functions, shared with the tests

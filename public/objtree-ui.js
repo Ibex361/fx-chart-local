@@ -195,7 +195,7 @@ window.Tree = (() => {
 @media (hover:hover){#ot .ot-ib:not(:disabled):hover,#ot .ot-act button:not(:disabled):hover{background:#2e2e2e;color:#fff}#ot .ot-tabs button[aria-selected=false]:hover{color:#fff}}
 .ot-bar{display:flex;align-items:center;flex:none;gap:2px;height:40px;padding:0 6px;border-bottom:1px solid var(--ot-ln)}
 .ot-bar .gap{flex:1}.ot-bar .n{padding:0 8px;font-size:12px;color:var(--ot-mut)}
-#ot .ot-done{height:30px;padding:0 12px;border-radius:6px;background:#2962ff;color:#fff;font-weight:600}
+#ot .ot-done{height:30px;padding:0 12px;border-radius:6px;background:#f2f2f2;color:#0f0f0f;font-weight:600}
 .ot-list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px 0 calc(8px + env(safe-area-inset-bottom));position:relative;touch-action:pan-y}
 .ot-row{position:relative;display:flex;align-items:center;height:38px;padding:0 6px 0 calc(4px + var(--d,0) * 26px);outline:none;cursor:default}
 .ot-row .ch{width:20px;height:38px;flex:none;display:grid;place-items:center;color:var(--ot-mut)}
@@ -242,11 +242,11 @@ html.ml-cell #ot.open{position:fixed;inset:0 0 0 auto;width:min(300px,100%);heig
 dialog.ot-man{width:min(420px,calc(100vw - 24px));height:min(560px,84dvh)}
 .ot-man .tools{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 16px 10px;border-bottom:1px solid var(--ln)}
 .ot-man .body{flex:1;min-height:0;overflow:auto}
-.ot-man .b{display:flex;align-items:center;border-bottom:1px solid #1a1e26}.ot-man .b.here{background:#2962ff;color:#fff}.ot-man .b.here small{color:#dbe4ff}
+.ot-man .b{display:flex;align-items:center;border-bottom:1px solid #2e2e2e}.ot-man .b.here{background:#2962ff;color:#fff}.ot-man .b.here small{color:#dbe4ff}
 .ot-man .b>button.t{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:56px;padding:8px 16px;border:0;border-radius:0;background:none;text-align:left}
 .ot-man .b small{color:var(--mut);font-size:12px}
 .ot-man .b .x{margin-right:6px}
-.ot-man ul{margin:0;padding:0 16px 10px 32px;color:var(--mut);font-size:13px;line-height:20px;border-bottom:1px solid #1a1e26}`;
+.ot-man ul{margin:0;padding:0 16px 10px 32px;color:var(--mut);font-size:13px;line-height:20px;border-bottom:1px solid #2e2e2e}`;
   const style = el('style'); style.textContent = CSS; document.head.append(style);
 
   const button = el('button', 'tb');

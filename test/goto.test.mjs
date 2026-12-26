@@ -37,9 +37,18 @@ test('locate on daily and monthly bars goes by trading date', () => {
   assert.equal(G.locate(months, T('2026-02-20T00:00:00Z'), 2592000, () => 28 * 86400), 0);
 });
 
-test('calendar page: 42 days, weeks start on Monday', () => {
-  const g = G.monthGrid(2026, 12);
-  assert.equal(g.length, 42);
-  assert.deepEqual(g[0], [2026, 11, 30, false]);
-  assert.deepEqual(g[1], [2026, 12, 1, true]);
+test('date ranges: interval per button, month ends are clamped', () => {
+  assert.deepEqual(G.RANGES.map((r) => r.join(' ')), ['1D M1', '5D M5', '1M M30', '3M H1', '6M H2', 'YTD D1', '1Y D1', '5Y W1', 'All MN1']);
+  assert.equal(G.rangeStart('1M', T('2026-03-31T12:00:00Z')), T('2026-02-28T12:00:00Z'));
+  assert.equal(G.rangeStart('1Y', T('2026-12-26T00:00:00Z')), T('2025-12-26T00:00:00Z'));
+  assert.equal(G.rangeStart('YTD', T('2026-12-26T00:00:00Z')), T('2026-01-01T00:00:00Z'));
+  assert.equal(G.rangeStart('All', T('2026-12-26T00:00:00Z')), 0);
+});
+
+test('date ranges: 1D and 5D count days that have bars, so a weekend is skipped', () => {
+  const bars = ['2026-12-18T10:00:00Z', '2026-12-18T11:00:00Z', '2026-12-21T09:00:00Z', '2026-12-21T10:00:00Z'].map((s) => ({ time: T(s) }));
+  const day = (t) => Math.floor(t / 86400);
+  assert.equal(G.tradingDays(bars, 1, day), bars[2].time);
+  assert.equal(G.tradingDays(bars, 2, day), bars[0].time);
+  assert.equal(G.tradingDays(bars, 5, day), bars[0].time);
 });

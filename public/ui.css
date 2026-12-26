@@ -1,0 +1,81 @@
+/* The one design layer, after TradingView (docs/UI-DESIGN.md). Colours sampled from TradingView's Android app (dark).
+   Rules: neutral greys only; "selected" and the primary button are inverted (light on dark); blue is for focus,
+   the date picker, badges and things on the chart; no blur, no new shadows or animations. */
+:root{
+  --tv-chart:#0f0f0f;--tv-surface:#1f1f1f;--tv-raised:#2e2e2e;--tv-line:#3d3d3d;--tv-line-strong:#4a4a4a;
+  --tv-text:#dbdbdb;--tv-muted:#8c8c8c;--tv-selected:#f2f2f2;--tv-on-selected:#0f0f0f;
+  --tv-accent:#2962ff;--tv-danger:#f23645;--tv-up:#089981;
+  --tv-r-sm:6px;--tv-r:8px;--tv-r-lg:12px;
+  --tv-font:-apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif;
+}
+*{scrollbar-width:thin;scrollbar-color:var(--tv-line-strong) transparent}
+
+/* closed select: a field with a chevron. The open list is drawn by ui.js, never by the browser. */
+select{-webkit-appearance:none;appearance:none;cursor:pointer;text-overflow:ellipsis;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%238c8c8c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 7l4 4 4-4'/%3E%3C/svg%3E")!important;
+  background-repeat:no-repeat!important;background-position:right 8px center!important;background-size:18px!important;padding-right:30px!important}
+
+input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:18px;height:18px;margin:0;padding:0;border:1px solid #707070;border-radius:4px;background:none;cursor:pointer}
+input[type=checkbox]:checked{border-color:var(--tv-text);background:var(--tv-text) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%230f0f0f' stroke-width='2'%3E%3Cpath d='M4 9.5l3.2 3L14 5.8'/%3E%3C/svg%3E") center/16px no-repeat}
+input[type=checkbox]:disabled{opacity:.4;cursor:default}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+input::-webkit-calendar-picker-indicator{display:none}
+input[type=date],input[type=time],input[type=datetime-local]{-webkit-appearance:none;appearance:none;cursor:pointer}
+input:disabled,select:disabled{opacity:.4;cursor:default}
+/* :where keeps these weak, so the colour card's and the two-thumb sliders keep their own looks */
+input:where([type=range]:not(.cp-s)){-webkit-appearance:none;appearance:none;height:28px;margin:0;padding:0;border:0;background:none;cursor:pointer}
+input:where([type=range]:not(.cp-s))::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--tv-line-strong)}
+input:where([type=range]:not(.cp-s))::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-7px;border:2px solid var(--tv-selected);border-radius:50%;background:var(--tv-surface)}
+input:where([type=range]:not(.cp-s))::-moz-range-track{height:4px;border-radius:2px;background:var(--tv-line-strong)}
+input:where([type=range]:not(.cp-s))::-moz-range-thumb{width:14px;height:14px;border:2px solid var(--tv-selected);border-radius:50%;background:var(--tv-surface)}
+
+/* drop-down list */
+.tv-pop{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;overflow:hidden;z-index:60}
+.tv-menu{position:absolute;display:flex;flex-direction:column;max-width:calc(100vw - 16px);padding:6px 0;overflow-y:auto;overscroll-behavior:contain;border-radius:var(--tv-r);background:var(--tv-surface);color:var(--tv-text);box-shadow:0 2px 4px #0006,0 0 0 1px var(--tv-line);font:14px/20px var(--tv-font)}
+.tv-menu button{flex:none;display:block;width:100%;min-height:40px;margin:0;padding:0 16px;border:0;border-radius:0;background:none;color:inherit;font:inherit;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+@media (hover:hover){.tv-menu button:hover{background:var(--tv-raised)}}
+.tv-menu button:focus-visible{background:var(--tv-raised);outline:none}
+.tv-menu button[aria-selected=true]{background:var(--tv-selected);color:var(--tv-on-selected)}
+.tv-menu button:disabled{opacity:.4;cursor:default}
+.tv-menu .hd{padding:8px 16px 4px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--tv-muted)}
+
+/* date and time picker, as TradingView's Android "Go to" */
+dialog.tv-dp,dialog.tv-tp{margin:auto;padding:0;border:0;border-radius:2px;background:#000;color:#fff;width:min(350px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 24px);overflow:hidden;font:14px/20px Roboto,var(--tv-font)}
+dialog.tv-dp[open],dialog.tv-tp[open]{display:flex;flex-direction:column}
+dialog.tv-dp::backdrop,dialog.tv-tp::backdrop{background:#0009}
+.tv-dp button,.tv-tp button{margin:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.tv-dp :focus-visible,.tv-tp :focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.tv-dp-h{flex:none;padding:14px 24px 16px;background:var(--tv-accent)}
+.tv-dp .tv-dp-y{display:block;padding:0;font-size:32px;line-height:40px;opacity:.5}
+.tv-dp-d{display:flex;flex-wrap:wrap;gap:4px 18px}
+.tv-dp .tv-dp-d button{padding:0;font-size:32px;line-height:40px;opacity:.5}
+.tv-dp .tv-dp-d button[aria-pressed=true]{opacity:1}
+.tv-dp-tabs{display:flex;flex:none;gap:20px;padding:0 24px;border-bottom:1px solid #1f1f1f}
+.tv-dp .tv-dp-tabs button{height:40px;padding:0;border-radius:0;border-bottom:2px solid transparent;color:var(--tv-muted)}
+.tv-dp .tv-dp-tabs button[aria-selected=true]{color:#fff;border-bottom-color:#fff}
+.tv-dp-b{flex:1;min-height:0;overflow-y:auto;padding:8px 16px 0}
+.tv-dp-m{display:flex;align-items:center;justify-content:space-between;height:48px}
+.tv-dp .tv-dp-m button{height:40px;min-width:40px;padding:0 10px;font-weight:500}
+.tv-dp .tv-dp-m button[data-step]{font-size:24px;font-weight:300}
+.tv-dp .tv-dp-m button:disabled{visibility:hidden}
+.tv-dp-g{display:grid;grid-template-columns:repeat(7,1fr);grid-auto-rows:40px;place-items:center;height:280px}
+.tv-dp-g span{font-size:12px;color:#dbdbdb}
+.tv-dp .tv-dp-g button{width:38px;height:38px;padding:0;border-radius:50%;font-variant-numeric:tabular-nums}
+.tv-dp .tv-dp-g button.now{color:#5b8cff}
+.tv-dp .tv-dp-g button.in{background:#2962ff40}
+.tv-dp .tv-dp-g button.on{background:var(--tv-accent);color:#fff}
+.tv-dp .tv-dp-g button:disabled{color:#5c5c5c;cursor:default}
+.tv-dp .tv-dp-g.wide{grid-template-columns:repeat(3,1fr);grid-auto-rows:56px;align-content:start;overflow-y:auto}
+.tv-dp .tv-dp-g.wide button{width:80px;height:40px;border-radius:20px}
+.tv-dp-t{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:0 8px;font-size:16px}
+.tv-dp .tv-dp-t button{height:40px;padding:0 0 0 16px;color:#5b8cff;font-size:16px}
+.tv-dp-s{min-height:20px;padding:0 24px;font-size:12px;color:var(--tv-muted)}
+.tv-f{display:flex;justify-content:flex-end;gap:8px;flex:none;padding:8px 12px;border-top:1px solid #1f1f1f}
+.tv-dp .tv-f button,.tv-tp .tv-f button{height:40px;min-width:64px;padding:0 14px;font-size:15px;font-weight:500}
+.tv-dp .tv-f button:disabled{opacity:.4}
+dialog.tv-tp{width:min(280px,calc(100vw - 32px));background:#1f1f1f;box-shadow:0 8px 24px #000c}
+.tv-tp-c{display:flex;height:240px;padding:8px}
+.tv-tp-c>div{flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;text-align:center}
+.tv-tp .tv-tp-c button{display:block;width:56px;height:40px;margin:0 auto;border-radius:20px;font-variant-numeric:tabular-nums}
+.tv-tp .tv-tp-c button[aria-selected=true]{background:var(--tv-accent)}

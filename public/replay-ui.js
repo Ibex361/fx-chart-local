@@ -511,12 +511,12 @@ body:has(#wrap.light) #rp-bar{--rp-bg:#fff;--rp-fg:#0f0f0f;--rp-off:#c4c4c4;--rp
 #rp-pos button::before{content:'';position:absolute;inset:-9px 0}
 dialog.rp-dlg{width:min(360px,calc(100vw - 24px))}
 .rp-f{display:flex;flex-direction:column;gap:6px;margin:0 0 14px;font-size:12px;color:var(--mut)}
-dialog.rp-dlg .rp-f input{box-sizing:border-box;width:100%;height:42px;padding:0 10px;border:1px solid var(--ln);border-radius:8px;background:#1b1f27;color:var(--fg);font:16px system-ui;color-scheme:dark}
+dialog.rp-dlg .rp-f input{box-sizing:border-box;width:100%;height:42px;padding:0 10px;border:1px solid var(--ln);border-radius:8px;background:#2e2e2e;color:var(--fg);font:16px system-ui;color-scheme:dark}
 dialog.rp-dlg label.rp-c{display:flex;justify-content:space-between;align-items:center;margin:4px 0 2px;min-height:40px;font-size:14px}
-dialog.rp-dlg label.rp-c input{width:20px;height:20px;accent-color:#2962ff}
+dialog.rp-dlg label.rp-c input{width:20px;height:20px}
 .rp-msg{margin:0;color:var(--mut);font-size:14px;line-height:20px}
 .rp-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.rp-stats div{padding:10px;border-radius:10px;background:#1b1f27}
+.rp-stats div{padding:10px;border-radius:10px;background:#2e2e2e}
 .rp-stats small{display:block;margin-bottom:3px;color:var(--mut);font-size:11px}
 .rp-stats b{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
 .rp-list{width:100%;margin-top:12px;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}

@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 56,
+    "revision": 57,
     "updated": "2026-12-26",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -314,7 +314,7 @@
       "since_revision": 43,
       "status": "active",
       "title": "Go to imitates TradingView",
-      "decision": "public/goto.js: Date and Custom range, from the Interval dialog or Alt+G. Older bars load until the date (100 pages per jump). Missing bar: the next one. Before history: first bar tagged.",
+      "decision": "public/goto.js: Date and Custom range in TradingView's Android date picker, from the Interval sheet or Alt+G. The sheet's date-range buttons set interval and range. Older bars load until the date (100 pages per jump). Missing bar: the next one. Before history: first bar tagged.",
       "rationale": "User requirement: 1:1 with TradingView. Tests: test/goto.test.mjs."
     },
     "bar_replay": {
@@ -358,6 +358,13 @@
       "title": "Long/Short position, after TradingView",
       "decision": "Both tools are reg() entries in public/drawings.js with TradingView's formulas and defaults; point value 1; a bar reaching stop and target counts as the stop. Simple mode (ours, not TradingView's): lot = risk / |entry - stop| / Exness contract_size, cut to 0.01, never rounded up; risk shown is the cut lot's real loss at the stop, not the budget; contract size only from Exness (/api/contract), never typed or guessed; Auto-lock skips positions (user choice); no currency conversion (user choice). Handles, drag crosshair and axis tint follow the user's TradingView Android screenshots. Sources and open points: docs/POSITION-TOOL-RESEARCH.md. Tests: test/position.test.mjs.",
       "rationale": "User requirement: 1:1 with TradingView."
+    },
+    "ui_design": {
+      "since_revision": 57,
+      "status": "active",
+      "title": "One UI design layer, after TradingView; no native browser pop-ups",
+      "decision": "Tokens and base controls are in public/ui.css, the select list and date/time pickers in public/ui.js. Neutral greys only; selected and primary are inverted (#f2f2f2); blue is for focus, the date picker, badges and chart marks. Use a plain select or date/time input: ui.js takes it over. Never use alert, confirm or prompt. No blur or new animation. Sources and open points: docs/UI-DESIGN.md.",
+      "rationale": "User requirement: 1:1 with TradingView without slowing the app."
     }
   }
 }
