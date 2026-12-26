@@ -638,8 +638,8 @@ globalThis.Drawings = (() => {
     return `${v < 0 ? '\u2212' : ''}${int.replace(/\B(?=(\d{3})+$)/g, ',')}${frac ? `.${frac}` : ''}`;
   };
   const trimmed = (v, dp) => String(+v.toFixed(dp)).replace('-', '\u2212');
-  /* Simple mode's labels, in money. `contract` is { status: 'loading' | 'ok' | 'error', size, min, max, missing }. Target and P&L are
-     what the shown (cut) lot makes; the risk is the budget typed in. */
+  /* Simple mode's labels, in money. `contract` is { status: 'loading' | 'ok' | 'error', size, min, max, missing }. Risk, target and P&L are
+     what the shown (cut) lot really loses or makes, so the risk can be a little under the budget typed in. */
   const cash = (v, sign) => { const x = Math.round(v * 100) / 100; return `${sign && x > 0 ? '+' : ''}${grouped(x, 2)}`; };
   function simpleText(d, r, c) {
     const s = d.s, k = c.contract?.() || { status: 'loading' };
@@ -649,7 +649,7 @@ globalThis.Drawings = (() => {
     else if (!ok) lot = `\u2014 (${k.missing ? 'not on Exness' : 'no contract size'})`;
     else if (lots === 0) lot = 'below 0.01';
     else if (lots != null) lot = `${lots.toFixed(2)}${lots < k.min ? ` (below min ${k.min})` : lots > k.max ? ` (above max ${k.max})` : ''}`;
-    const target = units ? cash(r.up * units) : '\u2014', risk = cash(r.risk), rr = trimmed(r.rr, 2);
+    const target = units ? cash(r.up * units) : '\u2014', risk = units ? cash(r.down * units) : '\u2014', rr = trimmed(r.rr, 2);
     const filled = r.entry != null, pnl = filled && units ? cash(r.pnl * units, true) : '\u2014';
     const state = `${r.closed ? 'Closed' : 'Open'} P&L: ${filled ? pnl : 'not filled'}`;
     return {

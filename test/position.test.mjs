@@ -77,7 +77,7 @@ const gold = (style = {}, k = { status: 'ok', size: 100, min: 0.01, max: 200 }, 
 };
 test('simple mode: lot, risk, target, open P&L and RR in money; leverage and lot size play no part', () => {
   const t = gold();
-  assert.deepEqual([t.stop, t.target, t.lots], ['Risk: 200.00', 'Target: 395.66', 0.73]);
+  assert.deepEqual([t.stop, t.target, t.lots], ['Risk: 197.83', 'Target: 395.66', 0.73]);
   assert.deepEqual(t.middle, ['Lot: 0.73', 'Open P&L: +27.23, RR: 2']);
   assert.deepEqual(gold({ compact: true }).middle, ['Lot: 0.73', '+27.23, 2']);
   assert.equal(gold({ riskMode: 'money', risk: 200 }).lots, 0.73);
@@ -87,6 +87,7 @@ test('simple mode: says what it cannot work out, and warns outside the broker\'s
   assert.equal(gold({}, { status: 'error', missing: true }).middle[0], 'Lot: \u2014 (not on Exness)');
   assert.equal(gold({}, { status: 'error' }).target, 'Target: \u2014');
   assert.equal(gold({ risk: 0.01 }).middle[0], 'Lot: below 0.01');
+  assert.equal(gold({ risk: 0.01 }).stop, 'Risk: \u2014'); // no lot, no trade to risk anything on
   assert.equal(gold({}, { status: 'ok', size: 100, min: 1, max: 200 }).middle[0], 'Lot: 0.73 (below min 1)');
   assert.equal(gold({}, undefined, [bar(3600, 3610)]).middle[1], 'Open P&L: not filled, RR: 2');
 });
