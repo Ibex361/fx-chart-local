@@ -232,7 +232,7 @@ The layers button in the toolbar (Alt+D for the Data window) opens a column besi
 a phone (drag its handle to resize). It lists the drawings, the indicators and the symbol, front first. Lock, hide or
 remove from the row. A locked object shows a solid amber lock on a tint, a partly locked group an amber outline lock with
 a dash, an unlocked one a grey open lock (on desktop only on hover). Volume has its own row and eye. Drag to change what covers what: candles and indicators take part, so a drawing can sit behind
-them. Drawings made during Bar Replay go into a **Bar replay** group, which behaves like any other group. Select several (Ctrl/Cmd or Shift; on a phone, press and hold a row > Select multiple) to group them, clone
+them. Drawings made during Bar Replay go into a **Bar replay** group, which behaves like any other group, but has a violet play-marked folder and a fixed name. Select several (Ctrl/Cmd or Shift; on a phone, press and hold a row > Select multiple) to group them, clone
 them or set their style and intervals together. Groups nest. Rename by clicking a selected row again, or from its menu.
 On a phone, press and hold then drag to reorder; hold and let go for the menu. **Manage drawings** lists every saved
 board. The Data window shows the values of the bar under the crosshair. Sources and open points:

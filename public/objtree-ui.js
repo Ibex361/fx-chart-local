@@ -16,6 +16,7 @@ window.Tree = (() => {
     close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 18),
     newGroup: svg('<path d="M3.5 6.5a1 1 0 0 1 1-1h5l2 2.5h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M12 11v5M9.5 13.5h5"/>'),
     folder: svg('<path d="M3.5 6a1 1 0 0 1 1-1h4.8l2 2.5h8.2a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M3.5 10h17"/>'),
+    folderReplay: svg('<path d="M3.5 6a1 1 0 0 1 1-1h4.8l2 2.5h8.2a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M3.5 10h17"/><path d="M10 12.2l4.8 2.4-4.8 2.4z" fill="currentColor"/>'),
     clone: svg('<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>'),
     order: svg('<path d="M12 3.5L18.5 10h-13zM12 20.5L5.5 14h13z"/>'),
     manage: svg('<path d="M10 19H4.5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4.8l2 2.5h8.2a1 1 0 0 1 1 1V11M3.5 10h17"/><path d="M13 14l6.5 6.5M19.5 14L13 20.5"/>'),
@@ -203,6 +204,7 @@ window.Tree = (() => {
 .ot-row .ic{width:28px;flex:none;display:grid;place-items:center;margin-right:8px}.ot-row .ic svg{width:24px;height:24px;stroke-width:1.2}
 .ot-row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ot-row.series .nm{font-weight:600}
+.ot-row.replay .ic,.ot-row.replay .nm{color:#b39ddb}
 .ot-row input.nm{height:30px;margin-right:8px;padding:0 6px;border:1px solid #2962ff;border-radius:6px;background:#0f0f0f;color:#fff;font:inherit;user-select:text;-webkit-user-select:text}
 .ot-act{display:flex;flex:none;gap:2px}
 #ot .ot-act button{width:28px;height:28px;display:grid;place-items:center;border-radius:6px;color:#9a9a9a}
@@ -315,8 +317,13 @@ dialog.ot-man{width:min(420px,calc(100vw - 24px));height:min(560px,84dvh)}
   button.onclick = () => (isOpen() ? close() : open());
 
   /* ---------- drawing the list ---------- */
+  function startRename(id) {
+    if (id === T.REPLAY.id) return;
+    editing = id; render(true);
+  }
   function row(n, depth, sel, sub) {
     const kind = kindOf(n), r = el('div', 'ot-row ' + kind);
+    const replay = n.id === T.REPLAY.id; r.classList.toggle('replay', replay); // told apart by colour and a play mark
     r.dataset.id = n.id; r.style.setProperty('--d', depth); r.setAttribute('role', 'treeitem'); r.tabIndex = -1;
     r.setAttribute('aria-selected', sel.has(n.id)); r.setAttribute('aria-level', depth + 1);
     const off = hiddenNode(n), locked = n.t !== 'src' && allOf([n], 'lock');
@@ -326,7 +333,7 @@ dialog.ot-man{width:min(420px,calc(100vw - 24px));height:min(560px,84dvh)}
     const ch = el('span', 'ch');
     if (kind === 'g') { ch.innerHTML = ICON.chev; ch.dataset.a = 'fold'; ch.setAttribute('aria-expanded', !closed.has(n.id)); r.setAttribute('aria-expanded', !closed.has(n.id)); }
     const ic = el('span', 'ic');
-    ic.innerHTML = kind === 'g' ? ICON.folder : kind === 'series' ? ICON.candles : kind === 'ind' || kind === 'vol' ? ICON.wave : window.Draw.icons[n.d.type] || ICON.wave;
+    ic.innerHTML = kind === 'g' ? (replay ? ICON.folderReplay : ICON.folder) : kind === 'series' ? ICON.candles : kind === 'ind' || kind === 'vol' ? ICON.wave : window.Draw.icons[n.d.type] || ICON.wave;
     if (editing === n.id) { // the box takes the place of the icon and name, as on TradingView
       const nm = el('input', 'nm'); nm.maxLength = 60; nm.value = nodeName(n); nm.setAttribute('aria-label', 'Name');
       let done = false;
@@ -421,7 +428,7 @@ dialog.ot-man{width:min(420px,calc(100vw - 24px));height:min(560px,84dvh)}
       sel.clear(); for (const x of rows.slice(Math.min(a0, a1), Math.max(a0, a1) + 1)) sel.add(x);
     } else {
       const again = sel.size === 1 && sel.has(id) && e.target.matches('.nm') && !TOUCH.matches && (n.t === 'd' || n.t === 'g');
-      if (again && performance.now() - last.at > 500) renameT = setTimeout(() => { editing = id; render(true); }, 450); // a slow second click renames
+      if (again && performance.now() - last.at > 500) renameT = setTimeout(() => startRename(id), 450); // a slow second click renames
       sel.clear(); sel.add(id); anchor = id;
     }
     const double = TOUCH.matches && !picking && last.id === id && performance.now() - last.at < 350;
@@ -437,7 +444,7 @@ dialog.ot-man{width:min(420px,calc(100vw - 24px));height:min(560px,84dvh)}
     if (!r || e.target.closest('[data-a]') || e.target.matches('input') || TOUCH.matches) return;
     const n = nodeOf(r.dataset.id);
     if (!n) return;
-    if (n.t === 'g') { editing = n.id; render(true); } else settings(n);
+    if (n.t === 'g') startRename(n.id); else settings(n);
   }
   function keys(e) {
     if (e.target.matches('input') || prefs.tab !== 'tree') return;
@@ -449,7 +456,7 @@ dialog.ot-man{width:min(420px,calc(100vw - 24px));height:min(560px,84dvh)}
     else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && n?.t === 'g') { if (e.key === 'ArrowLeft') closed.add(n.id); else closed.delete(n.id); render(true); }
     else if (e.key === 'Delete' || e.key === 'Backspace') remove(sel);
     else if (e.key === 'Enter' && n) settings(n);
-    else if (e.key === 'F2' && n && n.t !== 'src') { editing = n.id; render(true); }
+    else if (e.key === 'F2' && n && n.t !== 'src') startRename(n.id);
     else if (e.key === 'Escape') { if (menuEl) closeMenu(); else choose(new Set()); }
     else return;
     e.preventDefault(); e.stopPropagation();
@@ -577,8 +584,8 @@ dialog.ot-man{width:min(420px,calc(100vw - 24px));height:min(560px,84dvh)}
     if (alerts && kinds.has('ind')) items.push({ label: 'Add alert…', fn: () => window.Alerts.forIndicator(indById(n.id)) });
     if (alerts && kinds.has('d') && window.AlertDraw?.supports(n.d)) items.push({ label: 'Add alert…', fn: () => window.Alerts.forDrawing(n.d) });
     sep();
-    const rename = { label: 'Rename', icon: ICON.pencil, fn: () => { editing = n.id; render(true); } };
-    if (group) items.push(rename); // a group's own menu is short on TradingView
+    const rename = { label: 'Rename', icon: ICON.pencil, fn: () => startRename(n.id) };
+    if (group) { if (n.id !== T.REPLAY.id) items.push(rename); } // a group's own menu is short on TradingView
     else {
       items.push({ label: 'Visual order', icon: ICON.order, sub: orderItems(nodes) });
       if (onlyDraws) {

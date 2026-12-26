@@ -17,6 +17,7 @@ globalThis.ObjTree = (() => {
   const SERIES = '$s';
   const MAX_DEPTH = 32; // TradingView sets no limit; this only stops a damaged file from recursing for ever
   const uid = () => 'g' + Math.random().toString(36).slice(2, 8);
+  const REPLAY = { id: 'greplay', name: 'Bar replay' }; // the group Bar Replay drawings collect in
 
   /* A stored group path made safe. */
   function cleanPath(raw) {
@@ -25,7 +26,8 @@ globalThis.ObjTree = (() => {
     for (const g of raw.slice(0, MAX_DEPTH)) {
       if (!g || typeof g.id !== 'string' || !g.id || seen.has(g.id)) continue;
       seen.add(g.id);
-      out.push({ id: g.id.slice(0, 12), name: typeof g.name === 'string' && g.name ? g.name.slice(0, 60) : 'Group' });
+      const name = g.id === REPLAY.id ? REPLAY.name : typeof g.name === 'string' && g.name ? g.name.slice(0, 60) : 'Group'; // the replay group's name is fixed
+      out.push({ id: g.id.slice(0, 12), name });
     }
     return out.length ? out : undefined;
   }
@@ -181,9 +183,8 @@ globalThis.ObjTree = (() => {
     return list;
   }
 
-  /* Drawings made in Bar Replay collect in one group. It is an ordinary group, found by its id, so a rename or a move is
+  /* Drawings made in Bar Replay collect in one group. It is an ordinary group with a fixed name, found by its id, so a move is
      followed. Deleted or ungrouped, the next replay drawing starts a new one. `d` takes the group's path and place in the stack. */
-  const REPLAY = { id: 'greplay', name: 'Bar replay' };
   function join(items, d, { id, name } = REPLAY) {
     const mate = items.find((x) => x !== d && x.grp?.some((g) => g.id === id));
     d.grp = mate ? mate.grp.slice(0, mate.grp.findIndex((g) => g.id === id) + 1).map((g) => ({ ...g })) : [{ id, name }];
@@ -215,5 +216,5 @@ globalThis.ObjTree = (() => {
     return out;
   }
 
-  return { SERIES, cleanPath, build, flatten, find, contains, picked, leaves, move, order, group, ungroup, nextName, remap, join, rows, visPreset };
+  return { SERIES, cleanPath, build, flatten, find, contains, picked, leaves, move, order, group, ungroup, nextName, remap, join, REPLAY, rows, visPreset };
 })();
