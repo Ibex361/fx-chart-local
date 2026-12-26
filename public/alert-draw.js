@@ -7,8 +7,7 @@
 
    The chart draws a line straight between two points in BAR-INDEX space (x is the bar number, not the time), so a line that
    crosses a weekend is not straight in time. The same index space is used here, on the bars of the alert's own interval:
-   index(t) is where the chart would put time t. Inside the loaded bars that is exact; before them it continues at the loaded
-   bars' average spacing, after them at the timeframe step, as the chart does for a drawing in the future.
+   index(t) is where the chart would put time t (Drawings.idxOf).
 
    value(d, part, bars, span) returns { at(i), lo, hi } for a part, or null: at(i) is the price at bar index i (NaN where the
    drawing is not there), lo..hi the indexes where it exists (a segment, or a ray). Parts per tool:
@@ -25,19 +24,8 @@
   const supports = (d) => !!d && typeof d === 'object' && Object.hasOwn(TOOLS, d.type) && Array.isArray(d.pts) && d.pts.every((p) => p && fin(p.t) && fin(p.p));
   const nameOf = (d) => (d.name && String(d.name).trim()) || TOOLS[d.type] || d.type;
 
-  /* where time t is, as a (fractional) bar index of `bars` */
-  function indexOf(bars, t, span) {
-    const L = bars.length - 1;
-    if (L < 0) return 0;
-    if (t >= bars[L].time) return L + (t - bars[L].time) / span;
-    if (t <= bars[0].time) {
-      const avg = L > 0 ? (bars[L].time - bars[0].time) / L : span;
-      return (t - bars[0].time) / avg;
-    }
-    let lo = 0, hi = L;
-    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (bars[m].time <= t) lo = m; else hi = m; }
-    return lo + (t - bars[lo].time) / (bars[hi].time - bars[lo].time);
-  }
+  /* where time t is, as a (fractional) bar index of `bars`: the chart's own function (drawings.js), so both read one line */
+  const indexOf = (bars, t, span) => globalThis.Drawings.idxOf(bars, t, span);
 
   /* The lines a drawing offers: [{ k, label }]. Fib levels carry their coefficient ("0.618"), in ascending order. */
   function parts(d) {
@@ -77,7 +65,7 @@
   function value(d, part, bars, span) {
     if (!supports(d) || !bars || !bars.length) return null;
     const s = d.s || {}, now = d.pts.map((p) => ({ ...p, f: p.f && [...p.f] })); // a copy: reading an alert never edits the drawing
-    globalThis.Drawings?.resolve(now, bars, span);
+    globalThis.Drawings.resolve(now, bars, span);
     const pts = now.map((p) => ({ i: indexOf(bars, p.t, span), p: p.p }));
     switch (d.type) {
       case 'trend': case 'ray': case 'extended': {

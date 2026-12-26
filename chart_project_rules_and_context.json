@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 62,
+    "revision": 64,
     "updated": "2026-12-26",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -393,6 +393,20 @@
       "title": "Future points are counted in bars, not clock time",
       "decision": "A point placed past the last bar stores f=[anchor bar time, seconds ahead, step, derived t] (drawings.js: anchor, resolve). Chart and drawing alerts both resolve it from the bars that have arrived. No market calendar. Older drawings are left as saved.",
       "rationale": "Fixes weekend/session-gap drift with no guessed trading hours. Until the bars arrive, the time shown for a future point is nominal. Not resolved on coarser timeframes, or across D1+. Tests: test/drawings-future.test.mjs."
+    },
+    "future_time_axis": {
+      "since_revision": 63,
+      "status": "active",
+      "title": "Future bars follow a session calendar",
+      "decision": "Past the last bar Drawings.idxOf/timeAt skip closed market: the FX week in New York time, a daily break read from the loaded bars, nothing if bars exist at weekends. Chart and alerts share it. Point anchors (f) now hold bars ahead and still correct holidays on the placement timeframe.",
+      "rationale": "TradingView builds future bar times from the symbol's session; brokers here give none. Holidays are not predicted."
+    },
+    "market_hours": {
+      "since_revision": 64,
+      "status": "active",
+      "title": "Exness sessions and holiday article drive the future time axis",
+      "decision": "market-hours.js combines instrument trade_sessions (current week, UTC, holidays included) with the Help Center holiday article (dated), learns the normal week, serves /api/hours and feeds live alerts. It never blocks; other sources and failures fall back to the calendar in drawings.js. Optional market-hours.override.json adds closures.",
+      "rationale": "Verified on the user's account on 2026-12-26: trade_sessions showed Christmas. Unverified: when the API turns to the next week, so Sunday snapshots are ignored."
     }
   }
 }

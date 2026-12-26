@@ -19,6 +19,7 @@ import { createNotifier } from './notify.js';
 import { createThrottle } from './backpressure.js';
 import { createAlertBook, createLog, arm, fields, render } from './alerts.js';
 import './public/alert-draw.js';
+import { createHours } from './market-hours.js';
 import './public/drawings.js'; // boardId, shared with the page
 import { createWatchFeed } from './watchfeed.js';
 import { createRecovery, when } from './alert-recovery.js';
@@ -211,7 +212,10 @@ function boardDrawings(src, sym) {
   return boards.get(id);
 }
 
+const marketHours = createHours({ sessions: (sym) => providers.get('exness').sessions(sym), log: (...a) => console.log(...a) });
+const hoursOf = (src, sym) => (/^exness/.test(src) && providers.get('exness')?.ready() ? marketHours.get(sym) : null);
 const tech = createTech({
+  hours: hoursOf,
   book, log, saved: saveAlerts,
   bars: async (src, sym, tf, to, count) => {
     const p = await useReady(src);
@@ -443,6 +447,8 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, barCache ? { on: true, ...barCache.stats() } : { on: false });
       case '/api/symbols':
         return json(res, 200, await (await useReady(q.get('src'))).symbols());
+      case '/api/hours': // when this symbol trades (Exness sources only), for drawings past the last bar
+        return json(res, 200, hoursOf(canon(q.get('src')), norm(q.get('symbol'))));
       case '/api/contract': { // contract size for a position's lot (Simple mode): always Exness's, whatever source the chart shows
         const own = providers.get(canon(q.get('src'))), p = await useReady(own?.contract ? own.id : 'exness');
         return json(res, 200, await p.contract(norm(q.get('symbol'))));

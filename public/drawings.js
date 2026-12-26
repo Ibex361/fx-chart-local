@@ -23,11 +23,73 @@ globalThis.Drawings = (() => {
   const dashArr = (style, w) => (style === 1 ? [w, w * 2 + 1] : style === 2 ? [w * 4 + 2, w * 2 + 2] : []);
 
   /* ---------- time <-> fractional bar index ---------- */
+  /* Past the last bar, TradingView builds the time axis from the symbol's session. Brokers here send no session, so it is
+     the FX week (closed Friday 17:00 to Sunday 17:00 New York) plus what the loaded bars show: a market with bars inside
+     that window never closes, and an hour of the day with no bar at all is its daily break. */
+  let yearFrom = 0, yearTo = 0, yearNow = 0;
+  const usDst = new Map(); // year -> [start, end] of New York summer time
+  function nyTime(t) {
+    if (!(t >= yearFrom && t < yearTo)) { // making a Date for every future bar is most of the cost
+      yearNow = new Date(t * 1000).getUTCFullYear();
+      yearFrom = Date.UTC(yearNow, 0, 1) / 1000; yearTo = Date.UTC(yearNow + 1, 0, 1) / 1000;
+    }
+    const y = yearNow;
+    let d = usDst.get(y);
+    if (!d) {
+      const sunday = (month, nth, hour) => { const first = Date.UTC(y, month, 1); return first / 1000 + ((7 - new Date(first).getUTCDay()) % 7 + 7 * (nth - 1)) * 86400 + hour * 3600; };
+      usDst.set(y, (d = [sunday(2, 2, 7), sunday(10, 1, 6)]));
+    }
+    return t - (t >= d[0] && t < d[1] ? 4 : 5) * 3600;
+  }
+  const weekend = (t) => { const s = (nyTime(t) + 4 * 86400) % 604800; return s >= 5 * 86400 + 61200 || s < 61200; }; // s: since Sunday 00:00
+  const hourOfDay = (t) => Math.floor((nyTime(t) % 86400) / 3600);
+  /* bars.hours (market-hours.js, from Exness) says when the symbol really trades: is any of [a, b) open? */
+  function openIn(h, a, b) {
+    if (h.now && a >= h.now.from && a < h.now.to) return h.now.open.some(([x, y]) => x < b && y > a);
+    if (h.closed.some(([x, y]) => a >= x && b <= y)) return false;
+    const p = (nyTime(a) + 5 * 3600 + 4 * 86400) % 604800, e = p + b - a; // the week in winter UTC, so summer time moves it
+    return h.week.some(([x, y]) => (x < e && y > p) || x + 604800 < e);
+  }
+  const calendars = new WeakMap();
+  function calendar(bars, span) {
+    const L = bars.length - 1, last = bars[L].time, h = bars.hours, key = `${L}|${last}|${span}|${h ? h.v : ''}`;
+    let c = calendars.get(bars);
+    if (c && c.key === key) return c;
+    const from = Math.max(0, L - 3000), hours = new Set();
+    let always = false;
+    for (let i = from; i <= L && !h; i++) {
+      if (span < 86400 && weekend(bars[i].time) && weekend(bars[i].time + span - 1)) always = true;
+      if (span <= 3600) hours.add(hourOfDay(bars[i].time));
+    }
+    const breaks = span <= 3600 && last - bars[from].time >= 3 * 86400;
+    const closed = (t) => (h ? !openIn(h, t, t + span) : !always && ((weekend(t) && weekend(t + span - 1)) || (breaks && !hours.has(hourOfDay(t)))));
+    calendars.set(bars, (c = { key, closed, times: [last] })); // times: the future bars, made as they are asked for
+    return c;
+  }
+  const projects = (bars, span) => span >= 60 && span < 604800 && bars[bars.length - 1].time > 1e9;
+  const LIMIT = 20000; // bars ahead; further out is counted in clock time
+  function grow(c, span, enough) {
+    const a = c.times;
+    while (!enough(a) && a.length <= LIMIT) {
+      let t = a[a.length - 1] + span;
+      for (let n = 0; n < 20000 && c.closed(t); n++) t += span;
+      a.push(t);
+    }
+    return a;
+  }
+
   function idxOf(bars, t, span) {
     const L = bars.length - 1;
     if (L < 0) return 0;
     if (t <= bars[0].time) return (t - bars[0].time) / span;
-    if (t >= bars[L].time) return L + (t - bars[L].time) / span;
+    if (t >= bars[L].time) {
+      if (!projects(bars, span)) return L + (t - bars[L].time) / span;
+      const a = grow(calendar(bars, span), span, (x) => x[x.length - 1] >= t), n = a.length - 1;
+      if (t >= a[n]) return L + n + (t - a[n]) / span;
+      let lo = 0, hi = n;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (a[m] <= t) lo = m; else hi = m; }
+      return L + lo + (t - a[lo]) / (a[hi] - a[lo]);
+    }
     let lo = 0, hi = L;
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (bars[m].time <= t) lo = m; else hi = m; }
     return lo + (t - bars[lo].time) / (bars[hi].time - bars[lo].time);
@@ -36,7 +98,11 @@ globalThis.Drawings = (() => {
     const L = bars.length - 1;
     if (L < 0) return 0;
     if (i <= 0) return bars[0].time + i * span;
-    if (i >= L) return bars[L].time + (i - L) * span;
+    if (i >= L) {
+      if (!projects(bars, span)) return bars[L].time + (i - L) * span;
+      const k = i - L, w = Math.floor(k), a = grow(calendar(bars, span), span, (x) => x.length > w + 1), n = a.length - 1;
+      return w < n ? a[w] + (k - w) * (a[w + 1] - a[w]) : a[n] + (k - n) * span;
+    }
     const lo = Math.floor(i);
     return bars[lo].time + (i - lo) * (bars[lo + 1].time - bars[lo].time);
   }
@@ -64,7 +130,7 @@ globalThis.Drawings = (() => {
       if (anchored(q) || !bars.length) continue;
       const last = bars[bars.length - 1].time, old = prev?.get(q.t);
       if (old) q.f = [...old];
-      else if (!prev?.has(q.t) && q.t > last) q.f = [last, q.t - last, span, q.t];
+      else if (!prev?.has(q.t) && q.t > last) q.f = [last, Math.round((idxOf(bars, q.t, span) - (bars.length - 1)) * span), span, q.t];
     }
     return new Map(pts.map((q) => [q.t, anchored(q) ? q.f : null]));
   }
@@ -914,5 +980,5 @@ globalThis.Drawings = (() => {
     return { added, skipped, dropped };
   }
 
-  return { resolve, anchor, positionStats, positionText, lotsFor, boardId, parseBoard, sameInstrument, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, settle, wrapText, textBlock, bubble, toEdge, arrowPoly, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
+  return { nyTime, resolve, anchor, positionStats, positionText, lotsFor, boardId, parseBoard, sameInstrument, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, settle, wrapText, textBlock, bubble, toEdge, arrowPoly, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
 })();

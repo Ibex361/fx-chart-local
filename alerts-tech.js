@@ -25,6 +25,7 @@
 import './public/prices.js';
 import './public/candles.js';
 import './public/indicators.js';
+import './public/drawings.js'; // alert-draw.js reads bar positions from it
 import './public/alert-draw.js';
 import './public/alert-rules.js';
 
@@ -71,7 +72,7 @@ export function createWorld(draws = null) {
     if (!d) return NaN;
     const s = at(tf), key = `${tf}|${o.id}|${o.part}`;
     let c = lines.get(key);
-    if (!c || c.rev !== s.rev || c.n !== bars.length || c.d !== d) lines.set(key, (c = { rev: s.rev, n: bars.length, d, line: D.value(d, o.part, bars, C.SPAN[tf]) }));
+    if (!c || c.rev !== s.rev || c.n !== bars.length || c.d !== d || c.h !== w.hours?.()) { bars.hours = w.hours?.(); lines.set(key, (c = { h: bars.hours, rev: s.rev, n: bars.length, d, line: D.value(d, o.part, bars, C.SPAN[tf]) })); }
     return c.line ? c.line.at(i) : NaN;
   }
   const w = {
@@ -229,13 +230,13 @@ export function needs(alerts, nowSec, draws = null) {
    hist: tf -> the broker's bars of that timeframe (complete up to now). m1: ascending M1 bars.
    Runs the alerts' conditions over the closed M1 bars each alert has not seen. Returns [{ a, at, ctx }]: at most one
    firing per alert (the first). Mutates a.rs, and through admit() the alert's firing state. */
-export function replay(alerts, hist, m1, { now = Date.now(), shift = 0, volume = true, draws = null } = {}) {
+export function replay(alerts, hist, m1, { now = Date.now(), shift = 0, volume = true, draws = null, hours = null } = {}) {
   const found = [];
   const todo = alerts.filter((a) => a.trigger !== 'close' && (a.status === 'active' || (a.status === 'expired' && a.unchecked)));
   if (!todo.length || !m1.length) return found;
   const from = (a) => Math.max((a.armedAt || 0) + SKEW_MS, a.rs?.seen || 0);
   const start = Math.min(...todo.map(from));
-  const w = createWorld(draws), full = new Map(), next = new Map();
+  const w = Object.assign(createWorld(draws), { hours }), full = new Map(), next = new Map();
   for (const [tf, bars] of hist) { full.set(tf, bars); next.set(tf, 0); w.set(tf, []); }
   const first = m1[0].time;
   for (const [tf, bars] of full) { // everything that had closed before the first M1 bar is the broker's own
@@ -303,8 +304,8 @@ export function replay(alerts, hist, m1, { now = Date.now(), shift = 0, volume =
    final only once a later bar exists or BAR_SETTLE_MS has passed (history can lag the stream right after a close).
    hist: tf -> the broker's bars. Returns
    [{ a, at, ctx }] (at most the newest firing) and moves a.closed. */
-export function closes(a, hist, { now = Date.now(), volume = true, draws = null } = {}) {
-  const w = createWorld(draws);
+export function closes(a, hist, { now = Date.now(), volume = true, draws = null, hours = null } = {}) {
+  const w = Object.assign(createWorld(draws), { hours });
   for (const [tf, bars] of hist) w.set(tf, bars);
   const tf = R.baseTf(a.conds), bars = w.at(tf).bars, cutoff = now - 1000;
   const since = Math.max(a.closed || 0, (a.armedAt || 0));
@@ -326,7 +327,7 @@ export function closes(a, hist, { now = Date.now(), volume = true, draws = null 
 }
 
 /* ---------- the runner: owns the live worlds and the timers ---------- */
-export function createTech({ book, bars, fire, saved, changed = () => {}, shift = () => 0, volume = () => true, drawings = () => null, log = () => {}, now = Date.now }) {
+export function createTech({ book, bars, fire, saved, changed = () => {}, shift = () => 0, volume = () => true, drawings = () => null, hours = () => null, log = () => {}, now = Date.now }) {
   const history = createHistory({ bars, now });
   const live = new Map();   // "src|sym" -> { src, sym, world, alerts, ready, loading, syncAt, nextClose, replayAt, prev: Map }
   const failing = new Set();
@@ -365,7 +366,7 @@ export function createTech({ book, bars, fire, saved, changed = () => {}, shift 
     for (const k of live.keys()) if (!by.has(k)) live.delete(k);
     for (const [k, alerts] of by) {
       let s = live.get(k);
-      if (!s) { const [src, sym] = k.split('|'); live.set(k, (s = { k, src, sym, world: createWorld(), alerts: [], tfs: '', ready: false, loading: null, syncAt: 0, replayAt: 0, closeAt: 0, prev: new Map() })); }
+      if (!s) { const [src, sym] = k.split('|'); live.set(k, (s = { k, src, sym, world: Object.assign(createWorld(), { hours: () => hours(src, sym) }), alerts: [], tfs: '', ready: false, loading: null, syncAt: 0, replayAt: 0, closeAt: 0, prev: new Map() })); }
       s.alerts = alerts;
       s.draws = drawings(s.src, s.sym);
       s.world.draws = s.draws;
@@ -434,7 +435,7 @@ export function createTech({ book, bars, fire, saved, changed = () => {}, shift 
     for (const a of list) {
       if (!due(a) || book.get(a.id) !== a) continue; // edited or deleted while the bars were on their way
       const was = a.closed, t = now();
-      for (const h of closes(a, hist, { now: t, volume: volume(s.src), draws: s.draws })) {
+      for (const h of closes(a, hist, { now: t, volume: volume(s.src), draws: s.draws, hours: s.world.hours })) {
         const wasActive = a.status === 'active';
         if (!wasActive) a.status = 'active';
         a.firedAt = 0;
@@ -462,7 +463,7 @@ export function createTech({ book, bars, fire, saved, changed = () => {}, shift 
     const m1 = (await history.get(s.src, s.sym, 'M1', 5, since)).filter((b) => b.time >= since);
     const mine = list.filter((a) => due(a) && book.get(a.id) === a);
     const before = JSON.stringify(mine.map((a) => [a.status, a.rs]));
-    for (const h of replay(mine, hist, m1, { now: t, shift: shift(s.src, s.sym), volume: volume(s.src), draws: s.draws })) announce(h.a, h.at, h.ctx, t - h.at > LATE_MS);
+    for (const h of replay(mine, hist, m1, { now: t, shift: shift(s.src, s.sym), volume: volume(s.src), draws: s.draws, hours: s.world.hours })) announce(h.a, h.at, h.ctx, t - h.at > LATE_MS);
     let dirty = JSON.stringify(mine.map((a) => [a.status, a.rs])) !== before;
     for (const a of mine) if (a.status === 'expired' && a.expires + MIN + SETTLE_MS <= t) { delete a.unchecked; dirty = true; }
     if (dirty) saved();

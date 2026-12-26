@@ -188,8 +188,26 @@ window.Draw = (() => {
     return k.status === 'ok' ? `Lot is automatic. Exness contract size: ${k.size.toLocaleString('en-US')}` : k.status === 'loading' ? 'Asking Exness for the contract size\u2026' : `No contract size: ${k.why}`;
   }
   function contractNote() { const n = setDlg?.open && $('ds-cs'); if (n) n.textContent = contractText(); }
+  /* the symbol's real hours, asked for behind the drawing: until they arrive the calendar makes do without */
+  const hoursSeen = new Map();
+  function hoursFor(src, sym) {
+    const k = `${src}|${sym}`;
+    let e = hoursSeen.get(k);
+    if (!e) hoursSeen.set(k, (e = { next: 0, h: null }));
+    if (Date.now() >= e.next) {
+      e.next = Date.now() + 60000;
+      fetch(`/api/hours?src=${encodeURIComponent(src)}&symbol=${encodeURIComponent(sym)}`).then((r) => (r.ok ? r.json() : null)).then((h) => {
+        if (!h) return;
+        e.next = Date.now() + 600000;
+        if (h.v !== e.h?.v) { e.h = h; redraw(); }
+      }).catch(() => {});
+    }
+    return e.h;
+  }
+
   function mkCtx() {
     const ts = chart.timeScale(), span = TFS[st.tf], ps = chart.paneSize();
+    candles.hours = hoursFor(st.src, st.sym);
     for (const d of items) if (!d.draft && !D.TOOLS[d.type].screen) D.resolve(d.pts, candles, span); // future points follow the bars that arrived
     const idx = (t) => D.idxOf(candles, t, span), at = (i) => D.timeAt(candles, i, span);
     return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** dataPrec, bars: candles, contract: contractOf, hr: COARSE.matches ? 13 : 0, price: (y) => cs.coordinateToPrice(y), idx, at, tw: measure, fmt: (p) => p.toFixed(prec), X: (t) => ts.logicalToCoordinate(idx(t)), Y: (p) => cs.priceToCoordinate(p) };

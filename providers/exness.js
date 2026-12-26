@@ -228,7 +228,15 @@ export default function exness({ env, emit, status, log }) {
     if (!c?.contractSize) throw fail(`Exness sent no contract size for ${sym}`, 502);
     return { symbol: sym, contractSize: c.contractSize, volumeMin: c.volumeMin, volumeMax: c.volumeMax };
   }
+  /* this week's trade_sessions, asked afresh (market-hours.js keeps them) */
+  async function sessions(sym) {
+    need();
+    if (!map.has(sym)) return null;
+    const r = await getPaced(host, `/v1/configuration/accounts/${account}/instruments/${encodeURIComponent(map.get(sym))}/conditions`, { prio: priority() });
+    return r.trade_sessions || null;
+  }
   return {
+    sessions,
     id: 'exness', label: 'Exness', volume: true, tickVolume: false, tfs: Object.keys(TF), // its volume is ~2x the ticks we receive
     configured,
     start: init,
