@@ -680,6 +680,7 @@ globalThis.Drawings = (() => {
   }
   const position = (id, name, dir) => reg({
     id, name, cat: 3, n: 4, move: 'xy', hover: true, stats: true, inputs: true, priceTags: true,
+    autoLock: false, // adjusted again and again while planning a trade: Auto-lock leaves it open (Lock still works)
     def: () => ({ color: '#808080', width: 1, stop: '#F23645', stopOp: 0.2, target: '#089981', targetOp: 0.2, tc: '#FFFFFF', ts: 12, showPrice: true, compact: false, simple: false, always: false,
       accountSize: 1000, lotSize: 1, risk: 25, riskMode: 'percents', leverage: 10000, qtyPrec: -1 }),
     ui: [{ t: 'line', l: 'Lines', c: 'color', w: 'width' }, { t: 'area', l: 'Stop color', c: 'stop', o: 'stopOp' }, { t: 'area', l: 'Target color', c: 'target', o: 'targetOp' },

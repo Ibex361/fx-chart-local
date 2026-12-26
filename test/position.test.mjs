@@ -103,3 +103,6 @@ test('handles as on TradingView: a circle at the entry, squares elsewhere; label
   assert.ok(stop.y - 5 >= yS + c.hr, 'stop label below its handle');
   assert.ok(middle.y - 5 + h(2) <= yE - c.hr, 'a narrow box lifts the middle label above the entry handles');
 });
+test('Auto-lock leaves positions alone', () => {
+  assert.deepEqual([D.TOOLS.long.autoLock, D.TOOLS.short.autoLock, D.TOOLS.rect.autoLock], [false, false, undefined]);
+});

@@ -189,7 +189,7 @@ no "save as default" step; its text, lock and intervals are not carried over, an
 original style. Text above or below a shape (Top, Bottom) sits outside it, Middle inside, as on TradingView.
 Deleting a locked drawing asks first ("Don't show again" remembers the answer; the dialog's "Remove locked" switches
 between ask, always and never); Remove all skips locked drawings unless that is set to always. With **Auto-lock** on (Drawing tools), every drawing
-locks as soon as you tap away from it: tap it and press Unlock to adjust it. Measure disappears with the next tap. Drawings are saved on the server, one file per
+locks as soon as you tap away from it: tap it and press Unlock to adjust it. Long and Short positions are left out: only their Lock button locks them. Measure disappears with the next tap. Drawings are saved on the server, one file per
 symbol **on one source** (`drawings/OANDA.XAUUSD.json`), so every device shows them and they follow the symbol across
 timeframes. Exness XAUUSD and OANDA XAUUSD keep separate drawings (broker prices differ a little); **Drawing tools >
 Import drawings** copies drawings from any other chart onto the one you are on, whatever its symbol or source, since brokers

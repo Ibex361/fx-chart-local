@@ -97,10 +97,10 @@ window.Draw = (() => {
   const srcLabel = (id) => (window.App?.sources?.().find((x) => x.id === id) || {}).label || id;
   const shown = (d) => !opts.hide && !d.hide && D.visibleOn(d.vis, TFS[st.tf]);
   const saveOpts = () => write('dopt', opts);
-  /* Auto-lock: every drawing but the selected one (and one still being made) is locked. Returns how many it locked. */
+  /* Auto-lock: every drawing but the selected one (and one still being made) is locked, except a tool with autoLock: false. Returns how many it locked. */
   function autoLock(list) {
     let n = 0;
-    if (opts.auto) for (const d of list) if (!d.lock && !d.draft && !d.temp && d.id !== sel) { d.lock = true; n++; }
+    if (opts.auto) for (const d of list) if (!d.lock && !d.draft && !d.temp && d.id !== sel && D.TOOLS[d.type].autoLock !== false) { d.lock = true; n++; }
     return n;
   }
   /* another chart of a layout, or another tab, changed the preferences: follow its Auto-lock, so this one neither ignores it nor saves the old choice back */
