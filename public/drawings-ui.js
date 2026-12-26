@@ -778,7 +778,7 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
 .dw-ui button.lk{background:#f2f2f2;color:#0f0f0f}
 .dw-ui .uc{position:relative}.dw-ui .ul{position:absolute;left:10px;right:10px;bottom:5px;height:3px;border-radius:2px}
 .dw-ui .lw{display:flex;align-items:center;gap:6px;width:auto;padding:0 6px}
-.mi{display:block;flex:none;width:18px;height:0;border-top:2px solid currentColor}
+.dw-ln{display:block;flex:none;width:18px;height:0;border-top:2px solid currentColor}
 .dw-menu{position:fixed;z-index:40;display:flex;flex-direction:column;min-width:176px;padding:6px;border:1px solid var(--ln);border-radius:12px;background:#2e2e2e;box-shadow:0 8px 24px #000a}
 .dw-menu button{display:flex;align-items:center;gap:12px;height:42px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--fg);text-align:left;font-size:14px}
 .dw-menu button:hover,.dw-menu button.on{background:#3d3d3d}
@@ -963,7 +963,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
     m.style.top = Math.max(8, below ? r.bottom + 6 : r.top - h - 6) + 'px';
     menuEl = m; setTimeout(() => { if (menuEl === m) addEventListener('pointerdown', menuAway, true); });
   }
-  const miLine = (w, st) => `<i class="mi" style="border-top:${w}px ${['solid', 'dotted', 'dashed'][st]} currentColor"></i>`;
+  const miLine = (w, st) => `<i class="dw-ln" style="border-top:${w}px ${['solid', 'dotted', 'dashed'][st]} currentColor"></i>`;
   /* Templates: the defaults of a tool. Tweaks are remembered automatically; these three act on them by hand. */
   function tplMenu(anchor, d, after, inDialog) {
     const keep = (n) => { if (d.s.text !== undefined) n.text = d.s.text; return n; };

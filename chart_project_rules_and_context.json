@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 57,
+    "revision": 58,
     "updated": "2026-12-26",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -363,7 +363,7 @@
       "since_revision": 57,
       "status": "active",
       "title": "One UI design layer, after TradingView; no native browser pop-ups",
-      "decision": "Tokens and base controls are in public/ui.css, the select list and date/time pickers in public/ui.js. Neutral greys only; selected and primary are inverted (#f2f2f2); blue is for focus, the date picker, badges and chart marks. Use a plain select or date/time input: ui.js takes it over. Never use alert, confirm or prompt. No blur or new animation. Sources and open points: docs/UI-DESIGN.md.",
+      "decision": "Tokens and base controls are in public/ui.css, the select list and date/time pickers in public/ui.js. Neutral greys only; selected and primary are inverted (#f2f2f2); blue is for focus, the date picker, badges and chart marks. Use a plain select or date/time input: ui.js takes it over. Never use alert, confirm or prompt. No blur or new animation. Style blocks are global: scope or prefix class names (test/ui-styles.test.mjs). Sources and open points: docs/UI-DESIGN.md.",
       "rationale": "User requirement: 1:1 with TradingView without slowing the app."
     }
   }

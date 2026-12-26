@@ -103,11 +103,13 @@ dialog.sym{width:min(600px,calc(100vw - 24px));height:min(640px,84dvh)}
 /* the interval sheet, measured from TradingView's Android app: a row per group, scrolling sideways, with hairlines between */
 #tf-dlg .sh-h{justify-content:flex-end;padding:8px 8px 0}
 #tf-dlg .sh-b{overflow-y:auto;min-height:0;padding:0 0 8px}
-#tf-dlg h2,.dr .tl{margin:0;padding:16px 16px 0;font-size:20px;font-weight:600;line-height:28px;color:var(--fg);text-transform:none}
-.tl{padding:14px 16px 0;font-size:14px;font-weight:500;line-height:20px;color:var(--mut);text-transform:uppercase}
-.tt{display:flex;gap:8px;overflow-x:auto;padding:12px 16px 14px;scrollbar-width:none;overscroll-behavior-x:contain}.tt::-webkit-scrollbar{display:none}
-.tg+.tg,.tg+h2{border-top:1px solid #3d3d3d}
-.dr .tl{padding-top:0}
+#tf-dlg h2{margin:0;padding:16px 16px 0;font-size:20px;font-weight:600;line-height:28px;color:var(--fg);text-transform:none}
+.tl{margin:0 4px 8px;font-size:12px;color:var(--mut)} /* the layout window's headings too: the sheet's own are scoped to it */
+#tf-dlg .tl{margin:0;padding:14px 16px 0;font-size:14px;font-weight:500;line-height:20px;text-transform:uppercase}
+#tf-dlg .dr .tl{margin:0;padding:16px 16px 0;font-size:20px;font-weight:600;line-height:28px;color:var(--fg);text-transform:none}
+#tf-dlg .tt{display:flex;gap:8px;overflow-x:auto;padding:12px 16px 14px;scrollbar-width:none;overscroll-behavior-x:contain}#tf-dlg .tt::-webkit-scrollbar{display:none}
+#tf-dlg .tg+.tg,#tf-dlg .tg+h2{border-top:1px solid #3d3d3d}
+#tf-dlg .dr .tl{padding-top:0}
 .sh-s{display:flex;align-items:center;gap:4px;padding:10px 6px 8px 12px;flex:none}
 .sf{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:42px;padding:0 4px 0 12px;border:1px solid var(--ln);border-radius:10px;background:#2e2e2e;color:var(--mut)}
 .sf:focus-within{border-color:#8c8c8c}

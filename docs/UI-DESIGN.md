@@ -14,6 +14,9 @@
 
 Tokens are in public/ui.css (`--tv-*`). Menus, date and time pickers are in public/ui.js.
 
+## Class names
+Every style block applies to the whole page once added. Scope a rule to its window (`#tf-dlg .tl`) or prefix the name (`ind-n`). `test/ui-styles.test.mjs` fails on a shared bare class.
+
 ## Not verified against TradingView (send screenshots to correct)
 - Drop-down list, time picker, checkboxes, switches, sliders.
 - Custom range tabs inside the date picker (the Android picker shown has none).
