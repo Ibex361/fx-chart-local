@@ -91,3 +91,15 @@ test('simple mode: says what it cannot work out, and warns outside the broker\'s
   assert.equal(gold({}, { status: 'ok', size: 100, min: 1, max: 200 }).middle[0], 'Lot: 0.73 (below min 1)');
   assert.equal(gold({}, undefined, [bar(3600, 3610)]).middle[1], 'Open P&L: not filled, RR: 2');
 });
+
+test('handles as on TradingView: a circle at the entry, squares elsewhere; labels stay clear of them', () => {
+  const d = make('long', 100, 110, 95, 10, { always: true });
+  const c = { ...ctx([]), W: 400, H: 800, hr: 13, ts: 12, tw: (t) => t.length * 7, X: (t) => 100 + t * 10, Y: (p) => 1000 - p * 6 };
+  d.hot = true;
+  const o = D.TOOLS.long.shape(d, c);
+  assert.deepEqual(o.handles.map((h) => !!h.sq), [false, true, true, true]);
+  const [target, stop, middle] = o.texts, yT = 340, yE = 400, yS = 430, h = (n) => n * 12 * 1.3 + 10;
+  assert.ok(target.y - 5 + h(1) <= yT - c.hr, 'target label above its handle');
+  assert.ok(stop.y - 5 >= yS + c.hr, 'stop label below its handle');
+  assert.ok(middle.y - 5 + h(2) <= yE - c.hr, 'a narrow box lifts the middle label above the entry handles');
+});

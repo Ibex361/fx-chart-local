@@ -724,15 +724,15 @@ globalThis.Drawings = (() => {
         }
       }
       o.lines.push({ x1: x0, y1: yE, x2: x1, y2: yE, color: s.color, width: s.width, dash: 0 });
-      o.handles.push({ k: 0, x: x0, y: yE }, { k: 1, x: x0, y: yT, sq: true }, { k: 2, x: x0, y: yS, sq: true }, { k: 3, x: x1, y: yE });
+      o.handles.push({ k: 0, x: x0, y: yE }, { k: 1, x: x0, y: yT, sq: true }, { k: 2, x: x0, y: yS, sq: true }, { k: 3, x: x1, y: yE, sq: true });
       if ((s.always || d.hot) && x1 > 0 && x0 < c.W) {
         const text = positionText(d, r, c), mid = (x0 + x1) / 2, h = (n) => n * s.ts * 1.3 + 10;
-        const outside = (y, above) => (above ? y - h(1) - 3 : y + 3);
+        const gap = c.hr ? c.hr + 7 : 3, outside = (y, above) => (above ? y - h(1) - gap : y + gap); // on touch, clear of the handles
         plate(o, c, s, [text.target], mid, outside(yT, dir > 0), s.target);
         plate(o, c, s, [text.stop], mid, outside(yS, dir < 0), s.stop);
-        /* it sits on the entry line, unless touch handles would cover its words: then just under the line */
-        const wide = c.tw ? Math.max(...text.middle.map((t) => c.tw(t, s.ts))) + 12 : 0, under = c.hr && d.hot && x1 - x0 < wide + c.hr * 4;
-        plate(o, c, s, text.middle, mid, under ? yE + c.hr + 4 : yE - h(2) / 2, s.simple && !text.filled ? s.color : r.pnl >= 0 ? s.target : s.stop, '#FFFFFF');
+        /* it sits on the entry line, unless touch handles would cover its words: then just above the line, as on TradingView */
+        const wide = c.tw ? Math.max(...text.middle.map((t) => c.tw(t, s.ts))) + 12 : 0, lifted = c.hr && d.hot && x1 - x0 < wide + c.hr * 2;
+        plate(o, c, s, text.middle, mid, lifted ? yE - c.hr - 4 - h(2) : yE - h(2) / 2, s.simple && !text.filled ? s.color : r.pnl >= 0 ? s.target : s.stop, '#FFFFFF');
       }
       return o;
     },

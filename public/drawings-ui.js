@@ -189,7 +189,7 @@ window.Draw = (() => {
   function mkCtx() {
     const ts = chart.timeScale(), span = TFS[st.tf], ps = chart.paneSize();
     const idx = (t) => D.idxOf(candles, t, span), at = (i) => D.timeAt(candles, i, span);
-    return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** dataPrec, bars: candles, contract: contractOf, hr: COARSE.matches ? 9 : 0, price: (y) => cs.coordinateToPrice(y), idx, at, tw: measure, fmt: (p) => p.toFixed(prec), X: (t) => ts.logicalToCoordinate(idx(t)), Y: (p) => cs.priceToCoordinate(p) };
+    return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** dataPrec, bars: candles, contract: contractOf, hr: COARSE.matches ? 13 : 0, price: (y) => cs.coordinateToPrice(y), idx, at, tw: measure, fmt: (p) => p.toFixed(prec), X: (t) => ts.logicalToCoordinate(idx(t)), Y: (p) => cs.priceToCoordinate(p) };
   }
   /* `hot`: a note shows its text while selected or under the mouse, a pin only while selected (drawings.js reads it) */
   const shapeOf = (d, c) => {
@@ -206,10 +206,12 @@ window.Draw = (() => {
   function ensureLayer() {
     if (layer) return;
     const view = { zOrder: () => 'top', renderer: () => ({ draw: (t) => t.useMediaCoordinateSpace(({ context }) => paint(context)) }) };
+    const priceBand = axisBand('price'), timeBand = axisBand('time');
     layer = {
       attached(p) { this.req = p.requestUpdate; }, detached() { this.req = null; },
       updateAllViews() { axisViews = tags(); timeViews = cursorTime(); placeEd(); },
       paneViews: () => [view], priceAxisViews: () => axisViews, timeAxisViews: () => timeViews,
+      priceAxisPaneViews: () => priceBand, timeAxisPaneViews: () => timeBand,
     };
     cs.attachPrimitive(layer);
   }
@@ -223,10 +225,10 @@ window.Draw = (() => {
     }
     for (const d of items) { // a position's entry, target and stop stay on the price scale
       if (!shown(d) || !D.TOOLS[d.type].priceTags || !d.s.showPrice) continue;
-      [['#787b86', d.pts[0].p], [d.s.target, d.pts[1].p], [d.s.stop, d.pts[2].p]].forEach(([col, p]) => out.push({ coordinate: () => cs.priceToCoordinate(p) ?? -1e5, text: () => p.toFixed(prec), textColor: () => '#fff', backColor: () => col, visible: () => true, tickVisible: () => true }));
+      [['#787b86', d.pts[0].p], [d.s.target, d.pts[1].p], [d.s.stop, d.pts[2].p]].forEach(([col, p], i) => out.push({ coordinate: () => cs.priceToCoordinate(p) ?? -1e5, text: () => p.toFixed(prec), textColor: () => '#fff', backColor: () => (heldPrice(d, i) ? crossStyle().labelBackgroundColor : col), visible: () => true, tickVisible: () => true }));
     }
     const sd = selShown(); // a selected drawing shows each point's price on the axis, in blue, as on TradingView (not an anchored one: it has no price)
-    if (sd && !D.TOOLS[sd.type].screen && !(D.TOOLS[sd.type].priceTags && sd.s.showPrice)) for (const q of sd.pts) out.push({ coordinate: () => cs.priceToCoordinate(q.p) ?? -1e5, text: () => q.p.toFixed(prec), textColor: () => '#fff', backColor: () => '#2962ff', visible: () => true, tickVisible: () => true });
+    if (sd && !D.TOOLS[sd.type].screen && !(D.TOOLS[sd.type].priceTags && sd.s.showPrice)) sd.pts.forEach((q, i) => out.push({ coordinate: () => cs.priceToCoordinate(q.p) ?? -1e5, text: () => q.p.toFixed(prec), textColor: () => '#fff', backColor: () => (heldPrice(sd, i) ? crossStyle().labelBackgroundColor : '#2962ff'), visible: () => true, tickVisible: () => true }));
     const cp = scrNow() ? null : curPt(); // the touch cursor's price, on the axis like TradingView's crosshair (an anchored tool has no price)
     if (cp) out.push({ coordinate: () => cs.priceToCoordinate(cp.p) ?? -1e5, text: () => cp.p.toFixed(prec), textColor: () => '#fff', backColor: () => '#363a45', visible: () => true, tickVisible: () => true });
     return out;
@@ -237,7 +239,7 @@ window.Draw = (() => {
     const cp = scrNow() ? null : curPt(), sd0 = selShown(), sd = sd0 && !D.TOOLS[sd0.type].screen ? sd0 : null;
     if (!cp && !sd) return [];
     const ts = chart.timeScale(), c = mkCtx();
-    if (sd && !cp) return sd.pts.filter((q, i) => sd.pts.findIndex((x) => x.t === q.t) === i).map((q) => ({ coordinate: () => ts.logicalToCoordinate(c.idx(q.t)) ?? -1e5, text: () => timeText(q.t), textColor: () => '#fff', backColor: () => '#2962ff', visible: () => true, tickVisible: () => true }));
+    if (sd && !cp) return sd.pts.filter((q, i) => sd.pts.findIndex((x) => x.t === q.t) === i).map((q) => ({ coordinate: () => ts.logicalToCoordinate(c.idx(q.t)) ?? -1e5, text: () => timeText(q.t), textColor: () => '#fff', backColor: () => (dragged()?.d === sd && q.t === sd.pts[dragged().k === 3 ? 3 : 0].t ? crossStyle().labelBackgroundColor : '#2962ff'), visible: () => true, tickVisible: () => true }));
     return [{ coordinate: () => ts.logicalToCoordinate(c.idx(cp.t)) ?? -1e5, text: () => timeText(cp.t), textColor: () => '#fff', backColor: () => '#363a45', visible: () => true, tickVisible: () => true }];
   }
   function paintDrawings(g, list, c) {
@@ -266,7 +268,11 @@ window.Draw = (() => {
       const d = byId(id);
       if (!d || !shown(d) || d.temp || (d.lock && multi.size < 2)) continue;
       const o = shapeOf(d, c);
-      if (o) { const r = COARSE.matches ? (o.handles.length > 3 || multi.size > 1 ? 9 : 14) : 6; for (const h of o.handles) ring(g, h.x, h.y, r, !COARSE.matches, h.sq); }
+      if (o) {
+        const tv = D.TOOLS[d.type].priceTags; // the position tools' handles are TradingView's: filled, larger, well rounded
+        const r = COARSE.matches ? (multi.size > 1 ? 9 : tv ? 12 : o.handles.length > 3 ? 9 : 14) : 6, held = heldOn(d);
+        for (const h of o.handles) if (!held || h.k !== held.k) ring(g, h.x, h.y, r, tv || !COARSE.matches, h.sq, tv ? r * 0.6 : 2); // the one under the finger is not drawn
+      }
     }
     let onRing = false;
     if (draft && cmode === 'touch') { // the points already set while a drawing is being made
@@ -274,15 +280,40 @@ window.Draw = (() => {
       const cp = curPt(), a = cp && draft.d.pts[draft.k - 1];
       onRing = !!(a && cp.t === a.t && cp.p === a.p);
     }
+    const held = dragged();
+    if (held) { const h = shapeOf(held.d, c)?.handles.find((q) => q.k === held.k); if (h) dragCross(g, h.x, h.y, c); }
     const cp = curPt();
     if (cp) { const [cx, cy] = scrNow() ? [cp.t * c.W, cp.p * c.H] : [c.X(cp.t), c.Y(cp.p)]; crosshair(g, cx, cy, c, !onRing); }
     g.restore();
   }
   /* A handle: TradingView's blue ring (hollow and large for a finger, filled and small for a mouse). */
-  function ring(g, x, y, r, fill, square) {
-    g.beginPath(); if (square) g.roundRect(x - r, y - r, r * 2, r * 2, 2); else g.arc(x, y, r, 0, 7);
+  function ring(g, x, y, r, fill, square, corner = 2) {
+    g.beginPath(); if (square) g.roundRect(x - r, y - r, r * 2, r * 2, corner); else g.arc(x, y, r, 0, 7);
     if (fill) { g.fillStyle = S.bg; g.fill(); }
     g.lineWidth = r > 8 ? 3 : 2; g.strokeStyle = '#2962FF'; g.setLineDash([]); g.stroke();
+  }
+  /* A position handle being dragged, as on TradingView: the handle goes (heldOn), and under a finger the chart's own crosshair lines
+     run through the point, with dark price and time tags on the axes (a mouse keeps the chart's crosshair). */
+  const heldOn = (d) => (g && g.mode === 'handle' && g.moved && g.d === d && D.TOOLS[d.type].priceTags ? g : null);
+  const dragged = () => (g && g.touch && heldOn(g.d) && shown(g.d) ? g : null);
+  const heldPrice = (d, i) => { const h = dragged(); return !!h && h.d === d && i === (h.k === 1 || h.k === 2 ? h.k : 0); };
+  const crossStyle = () => chart.options().crosshair.vertLine;
+  function dragCross(g2, x, y, c) {
+    g2.beginPath(); g2.moveTo(x, 0); g2.lineTo(x, c.H); g2.moveTo(0, y); g2.lineTo(c.W, y);
+    g2.strokeStyle = crossStyle().color; g2.lineWidth = 1; g2.setLineDash([4, 4]); g2.stroke(); g2.setLineDash([]);
+  }
+  /* A selected position tints the stretch of both axes that it covers. */
+  function axisBand(axis) {
+    const view = { zOrder: () => 'bottom', renderer: () => ({ draw: (t) => t.useMediaCoordinateSpace(({ context, mediaSize }) => {
+      const d = selShown();
+      if (!d || !D.TOOLS[d.type].priceTags || !candles.length) return;
+      const c = mkCtx(), at = axis === 'price' ? d.pts.map((q) => c.Y(q.p)) : d.pts.map((q) => c.X(q.t));
+      if (at.some((v) => v == null)) return;
+      const a = Math.min(...at), size = Math.max(...at) - a;
+      context.fillStyle = 'rgba(41,98,255,0.25)';
+      if (axis === 'price') context.fillRect(0, a, mediaSize.width, size); else context.fillRect(a, 0, size, mediaSize.height);
+    }) }) };
+    return [view];
   }
   function crosshair(g, x, y, c, dot) {
     if (x == null || y == null) return;
@@ -375,7 +406,7 @@ window.Draw = (() => {
     if (p.touch && (h.d.lock || h.d.id !== sel)) { awaitTap(h.d, p); return; }
     if (h.d.lock) { select(h.d.id); return; }
     stop(e); select(h.d.id);
-    g = { mode: h.handle ? 'handle' : 'body', d: h.d, k: h.k, base: h.d.pts.map((q) => ({ ...q })), l0: logical(p.x), p0: cs.coordinateToPrice(p.y), x0: p.x, y0: p.y, moved: false };
+    g = { mode: h.handle ? 'handle' : 'body', d: h.d, k: h.k, touch: p.touch, base: h.d.pts.map((q) => ({ ...q })), l0: logical(p.x), p0: cs.coordinateToPrice(p.y), x0: p.x, y0: p.y, moved: false };
     track();
   }
   function awaitTap(d, p0) { // the touch stays with the chart; only a short tap that never moved selects the drawing
@@ -423,6 +454,7 @@ window.Draw = (() => {
   function onCancel() { if (g) endGesture(true); }
   function endGesture(cancel, e) {
     const k = g; g = null; untrack();
+    if (k.mode === 'handle') redraw(); // the held handle, crosshair and dark tags go back
     if (k.mode === 'cur') { if (!cancel && !k.moved) confirm(); return; } // a tap sets the point under the cursor
     if (k.mode === 'create') { if (!cancel) up(k, e ? place(pos(e), aimFor()) : null); return; }
     if (k.moved) { save(); syncBar(); lastTap = { id: null, at: 0 }; return; }
