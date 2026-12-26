@@ -113,7 +113,9 @@ window.Draw = (() => {
   const record = ({ id, type, pts, s, vis, lock, name, hide, below, grp }) => ({ id, type, pts, s, vis, lock, name, hide: hide || undefined, below, grp });
   const kept = () => items.filter((d) => !d.draft && !d.temp);
   const persist = () => { unsaved = false; write('dr:' + loaded, kept().map(record)); };
-  const save = (now) => { clearTimeout(saveT); if (loaded == null) return; unsaved = true; if (now) persist(); else saveT = setTimeout(persist, 300); };
+  const known = new Map(); // id -> the points' times and anchors as last seen (drawings.js: anchor)
+  const note = (d, bars) => { if (!D.TOOLS[d.type].screen) known.set(d.id, D.anchor(d.pts, known.get(d.id), bars, TFS[st.tf])); };
+  const save = (now) => { clearTimeout(saveT); if (loaded == null) return; kept().forEach((d) => note(d, candles)); unsaved = true; if (now) persist(); else saveT = setTimeout(persist, 300); };
   addEventListener('pagehide', () => { if (unsaved) save(true); }); // only an edit still waiting: a board shown unchanged must not overwrite a newer copy saved elsewhere
   const redraw = () => { layer?.req?.(); window.Tree?.changed(); for (const p of painters.values()) p.req?.(); };
 
@@ -188,6 +190,7 @@ window.Draw = (() => {
   function contractNote() { const n = setDlg?.open && $('ds-cs'); if (n) n.textContent = contractText(); }
   function mkCtx() {
     const ts = chart.timeScale(), span = TFS[st.tf], ps = chart.paneSize();
+    for (const d of items) if (!d.draft && !D.TOOLS[d.type].screen) D.resolve(d.pts, candles, span); // future points follow the bars that arrived
     const idx = (t) => D.idxOf(candles, t, span), at = (i) => D.timeAt(candles, i, span);
     return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** dataPrec, bars: candles, contract: contractOf, hr: COARSE.matches ? 13 : 0, price: (y) => cs.coordinateToPrice(y), idx, at, tw: measure, fmt: (p) => p.toFixed(prec), X: (t) => ts.logicalToCoordinate(idx(t)), Y: (p) => cs.priceToCoordinate(p) };
   }
@@ -1192,7 +1195,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
     if (k !== loaded) return toast('The chart changed: import again');
     const r = D.mergeImport(items, from, TFS);
     if (!r.added.length) return toast(r.skipped ? 'Those drawings are already here' : 'Nothing to import');
-    cancelDraft(); autoLock(r.added); items.push(...r.added); ensureLayer(); save(true); syncBar(); redraw();
+    cancelDraft(); autoLock(r.added); r.added.forEach((d) => note(d, [])); items.push(...r.added); ensureLayer(); save(true); syncBar(); redraw();
     const ids = new Set(r.added.map((d) => d.id)), n = r.added.length;
     const extra = [r.skipped && `${r.skipped} already here`, r.dropped && `${r.dropped} could not be imported`].filter(Boolean).join(', ');
     toast(`Imported ${n} drawing${n > 1 ? 's' : ''} from ${name}${extra ? ` (${extra})` : ''}`, 'Undo', () => {
@@ -1482,6 +1485,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
   function fill(k) {
     const raw = read('dr:' + k, []);
     items = (Array.isArray(raw) ? raw : []).slice(0, 300).map((r) => D.sanitize(r, TFS)).filter(Boolean);
+    known.clear(); items.forEach((d) => note(d, [])); // as loaded: nothing here is newly placed
     autoLock(items); // one left unlocked by a reload or a symbol change; not saved here, so a stale copy never overwrites a newer one
     if (items.length) ensureLayer();
     syncPainters(); syncBar(); window.Tree?.changed();

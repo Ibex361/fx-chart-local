@@ -41,6 +41,34 @@ globalThis.Drawings = (() => {
     return bars[lo].time + (i - lo) * (bars[lo + 1].time - bars[lo].time);
   }
 
+  /* ---------- points in the future ----------
+     Markets close, so "n bars ahead" is not a clock time. A point placed past the last bar keeps f = [that bar's time,
+     seconds ahead, timeframe step, the t derived from them]; as bars arrive, t is worked out again by counting them.
+     f[0..2] never change, so a chart with a hole in its bars corrects itself once the hole is filled.
+     f counts only while t still equals f[3]: whatever moves a point by writing t drops the anchor. */
+  const anchored = (q) => Array.isArray(q.f) && q.f.length === 4 && q.f[3] === q.t;
+  function resolve(pts, bars, span) {
+    for (const q of pts) {
+      if (!anchored(q)) continue;
+      const [a, ahead, step] = q.f;
+      /* only on the timeframe it was placed on, or a finer one below D1 (a day is not 24 hours of bars); and the anchor bar must be loaded */
+      if (!bars.length || a < bars[0].time || !(span === step || (span < step && step < 86400))) continue;
+      q.t = q.f[3] = Math.round(timeAt(bars, idxOf(bars, a, span) + ahead / span, span));
+    }
+    return pts;
+  }
+  /* Called on saving. `prev` (t -> f) is what the drawing's points were last time: a point copied without its anchor gets it
+     back, and only a time that was not there before is newly anchored, so older drawings stay as they are. */
+  function anchor(pts, prev, bars, span) {
+    for (const q of pts) {
+      if (anchored(q) || !bars.length) continue;
+      const last = bars[bars.length - 1].time, old = prev?.get(q.t);
+      if (old) q.f = [...old];
+      else if (!prev?.has(q.t) && q.t > last) q.f = [last, q.t - last, span, q.t];
+    }
+    return new Map(pts.map((q) => [q.t, anchored(q) ? q.f : null]));
+  }
+
   /* ---------- small geometry ---------- */
   function distSeg(px, py, x1, y1, x2, y2) {
     const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
@@ -767,6 +795,7 @@ globalThis.Drawings = (() => {
     if (!tl || !Array.isArray(r.pts) || r.pts.length !== tl.n) return null;
     const pts = r.pts.map((p) => ({ t: fin(p && p.t, NaN), p: fin(p && p.p, NaN) }));
     if (pts.some((p) => !Number.isFinite(p.t) || !Number.isFinite(p.p))) return null;
+    pts.forEach((q, i) => { const f = r.pts[i].f; if (Array.isArray(f) && f.length === 4 && f.every(Number.isFinite) && f[2] > 0) q.f = [...f]; });
     const vis = Array.isArray(r.vis) ? migrateVis(r.vis, spans || {}) : cleanVis(r.vis);
     const d = { id: typeof r.id === 'string' && r.id ? r.id.slice(0, 12) : uid(), type: r.type, pts, s: mergeStyle(tl.def(), r.s), vis, lock: r.lock === true, name: typeof r.name === 'string' ? r.name.slice(0, 60) : '' };
     if (tl.screen) for (const p of d.pts) { p.t = clamp(p.t, 0, 1); p.p = clamp(p.p, 0, 1); }
@@ -885,5 +914,5 @@ globalThis.Drawings = (() => {
     return { added, skipped, dropped };
   }
 
-  return { positionStats, positionText, lotsFor, boardId, parseBoard, sameInstrument, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, settle, wrapText, textBlock, bubble, toEdge, arrowPoly, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
+  return { resolve, anchor, positionStats, positionText, lotsFor, boardId, parseBoard, sameInstrument, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, settle, wrapText, textBlock, bubble, toEdge, arrowPoly, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
 })();

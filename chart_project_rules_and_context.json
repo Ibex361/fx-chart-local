@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 61,
+    "revision": 62,
     "updated": "2026-12-26",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -386,6 +386,13 @@
       "title": "Drawings can be exported and imported as a file",
       "decision": "public/drawfile.js, loaded on first use: versioned JSON of one chart's drawings. Import always previews (and, like Import drawings, asks to confirm when the symbol differs or is unknown; the same symbol at another broker only shows a warning line), sanitizes, and only adds (with Undo), through the same path as chart-to-chart import. An imported Bar replay group joins the local one.",
       "rationale": "User requirement: see what is imported; no start-up cost. Tests: test/drawfile.test.mjs."
+    },
+    "future_points": {
+      "since_revision": 62,
+      "status": "active",
+      "title": "Future points are counted in bars, not clock time",
+      "decision": "A point placed past the last bar stores f=[anchor bar time, seconds ahead, step, derived t] (drawings.js: anchor, resolve). Chart and drawing alerts both resolve it from the bars that have arrived. No market calendar. Older drawings are left as saved.",
+      "rationale": "Fixes weekend/session-gap drift with no guessed trading hours. Until the bars arrive, the time shown for a future point is nominal. Not resolved on coarser timeframes, or across D1+. Tests: test/drawings-future.test.mjs."
     }
   }
 }

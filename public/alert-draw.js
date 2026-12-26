@@ -76,7 +76,9 @@
   /* null when the drawing (or that part of it) cannot be read as a price */
   function value(d, part, bars, span) {
     if (!supports(d) || !bars || !bars.length) return null;
-    const s = d.s || {}, pts = d.pts.map((p) => ({ i: indexOf(bars, p.t, span), p: p.p }));
+    const s = d.s || {}, now = d.pts.map((p) => ({ ...p, f: p.f && [...p.f] })); // a copy: reading an alert never edits the drawing
+    globalThis.Drawings?.resolve(now, bars, span);
+    const pts = now.map((p) => ({ i: indexOf(bars, p.t, span), p: p.p }));
     switch (d.type) {
       case 'trend': case 'ray': case 'extended': {
         if (part !== 'line' || pts.length < 2) return null;
@@ -119,7 +121,7 @@
   function signature(d) {
     if (!supports(d)) return '';
     const s = d.s || {};
-    return JSON.stringify([d.type, d.pts.map((p) => [p.t, p.p]), s.extL === true, s.extR === true, s.ext === true, s.rev === true,
+    return JSON.stringify([d.type, d.pts.map((p) => (p.f && p.f[3] === p.t ? [p.f[0], p.f[1], p.p] : [p.t, p.p])) /* an anchored point's t follows the bars: not a move */, s.extL === true, s.extR === true, s.ext === true, s.rev === true,
       d.type === 'fib' && Array.isArray(s.lv) ? s.lv.filter((l) => l && l.on).map((l) => l.c).sort((a, b) => a - b) : null]);
   }
 
