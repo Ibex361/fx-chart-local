@@ -18,6 +18,8 @@ globalThis.ObjTree = (() => {
   const MAX_DEPTH = 32; // TradingView sets no limit; this only stops a damaged file from recursing for ever
   const uid = () => 'g' + Math.random().toString(36).slice(2, 8);
   const REPLAY = { id: 'greplay', name: 'Bar replay' }; // the group Bar Replay drawings collect in
+  const POSITIONS = { id: 'gpositions', name: 'Positions' }; // long and short positions drawn outside replay
+  const AUTO = new Map([REPLAY, POSITIONS].map((g) => [g.id, g])); // the automatic folders: their names are fixed
 
   /* A stored group path made safe. */
   function cleanPath(raw) {
@@ -26,7 +28,7 @@ globalThis.ObjTree = (() => {
     for (const g of raw.slice(0, MAX_DEPTH)) {
       if (!g || typeof g.id !== 'string' || !g.id || seen.has(g.id)) continue;
       seen.add(g.id);
-      const name = g.id === REPLAY.id ? REPLAY.name : typeof g.name === 'string' && g.name ? g.name.slice(0, 60) : 'Group'; // the replay group's name is fixed
+      const name = AUTO.get(g.id)?.name ?? (typeof g.name === 'string' && g.name ? g.name.slice(0, 60) : 'Group');
       out.push({ id: g.id.slice(0, 12), name });
     }
     return out.length ? out : undefined;
@@ -178,7 +180,7 @@ globalThis.ObjTree = (() => {
   }
   /* Copies of drawings brought from elsewhere get their own group ids, so they never merge into a group that is already here. */
   function remap(list, make = uid) {
-    const map = new Map([[REPLAY.id, REPLAY.id]]); // Bar replay stays the one Bar replay group
+    const map = new Map([...AUTO.keys()].map((id) => [id, id])); // each automatic folder stays one folder
     for (const d of list) if (d.grp) d.grp = d.grp.map((g) => { if (!map.has(g.id)) map.set(g.id, make()); return { id: map.get(g.id), name: g.name }; });
     return list;
   }
@@ -216,5 +218,5 @@ globalThis.ObjTree = (() => {
     return out;
   }
 
-  return { SERIES, cleanPath, build, flatten, find, contains, picked, leaves, move, order, group, ungroup, nextName, remap, join, REPLAY, rows, visPreset };
+  return { SERIES, cleanPath, build, flatten, find, contains, picked, leaves, move, order, group, ungroup, nextName, remap, join, REPLAY, POSITIONS, AUTO, rows, visPreset };
 })();

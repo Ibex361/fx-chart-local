@@ -122,3 +122,12 @@ test('the replay group keeps its name; other groups keep theirs', () => {
   const path = T.cleanPath([{ id: 'g1', name: 'Week' }, { id: T.REPLAY.id, name: 'Other' }]);
   assert.deepEqual(path.map((g) => g.name), ['Week', 'Bar replay']);
 });
+
+test('positions collect in their own ordinary folder, which an import does not duplicate', () => {
+  const a = T.join([], mk('a'), T.POSITIONS);
+  const moved = mk('a', { grp: [{ id: 'g1', name: 'Week' }, { ...T.POSITIONS }] });
+  assert.equal(T.cleanPath([{ id: T.POSITIONS.id, name: 'Trades' }])[0].name, 'Positions');
+  assert.deepEqual(a.grp, [T.POSITIONS]);
+  assert.deepEqual(T.join([moved], mk('b'), T.POSITIONS).grp, moved.grp);
+  assert.equal(T.remap([a])[0].grp[0].id, T.POSITIONS.id);
+});

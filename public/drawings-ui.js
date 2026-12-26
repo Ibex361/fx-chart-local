@@ -564,7 +564,10 @@ window.Draw = (() => {
   function finish() {
     const d = draft.d; draft = null; delete d.draft;
     if (D.TOOLS[d.type].temp) d.temp = true;
-    else if (window.Replay?.on()) { ObjTree.join(items, d); syncPainters(); }
+    else { // some new drawings file themselves; Bar Replay comes first, positions drawn there stay with it
+      const folder = window.Replay?.on() ? ObjTree.REPLAY : d.type === 'long' || d.type === 'short' ? ObjTree.POSITIONS : null;
+      if (folder) { ObjTree.join(items, d, folder); syncPainters(); }
+    }
     save(); redraw();
     if (!opts.stay) setTool(null); else hint();
     select(d.id);

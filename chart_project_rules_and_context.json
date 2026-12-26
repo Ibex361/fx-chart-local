@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 64,
+    "revision": 65,
     "updated": "2026-12-26",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -407,6 +407,13 @@
       "title": "Exness sessions and holiday article drive the future time axis",
       "decision": "market-hours.js combines instrument trade_sessions (current week, UTC, holidays included) with the Help Center holiday article (dated), learns the normal week, serves /api/hours and feeds live alerts. It never blocks; other sources and failures fall back to the calendar in drawings.js. Optional market-hours.override.json adds closures.",
       "rationale": "Verified on the user's account on 2026-12-26: trade_sessions showed Christmas. Unverified: when the API turns to the next week, so Sunday snapshots are ignored."
+    },
+    "positions_group": {
+      "since_revision": 65,
+      "status": "active",
+      "title": "Positions are grouped automatically",
+      "decision": "A new long or short position joins the group 'gpositions' (Positions), an ordinary group except for its fixed name and its sky-blue folder (user-requested, like Bar replay), unless replay is on (it then joins Bar replay). Existing positions, clones and imports from before are not moved.",
+      "rationale": "User requirement. Logic: ObjTree.join."
     }
   }
 }

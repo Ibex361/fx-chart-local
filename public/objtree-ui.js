@@ -205,6 +205,7 @@ window.Tree = (() => {
 .ot-row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ot-row.series .nm{font-weight:600}
 .ot-row.replay .ic,.ot-row.replay .nm{color:#b39ddb}
+.ot-row.positions .ic,.ot-row.positions .nm{color:#80cbe8}
 .ot-row input.nm{height:30px;margin-right:8px;padding:0 6px;border:1px solid #2962ff;border-radius:6px;background:#0f0f0f;color:#fff;font:inherit;user-select:text;-webkit-user-select:text}
 .ot-act{display:flex;flex:none;gap:2px}
 #ot .ot-act button{width:28px;height:28px;display:grid;place-items:center;border-radius:6px;color:#9a9a9a}
@@ -318,12 +319,13 @@ dialog.ot-man{width:min(420px,calc(100vw - 24px));height:min(560px,84dvh)}
 
   /* ---------- drawing the list ---------- */
   function startRename(id) {
-    if (id === T.REPLAY.id) return;
+    if (T.AUTO.has(id)) return;
     editing = id; render(true);
   }
   function row(n, depth, sel, sub) {
     const kind = kindOf(n), r = el('div', 'ot-row ' + kind);
-    const replay = n.id === T.REPLAY.id; r.classList.toggle('replay', replay); // told apart by colour and a play mark
+    const auto = n.id === T.REPLAY.id ? 'replay' : n.id === T.POSITIONS.id ? 'positions' : ''; // told apart by colour (replay also by a play mark)
+    if (auto) r.classList.add(auto);
     r.dataset.id = n.id; r.style.setProperty('--d', depth); r.setAttribute('role', 'treeitem'); r.tabIndex = -1;
     r.setAttribute('aria-selected', sel.has(n.id)); r.setAttribute('aria-level', depth + 1);
     const off = hiddenNode(n), locked = n.t !== 'src' && allOf([n], 'lock');
@@ -333,7 +335,7 @@ dialog.ot-man{width:min(420px,calc(100vw - 24px));height:min(560px,84dvh)}
     const ch = el('span', 'ch');
     if (kind === 'g') { ch.innerHTML = ICON.chev; ch.dataset.a = 'fold'; ch.setAttribute('aria-expanded', !closed.has(n.id)); r.setAttribute('aria-expanded', !closed.has(n.id)); }
     const ic = el('span', 'ic');
-    ic.innerHTML = kind === 'g' ? (replay ? ICON.folderReplay : ICON.folder) : kind === 'series' ? ICON.candles : kind === 'ind' || kind === 'vol' ? ICON.wave : window.Draw.icons[n.d.type] || ICON.wave;
+    ic.innerHTML = kind === 'g' ? (auto === 'replay' ? ICON.folderReplay : ICON.folder) : kind === 'series' ? ICON.candles : kind === 'ind' || kind === 'vol' ? ICON.wave : window.Draw.icons[n.d.type] || ICON.wave;
     if (editing === n.id) { // the box takes the place of the icon and name, as on TradingView
       const nm = el('input', 'nm'); nm.maxLength = 60; nm.value = nodeName(n); nm.setAttribute('aria-label', 'Name');
       let done = false;
@@ -585,7 +587,7 @@ dialog.ot-man{width:min(420px,calc(100vw - 24px));height:min(560px,84dvh)}
     if (alerts && kinds.has('d') && window.AlertDraw?.supports(n.d)) items.push({ label: 'Add alert…', fn: () => window.Alerts.forDrawing(n.d) });
     sep();
     const rename = { label: 'Rename', icon: ICON.pencil, fn: () => startRename(n.id) };
-    if (group) { if (n.id !== T.REPLAY.id) items.push(rename); } // a group's own menu is short on TradingView
+    if (group) { if (!T.AUTO.has(n.id)) items.push(rename); } // a group's own menu is short on TradingView
     else {
       items.push({ label: 'Visual order', icon: ICON.order, sub: orderItems(nodes) });
       if (onlyDraws) {
