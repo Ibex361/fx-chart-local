@@ -213,7 +213,12 @@ function boardDrawings(src, sym) {
 }
 
 const marketHours = createHours({ sessions: (sym) => providers.get('exness').sessions(sym), log: (...a) => console.log(...a) });
-const hoursOf = (src, sym) => (/^exness/.test(src) && providers.get('exness')?.ready() ? marketHours.get(sym) : null);
+/* The sessions are always the plain Exness source's, so asking starts it (an "Exness + <source>" chart runs its own copy) */
+function hoursOf(src, sym) {
+  if (!/^exness/.test(src) || !providers.get('exness')?.configured) return null;
+  const p = use('exness');
+  return p.ready() ? marketHours.get(sym) : null;
+}
 const tech = createTech({
   hours: hoursOf,
   book, log, saved: saveAlerts,
@@ -448,7 +453,16 @@ const server = http.createServer(async (req, res) => {
       case '/api/symbols':
         return json(res, 200, await (await useReady(q.get('src'))).symbols());
       case '/api/hours': // when this symbol trades (Exness sources only), for drawings past the last bar
-        return json(res, 200, hoursOf(canon(q.get('src')), norm(q.get('symbol'))));
+      {
+        const src = canon(q.get('src')), sym = norm(q.get('symbol'));
+        let h = hoursOf(src, sym);
+        if (!h && /^exness/.test(src) && providers.get('exness')?.configured) { // the first ask: wait for the answer
+          await useReady('exness');
+          await marketHours.refresh(sym);
+          h = marketHours.get(sym);
+        }
+        return json(res, 200, h);
+      }
       case '/api/contract': { // contract size for a position's lot (Simple mode): always Exness's, whatever source the chart shows
         const own = providers.get(canon(q.get('src'))), p = await useReady(own?.contract ? own.id : 'exness');
         return json(res, 200, await p.contract(norm(q.get('symbol'))));
