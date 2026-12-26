@@ -178,7 +178,7 @@ globalThis.ObjTree = (() => {
   }
   /* Copies of drawings brought from elsewhere get their own group ids, so they never merge into a group that is already here. */
   function remap(list, make = uid) {
-    const map = new Map();
+    const map = new Map([[REPLAY.id, REPLAY.id]]); // Bar replay stays the one Bar replay group
     for (const d of list) if (d.grp) d.grp = d.grp.map((g) => { if (!map.has(g.id)) map.set(g.id, make()); return { id: map.get(g.id), name: g.name }; });
     return list;
   }

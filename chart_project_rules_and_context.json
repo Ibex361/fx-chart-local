@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 60,
+    "revision": 61,
     "updated": "2026-12-26",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -379,6 +379,13 @@
       "title": "Bar Replay drawings are grouped automatically",
       "decision": "A drawing finished while replay is on joins the object tree group 'greplay' (named Bar replay), created when missing. It behaves as an ordinary group, except that its name is fixed and it shows a violet folder with a play mark (a user-requested colour departure from ui_design). Temporary drawings, clones and imports are not added. Logic: ObjTree.join.",
       "rationale": "User requirement: practice drawings stay apart. Departs from TradingView. Tests: test/objtree.test.mjs."
+    },
+    "drawing_files": {
+      "since_revision": 61,
+      "status": "active",
+      "title": "Drawings can be exported and imported as a file",
+      "decision": "public/drawfile.js, loaded on first use: versioned JSON of one chart's drawings. Import always previews, sanitizes, and only adds (with Undo), through the same path as chart-to-chart import. An imported Bar replay group joins the local one.",
+      "rationale": "User requirement: see what is imported; no start-up cost. Tests: test/drawfile.test.mjs."
     }
   }
 }

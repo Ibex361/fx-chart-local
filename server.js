@@ -309,7 +309,7 @@ const watchlistUi = readFileSync(here('./public/watchlist-ui.js'));
 const storeJs = readFileSync(here('./public/store.js'));
 const eventsJs = readFileSync(here('./public/events.js'));
 const eventsUi = readFileSync(here('./public/events-ui.js'));
-const treeJs = Object.fromEntries(['/objtree.js', '/objtree-ui.js'].map((f) => [f, readFileSync(here(`./public${f}`))]));
+const treeJs = Object.fromEntries(['/objtree.js', '/objtree-ui.js', '/drawfile.js'].map((f) => [f, readFileSync(here(`./public${f}`))]));
 /* The page starts with the server's settings already in it (window.__SET), so it paints with them and needs no extra request. */
 const MARK = '<script src="/store.js"></script>';
 const pageHtml = page.toString();
@@ -386,7 +386,7 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(pickersJs);
       case '/multicell.js': case '/multichart.js': case '/multichart-ui.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(multiJs[u.pathname]);
-      case '/objtree.js': case '/objtree-ui.js':
+      case '/objtree.js': case '/objtree-ui.js': case '/drawfile.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(treeJs[u.pathname]);
       case '/goto.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(gotoJs);

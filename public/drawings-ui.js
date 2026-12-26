@@ -814,6 +814,8 @@ dialog.dws input[type=checkbox]:focus-visible{outline:2px solid #2962ff;outline-
 .dwimp .dwl .dwi{display:flex;width:100%;flex-direction:column;align-items:flex-start;gap:3px;height:auto;min-height:58px;padding:9px 16px;border:0;border-radius:0;background:none;color:#dbdbdb;text-align:left;font-size:15px}
 .dwimp .dwl .dwi b{font-weight:600}.dwimp .dwl .dwi small{color:var(--mut);font-size:12px;line-height:1.3}.dwimp .dwl .dwi.on{color:#f2f2f2;background:#2e2e2e}.dwimp .dwl .dwi.on small{color:#f2f2f2cc}
 .dwimp .dwt{padding:10px 16px 6px;font-weight:500}dialog.dwimp .dwf button.ok{background:#f2f2f2;color:#000}dialog.dwimp .dwf button.ok:disabled{opacity:.4}
+.dwfi{padding:4px 16px 8px}.dwfi b,.dwfi small,.dwfr b,.dwfr small{display:block;overflow-wrap:anywhere}.dwfi small,.dwfr small{color:#8c8c8c;font-size:13px}.dwfi small.warn{color:#ffb02e;margin-top:4px}
+.dwfr{display:flex;align-items:center;gap:12px;min-height:48px;padding:4px 16px;cursor:pointer}.dwfr .ic{flex:none;display:grid}.dwfr .tx{min-width:0}.dwfr:has(input:disabled){opacity:.5}.dwfall{flex:none;border-bottom:1px solid var(--ln)}
 .dwx2{display:flex;gap:10px;align-items:center;margin-bottom:14px}
 .dwx2 select{flex:none;width:132px}
 .dwg{flex:none;width:52px;height:48px;padding:0;border:1px solid #3d3d3d;border-radius:12px;background:#000;color:#dbdbdb;font-size:18px;font-weight:700}
@@ -1072,7 +1074,9 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
     q.replaceChildren(
       quick(opts.magnet ? 'on' : '', `${ICON.magnet}<span>Magnet</span><small>${MAG[opts.magnet]}</small>`, () => { opts.magnet = (opts.magnet + 1) % 3; saveOpts(); drawDialog(); }),
       sw('stay', 'Stay in drawing mode', ICON.draw), sw('lock', 'Lock all', ICON.lock), sw('auto', 'Auto-lock', ICON.lock), sw('hide', 'Hide all', ICON.eye), sw('fav', 'Favourites bar', ICON.star), lk, rm,
-      quick('', `${ICON.copy}<span>Import drawings</span>`, () => { dlg.close(); openImport(); }));
+      quick('', `${ICON.copy}<span>Import drawings</span>`, () => { dlg.close(); openImport(); }),
+      quick('', `${ICON.copy}<span>Import file</span>`, () => { dlg.close(); fileAction('pick'); }),
+      quick('', `${ICON.copy}<span>Export file</span>`, () => { dlg.close(); fileAction('save'); }));
     const frag = document.createDocumentFragment();
     const find = $('dw-s').value.trim().toLowerCase();
     D.CATS.forEach((name, ci) => {
@@ -1156,7 +1160,10 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
   async function doImport(b, k, name) {
     const from = await Store.peek(b.id);
     if (!from || !from.length) return toast('Could not read those drawings');
-    if (k !== loaded) return toast('The chart changed: open Import drawings again');
+    addImported(from, name, k);
+  }
+  function addImported(from, name, k) { // from another chart or from a file
+    if (k !== loaded) return toast('The chart changed: import again');
     const r = D.mergeImport(items, from, TFS);
     if (!r.added.length) return toast(r.skipped ? 'Those drawings are already here' : 'Nothing to import');
     cancelDraft(); autoLock(r.added); items.push(...r.added); ensureLayer(); save(true); syncBar(); redraw();
@@ -1166,6 +1173,12 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
       if (loaded !== k) return;
       items = items.filter((d) => !ids.has(d.id)); if (sel && !byId(sel)) sel = null; save(true); syncBar(); redraw();
     });
+  }
+
+  let fileCode = null; // drawfile.js is fetched on the first export or import
+  function fileAction(what) {
+    fileCode ||= new Promise((done, fail) => { const s = el('script'); s.src = '/drawfile.js'; s.onload = done; s.onerror = () => { s.remove(); fileCode = null; fail(); }; document.head.append(s); });
+    fileCode.then(() => DrawFile[what](), () => toast('Could not load file import and export'));
   }
 
   /* ---------- the settings dialog (TradingView's phone dialog: Cancel puts everything back, Ok keeps it) ---------- */
@@ -1469,6 +1482,6 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
   /* refresh: another device saved this symbol and store.js already put its copy in the cache */
   return { reset, refresh: (k) => { if (k === loaded && !draft && !unsaved) { sel = null; multi = new Set(); fill(k); redraw(); } }, open: openDialog, setTool, select, items: () => items, state: () => ({ tool, sel, draft: !!draft, opts }), place, pick, mkCtx,
     /* for the object tree */
-    kept, board: () => loaded, selected: picked, selectMany, apply, snapshot, restore, removeMany, cloneMany, order, visPreset, setStack, icons: ICON, importDrawings: openImport,
+    kept, records: () => kept().map(record), addImported, dialog: mkDialog, board: () => loaded, selected: picked, selectMany, apply, snapshot, restore, removeMany, cloneMany, order, visPreset, setStack, icons: ICON, importDrawings: openImport,
     settings: (ids) => { const d = ids.length === 1 && byId(ids[0]); if (d) openSettings(d); else openMulti(ids); } };
 })();

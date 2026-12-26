@@ -33,7 +33,7 @@ test('no module styles a bare class that another module also uses', () => {
   const clashes = [];
   for (const a of files) for (const name of bare(src[a])) {
     if (shared.has(name)) continue;
-    const others = files.filter((b) => b !== a && used(src[b]).has(name));
+    const others = files.filter((b) => b !== a && !(a === 'drawings-ui.js' && b === 'drawfile.js') && used(src[b]).has(name)); // drawfile.js is that module's lazy part: it shares its dialog styles
     if (others.length) clashes.push(`.${name}: styled in ${a}, also used in ${others.join(', ')}`);
   }
   assert.deepEqual(clashes, []);
