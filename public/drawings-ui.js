@@ -814,6 +814,7 @@ dialog.dws input[type=checkbox]:focus-visible{outline:2px solid #2962ff;outline-
 .dwimp .dwl .dwi{display:flex;width:100%;flex-direction:column;align-items:flex-start;gap:3px;height:auto;min-height:58px;padding:9px 16px;border:0;border-radius:0;background:none;color:#dbdbdb;text-align:left;font-size:15px}
 .dwimp .dwl .dwi b{font-weight:600}.dwimp .dwl .dwi small{color:var(--mut);font-size:12px;line-height:1.3}.dwimp .dwl .dwi.on{color:#f2f2f2;background:#2e2e2e}.dwimp .dwl .dwi.on small{color:#f2f2f2cc}
 .dwimp .dwt{padding:10px 16px 6px;font-weight:500}dialog.dwimp .dwf button.ok{background:#f2f2f2;color:#000}dialog.dwimp .dwf button.ok:disabled{opacity:.4}
+.dwbn{display:block;color:#ffb02e;margin-top:4px}
 .dwct{padding:0 16px 4px;overflow-y:auto}.dwct p{margin:8px 0;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
 .dwfi{padding:4px 16px 8px}.dwfi b,.dwfi small,.dwfr b,.dwfr small{display:block;overflow-wrap:anywhere}.dwfi small,.dwfr small{color:#8c8c8c;font-size:13px}.dwfi small.warn{color:#ffb02e;margin-top:4px}
 .dwfr{display:flex;align-items:center;gap:12px;min-height:48px;padding:4px 16px;cursor:pointer}.dwfr .ic{flex:none;display:grid}.dwfr .tx{min-width:0}.dwfr:has(input:disabled){opacity:.5}.dwfall{flex:none;border-bottom:1px solid var(--ln)}
@@ -1128,6 +1129,12 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
     ok.onclick = () => { d.close(); yes(); };
     d.showModal();
   }
+  /* The same symbol at another broker is not asked about, only pointed out: both import screens show this line. */
+  function brokerNote(from, k) {
+    const a = D.parseBoard(from), b = D.parseBoard(k);
+    if (!a || !b || a.sym !== b.sym || a.src === b.src) return '';
+    return `Drawn on ${srcLabel(srcId(a.src))}, and this chart is ${srcLabel(srcId(b.src))}. Broker prices can differ a little, so check the levels.`;
+  }
   async function openImport() {
     const k = loaded, p = D.parseBoard(k);
     if (!p) return toast('Open a chart first');
@@ -1150,6 +1157,8 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
     impSel = b; const ok = $('im-ok');
     ok.disabled = !b; ok.textContent = b ? `Import ${b.count}` : 'Import';
     $('im-n').textContent = IMP_NOTE + (b ? IMP_WARN[impRank(b, impDlg._p)] : '');
+    const note = b ? brokerNote(b.id, impDlg._k) : '';
+    if (note) $('im-n').append(el('span', 'dwbn', note));
     for (const x of $('im-l').querySelectorAll('.dwi')) { const on = !!b && x._id === b.id; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); }
   }
   function drawImport() {
@@ -1499,6 +1508,6 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
   /* refresh: another device saved this symbol and store.js already put its copy in the cache */
   return { reset, refresh: (k) => { if (k === loaded && !draft && !unsaved) { sel = null; multi = new Set(); fill(k); redraw(); } }, open: openDialog, setTool, select, items: () => items, state: () => ({ tool, sel, draft: !!draft, opts }), place, pick, mkCtx,
     /* for the object tree */
-    kept, records: () => kept().map(record), addImported, confirmSymbol, dialog: mkDialog, board: () => loaded, selected: picked, selectMany, apply, snapshot, restore, removeMany, cloneMany, order, visPreset, setStack, icons: ICON, importDrawings: openImport,
+    kept, records: () => kept().map(record), addImported, confirmSymbol, brokerNote, dialog: mkDialog, board: () => loaded, selected: picked, selectMany, apply, snapshot, restore, removeMany, cloneMany, order, visPreset, setStack, icons: ICON, importDrawings: openImport,
     settings: (ids) => { const d = ids.length === 1 && byId(ids[0]); if (d) openSettings(d); else openMulti(ids); } };
 })();

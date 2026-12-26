@@ -62,6 +62,8 @@ globalThis.DrawFile = (() => {
 
     info.append(el('b', '', fileName), el('small', '', [data.board ? `From ${data.board.sym} on ${data.board.src}` : '', data.exported ? `exported ${new Date(data.exported).toLocaleDateString()}` : '', `into ${here?.sym} on ${here?.src}`].filter(Boolean).join(' · ')));
     if (data.board && data.board.sym !== here?.sym) info.append(el('small', 'warn', `These were drawn on ${data.board.sym}. Prices are not converted, so check that the instruments match.`));
+    const note = data.board ? Draw.brokerNote(`${data.board.src}.${data.board.sym}`, board) : '';
+    if (note) info.append(el('small', 'warn', note));
     if (data.invalid) info.append(el('small', 'warn', `${plural(data.invalid)} could not be read and will be left out.`));
 
     const update = () => {
