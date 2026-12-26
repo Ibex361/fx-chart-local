@@ -1,7 +1,8 @@
 'use strict';
 /* The watchlist panel, after TradingView's: Symbol / Last / Chg / Chg%, several lists, sections, colour flags, sorting,
-   drag to reorder, swipe or right-click for actions, TradingView list files. A panel under the chart on a phone, a
-   column beside it on a wide screen, so a tap on a row changes the chart while the list stays.
+   drag to reorder, swipe or right-click for actions, TradingView list files. A panel under the chart on a phone, where a
+   tap on a row goes to that chart and puts the list away (a change behind an open list was easy to miss); a column beside
+   it on a wide screen, where the list stays.
    Costs the broker nothing while closed. Open: live prices for the rows shown (watchfeed.js on the server) and, once per
    symbol and day, 3 daily bars for the previous close. Model: watchlist.js. Text from lists only goes to textContent. */
 window.Watch = (() => {
@@ -295,11 +296,20 @@ dialog.wm::backdrop{background:#0009}
   }
 
   /* ---------- actions ---------- */
+  const narrow = () => matchMedia('(max-width:759px)').matches; // the list is under the chart, not beside it
   function choose(row) {
-    if (matchMedia('(max-width:759px)').matches && prefs.h > 70) setHeight(45); // make room for the chart just picked
+    if (narrow() && prefs.h > 70) setHeight(45); // make room for the chart just picked
     App.choose(row.src, row.s);
     current();
   }
+  /* A tap or Enter on a row means "show me this chart". (Up / Down / Space only walk the list, so they leave it open.) */
+  let leave = false; // a tap closes on its click, not before: else the click would land on the chart uncovered under it
+  function pick(row) {
+    if (!narrow()) return choose(row);
+    App.choose(row.src, row.s);
+    leave = true;
+  }
+  const leaveNow = () => { if (leave) { leave = false; close(); } };
   function step(d) {
     const all = [...body.querySelectorAll('.wr')];
     if (!all.length) return;
@@ -503,6 +513,7 @@ dialog.wm::backdrop{background:#0009}
     if (edge) { const b = edge.getBoundingClientRect(); g.line.style.top = `${(before ? b.top : b.bottom) - box.top + body.scrollTop - 1}px`; }
   }
   body.addEventListener('pointerdown', (e) => {
+    leave = false;
     if (e.button || e.target.closest('button')) return;
     const row = rowAt(e.target);
     if (gesture) endGesture();
@@ -548,7 +559,7 @@ dialog.wm::backdrop{background:#0009}
     if (mode) return;
     if (open) return closeSwipe();
     if (row.sec) { if (!prefs.flag) { const it = list().items[row.idx]; if (it.c) delete it.c; else it.c = true; changed_(); } return; }
-    choose(row);
+    pick(row);
   });
   body.addEventListener('pointercancel', endGesture);
   body.addEventListener('touchmove', (e) => { if (gesture?.mode === 'held' || gesture?.mode === 'drag') e.preventDefault(); }, { passive: false });
@@ -558,6 +569,7 @@ dialog.wm::backdrop{background:#0009}
     if (row && (e.pointerType === 'mouse' || !gesture)) { endGesture(); rowMenu(row); }
   });
   body.addEventListener('click', (e) => {
+    leaveNow();
     const a = e.target.closest('button[data-a]'), row = rowAt(e.target);
     if (!a || !row) return;
     closeSwipe();
@@ -567,7 +579,7 @@ dialog.wm::backdrop{background:#0009}
   body.addEventListener('keydown', (e) => {
     const row = rowAt(e.target);
     if (!row) return;
-    if (e.key === 'Enter' && !e.altKey) { e.preventDefault(); if (row.sec) { const it = list().items[row.idx]; if (it.c) delete it.c; else it.c = true; changed_(); } else choose(row); }
+    if (e.key === 'Enter' && !e.altKey) { e.preventDefault(); if (row.sec) { const it = list().items[row.idx]; if (it.c) delete it.c; else it.c = true; changed_(); } else { pick(row); leaveNow(); } }
     else if (e.key === 'Delete' && !row.sec) removeSym(row);
     else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); rowMenu(row); }
   });
