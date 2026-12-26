@@ -181,6 +181,16 @@ globalThis.ObjTree = (() => {
     return list;
   }
 
+  /* Drawings made in Bar Replay collect in one group. It is an ordinary group, found by its id, so a rename or a move is
+     followed. Deleted or ungrouped, the next replay drawing starts a new one. `d` takes the group's path and place in the stack. */
+  const REPLAY = { id: 'greplay', name: 'Bar replay' };
+  function join(items, d, { id, name } = REPLAY) {
+    const mate = items.find((x) => x !== d && x.grp?.some((g) => g.id === id));
+    d.grp = mate ? mate.grp.slice(0, mate.grp.findIndex((g) => g.id === id) + 1).map((g) => ({ ...g })) : [{ id, name }];
+    if (mate?.below) d.below = mate.below; else delete d.below;
+    return d;
+  }
+
   /* The ids of the rows on screen, top to bottom (Shift selects a range of them). */
   function rows(tree, closed, depth = 0, out = []) {
     for (const n of tree) {
@@ -205,5 +215,5 @@ globalThis.ObjTree = (() => {
     return out;
   }
 
-  return { SERIES, cleanPath, build, flatten, find, contains, picked, leaves, move, order, group, ungroup, nextName, remap, rows, visPreset };
+  return { SERIES, cleanPath, build, flatten, find, contains, picked, leaves, move, order, group, ungroup, nextName, remap, join, rows, visPreset };
 })();

@@ -107,3 +107,13 @@ test('sanitize keeps hide, below and the group path; imported groups get new ids
   assert.notEqual(r.added[0].grp[0].id, 'g');
   assert.equal(r.added[0].below, undefined); // another chart's indicators mean nothing here
 });
+
+test('replay drawings collect in one ordinary group that follows renames, moves and its place in the stack', () => {
+  const a = T.join([], mk('a'));
+  assert.deepEqual(a.grp, [{ id: 'greplay', name: 'Bar replay' }]);
+  const moved = mk('a', { grp: [{ id: 'g1', name: 'Week' }, { id: 'greplay', name: 'Practice' }, { id: 'g2', name: 'Sub' }], below: '$s' });
+  const b = T.join([moved], mk('b'));
+  assert.deepEqual(b.grp, moved.grp.slice(0, 2));
+  assert.equal(b.below, '$s');
+  assert.deepEqual(view(T.build([moved, b], SRC)), ['ema', '$s', { Week: [{ Practice: ['b', { Sub: ['a'] }] }] }]);
+});

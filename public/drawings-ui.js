@@ -543,6 +543,7 @@ window.Draw = (() => {
   function finish() {
     const d = draft.d; draft = null; delete d.draft;
     if (D.TOOLS[d.type].temp) d.temp = true;
+    else if (window.Replay?.on()) { ObjTree.join(items, d); syncPainters(); }
     save(); redraw();
     if (!opts.stay) setTool(null); else hint();
     select(d.id);

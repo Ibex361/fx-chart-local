@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 59,
+    "revision": 60,
     "updated": "2026-12-26",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -372,6 +372,13 @@
       "title": "A watchlist tap on a phone goes to the chart",
       "decision": "Below 760px a tap or Enter on a symbol row switches the chart and closes the list; keyboard walking (Up, Down, Space) and wide screens keep it open. No symbol preview card.",
       "rationale": "User requirement: a change behind an open list was easy to miss."
+    },
+    "replay_group": {
+      "since_revision": 60,
+      "status": "active",
+      "title": "Bar Replay drawings are grouped automatically",
+      "decision": "A drawing finished while replay is on joins the object tree group 'greplay' (named Bar replay), created when missing. It is an ordinary group: no special UI or restrictions. Temporary drawings, clones and imports are not added. Logic: ObjTree.join.",
+      "rationale": "User requirement: practice drawings stay apart. Departs from TradingView. Tests: test/objtree.test.mjs."
     }
   }
 }
