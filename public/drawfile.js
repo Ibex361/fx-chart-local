@@ -91,7 +91,7 @@ globalThis.DrawFile = (() => {
     }
     all.onchange = () => { chosen.clear(); if (all.checked) for (const d of fresh) chosen.add(d); for (const [box, d] of boxes) box.checked = chosen.has(d); update(); };
     cancel.onclick = () => dlg.close();
-    ok.onclick = () => { dlg.close(); Draw.addImported(data.items.filter((d) => chosen.has(d)), fileName, board); };
+    ok.onclick = () => Draw.confirmSymbol(data.board?.sym, board, chosen.size, () => { dlg.close(); Draw.addImported(data.items.filter((d) => chosen.has(d)), fileName, board); });
     update(); dlg.showModal();
   }
 

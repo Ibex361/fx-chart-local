@@ -384,7 +384,7 @@
       "since_revision": 61,
       "status": "active",
       "title": "Drawings can be exported and imported as a file",
-      "decision": "public/drawfile.js, loaded on first use: versioned JSON of one chart's drawings. Import always previews, sanitizes, and only adds (with Undo), through the same path as chart-to-chart import. An imported Bar replay group joins the local one.",
+      "decision": "public/drawfile.js, loaded on first use: versioned JSON of one chart's drawings. Import always previews (and, like Import drawings, asks to confirm when the symbol differs or is unknown), sanitizes, and only adds (with Undo), through the same path as chart-to-chart import. An imported Bar replay group joins the local one.",
       "rationale": "User requirement: see what is imported; no start-up cost. Tests: test/drawfile.test.mjs."
     }
   }

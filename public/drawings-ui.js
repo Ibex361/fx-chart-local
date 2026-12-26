@@ -814,6 +814,7 @@ dialog.dws input[type=checkbox]:focus-visible{outline:2px solid #2962ff;outline-
 .dwimp .dwl .dwi{display:flex;width:100%;flex-direction:column;align-items:flex-start;gap:3px;height:auto;min-height:58px;padding:9px 16px;border:0;border-radius:0;background:none;color:#dbdbdb;text-align:left;font-size:15px}
 .dwimp .dwl .dwi b{font-weight:600}.dwimp .dwl .dwi small{color:var(--mut);font-size:12px;line-height:1.3}.dwimp .dwl .dwi.on{color:#f2f2f2;background:#2e2e2e}.dwimp .dwl .dwi.on small{color:#f2f2f2cc}
 .dwimp .dwt{padding:10px 16px 6px;font-weight:500}dialog.dwimp .dwf button.ok{background:#f2f2f2;color:#000}dialog.dwimp .dwf button.ok:disabled{opacity:.4}
+.dwct{padding:0 16px 4px;overflow-y:auto}.dwct p{margin:8px 0;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
 .dwfi{padding:4px 16px 8px}.dwfi b,.dwfi small,.dwfr b,.dwfr small{display:block;overflow-wrap:anywhere}.dwfi small,.dwfr small{color:#8c8c8c;font-size:13px}.dwfi small.warn{color:#ffb02e;margin-top:4px}
 .dwfr{display:flex;align-items:center;gap:12px;min-height:48px;padding:4px 16px;cursor:pointer}.dwfr .ic{flex:none;display:grid}.dwfr .tx{min-width:0}.dwfr:has(input:disabled){opacity:.5}.dwfall{flex:none;border-bottom:1px solid var(--ln)}
 .dwx2{display:flex;gap:10px;align-items:center;margin-bottom:14px}
@@ -1111,6 +1112,22 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
   const impRank = (b, p) => (b.sym === p.sym ? 0 : D.sameInstrument(b.sym, p.sym) ? 1 : 2);
   const IMP_NOTE = 'Copies: later changes on either chart do not affect the other. Drawings already here are skipped.';
   const IMP_WARN = ['', ' Another name for the same instrument: broker prices can differ a little, so check the levels.', ' A different instrument: drawings keep their original prices, so they may sit off screen here.'];
+  /* Drawings keep their raw prices, so putting them on another symbol is asked for first. The same symbol (also at another
+     broker) goes straight through. The ask sits over the window it came from: Cancel returns there. */
+  function confirmSymbol(from, k, count, yes) {
+    const to = D.parseBoard(k)?.sym, rank = from ? impRank({ sym: from }, { sym: to }) : 2;
+    if (!rank) return yes();
+    const n = `${count} drawing${count === 1 ? '' : 's'}`;
+    const d = mkDialog('draw-sym', 'dwimp dwcf', `<div class="sh-h"><b>${from ? 'Import onto a different symbol?' : 'Import from an unknown symbol?'}</b><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="dwct"></div><div class="dwf"><span class="grow"></span><button type="button" autofocus>Cancel</button><button type="button" class="ok">Import ${n}</button></div>`);
+    const text = d.querySelector('.dwct'), [cancel, ok] = d.querySelectorAll('.dwf button');
+    text.append(el('p', '', from ? `${n} made on ${from} will be added to ${to}.` : `The file does not say which symbol its drawings were made on. This chart is ${to}.`),
+      el('p', '', rank === 1 ? 'These are likely the same instrument, but broker prices can differ. Check the levels afterwards.' : 'Prices are not converted, so the drawings may be far off screen or at meaningless levels.'),
+      el('p', '', 'You can undo the import.'));
+    d.addEventListener('close', () => d.remove());
+    cancel.onclick = () => d.close();
+    ok.onclick = () => { d.close(); yes(); };
+    d.showModal();
+  }
   async function openImport() {
     const k = loaded, p = D.parseBoard(k);
     if (!p) return toast('Open a chart first');
@@ -1118,7 +1135,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
       impDlg = mkDialog('draw-imp', 'dwimp', `<div class="sh-h"><b>Import drawings</b><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="dwt" id="im-h"></div><div class="dws0"><input type="search" id="im-s" placeholder="Search symbol or source" autocomplete="off" aria-label="Search symbol or source"></div><div class="dwl" id="im-l" role="radiogroup" aria-label="Drawings to import"></div><div class="dwt" id="im-n"></div><div class="dwf"><span class="grow"></span><button id="im-no">Cancel</button><button id="im-ok" class="ok" disabled>Import</button></div>`);
       $('im-s').oninput = drawImport;
       $('im-no').onclick = () => impDlg.close();
-      $('im-ok').onclick = () => { const b = impSel, here = impDlg._k, name = b && impName(b); impDlg.close(); if (b) doImport(b, here, name); };
+      $('im-ok').onclick = () => { const b = impSel, here = impDlg._k, name = b && impName(b); if (b) confirmSymbol(b.sym, here, b.count, () => { impDlg.close(); doImport(b, here, name); }); };
     }
     impDlg._k = k; impDlg._p = p; impSel = null; impAll = null; $('im-s').value = '';
     $('im-h').textContent = `Into ${srcLabel(st.src)} · ${p.sym}`;
@@ -1482,6 +1499,6 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
   /* refresh: another device saved this symbol and store.js already put its copy in the cache */
   return { reset, refresh: (k) => { if (k === loaded && !draft && !unsaved) { sel = null; multi = new Set(); fill(k); redraw(); } }, open: openDialog, setTool, select, items: () => items, state: () => ({ tool, sel, draft: !!draft, opts }), place, pick, mkCtx,
     /* for the object tree */
-    kept, records: () => kept().map(record), addImported, dialog: mkDialog, board: () => loaded, selected: picked, selectMany, apply, snapshot, restore, removeMany, cloneMany, order, visPreset, setStack, icons: ICON, importDrawings: openImport,
+    kept, records: () => kept().map(record), addImported, confirmSymbol, dialog: mkDialog, board: () => loaded, selected: picked, selectMany, apply, snapshot, restore, removeMany, cloneMany, order, visPreset, setStack, icons: ICON, importDrawings: openImport,
     settings: (ids) => { const d = ids.length === 1 && byId(ids[0]); if (d) openSettings(d); else openMulti(ids); } };
 })();
