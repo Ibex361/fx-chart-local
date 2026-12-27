@@ -32,13 +32,25 @@ input:where([type=range]:not(.cp-s))::-moz-range-thumb{width:14px;height:14px;bo
 
 /* drop-down list */
 .tv-pop{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;overflow:hidden;z-index:60}
-.tv-menu{position:absolute;display:flex;flex-direction:column;max-width:calc(100vw - 16px);padding:6px 0;overflow-y:auto;overscroll-behavior:contain;border-radius:var(--tv-r);background:var(--tv-surface);color:var(--tv-text);box-shadow:0 2px 4px #0006,0 0 0 1px var(--tv-line);font:14px/20px var(--tv-font)}
-.tv-menu button{flex:none;display:block;width:100%;min-height:40px;margin:0;padding:0 16px;border:0;border-radius:0;background:none;color:inherit;font:inherit;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.tv-menu{position:absolute;display:flex;flex-direction:column;max-width:calc(100vw - 16px);padding:6px 0;overflow-y:auto;overscroll-behavior:contain;border-radius:var(--tv-r);background:var(--tv-surface);color:var(--tv-text);box-shadow:0 0 0 1px var(--tv-line),0 8px 24px #000a;font:14px/20px var(--tv-font);-webkit-user-select:none;user-select:none}
+/* action menus (UI.menu) float by themselves; a select's list sits inside .tv-pop */
+div.tv-menu.act{position:fixed;inset:auto;margin:0;border:0;min-width:224px;z-index:55}
+.tv-menu button{display:flex;flex:none;align-items:center;gap:12px;width:100%;height:auto;min-height:36px;margin:0;padding:0 14px;border:0;border-radius:0;background:none;color:inherit;font:inherit;text-align:left;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+@media (pointer:coarse){.tv-menu button{min-height:44px}}
+.tv-menu button>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tv-menu button>.mi-i{display:grid;flex:none;width:20px;height:20px;place-items:center;color:#b8b8b8}
+.tv-menu .mi-i svg{width:20px;height:20px;stroke-width:1.5}
+.tv-menu button>kbd{flex:none;margin-left:12px;font:inherit;font-size:12px;color:var(--tv-muted)}
+@media (pointer:coarse){.tv-menu button>kbd{display:none}}
+.tv-menu button>.mi-c{display:grid;flex:none;margin-right:-4px;color:var(--tv-muted)}
 @media (hover:hover){.tv-menu button:hover{background:var(--tv-raised)}}
-.tv-menu button:focus-visible{background:var(--tv-raised);outline:none}
-.tv-menu button[aria-selected=true]{background:var(--tv-selected);color:var(--tv-on-selected)}
+.tv-menu button:active,.tv-menu button:focus-visible{background:var(--tv-raised);outline:none}
+.tv-menu button[aria-selected=true],.tv-menu button[aria-current=true]{background:var(--tv-selected);color:var(--tv-on-selected)}
+.tv-menu button[aria-selected=true]>.mi-i,.tv-menu button[aria-current=true]>.mi-i{color:inherit}
+.tv-menu button.dg,.tv-menu button.dg>.mi-i{color:var(--tv-danger)}
 .tv-menu button:disabled{opacity:.4;cursor:default}
-.tv-menu .hd{padding:8px 16px 4px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--tv-muted)}
+.tv-menu hr{flex:none;margin:6px 0;border:0;border-top:1px solid var(--tv-line)}
+.tv-menu .hd{flex:none;padding:8px 14px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--tv-muted)}
 
 /* date and time picker, as TradingView's Android "Go to" */
 dialog.tv-dp,dialog.tv-tp{margin:auto;padding:0;border:0;border-radius:2px;background:#000;color:#fff;width:min(350px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 24px);overflow:hidden;font:14px/20px Roboto,var(--tv-font)}

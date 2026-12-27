@@ -62,17 +62,17 @@ window.Watch = (() => {
 @container wl (min-width:460px){.wn small{display:block}.wl-cols,.wr-c{grid-template-columns:22px minmax(0,1fr) 92px 84px 70px}}
 @container wl (max-width:340px){.wr-logo{display:none}.wl-cols,.wr-c{grid-template-columns:minmax(56px,1fr) minmax(0,80px) minmax(0,70px) 58px;column-gap:4px}#wl .wl-cols button:first-child{grid-column:1}}
 @media (min-width:760px){#wl{height:auto;width:340px;flex:none;border-top:0;border-left:1px solid #2e2e2e}.wl-grip{display:none}.wl-h{padding-top:4px;height:42px}}
-dialog.wm{padding:6px 0;width:min(320px,calc(100vw - 32px));max-height:min(560px,calc(100dvh - 32px));border:1px solid var(--ln);border-radius:12px;background:#2e2e2e;color:var(--fg);overflow:auto}
+dialog.wm{padding:6px 0;width:min(320px,calc(100vw - 32px));max-height:min(560px,calc(100dvh - 32px));border:0;border-radius:8px;background:#1f1f1f;color:#dbdbdb;box-shadow:0 0 0 1px #3d3d3d,0 8px 24px #000a;overflow:auto}
 dialog.wm::backdrop{background:#0009}
 .wm h2{margin:6px 16px 8px;font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wm hr{border:0;border-top:1px solid var(--ln);margin:6px 0}
-.wm .mi{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:0 16px;border:0;border-radius:0;background:none;color:inherit;text-align:left;font-size:14px}
-.wm .mi:hover,.wm .mi:active{background:#3d3d3d}.wm .mi.dg{color:#f23645}.wm .mi span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wm .mi small{color:var(--mut)}
-.wm .mi i{width:12px;height:12px;border-radius:3px;flex:none}.wm .mi.on span{font-weight:700}.wm .mi.on::after{content:'✓';color:#f2f2f2;font-weight:700}
+.wm .mi{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:0 16px;border:0;border-radius:0;background:none;color:inherit;text-align:left;font-size:14px}
+.wm .mi:hover,.wm .mi:active{background:#2e2e2e}.wm .mi.dg{color:#f23645}.wm .mi span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wm .mi small{color:var(--mut)}
+.wm .mi i{width:12px;height:12px;border-radius:3px;flex:none}.wm .mi.on{background:#f2f2f2;color:#0f0f0f}.wm .mi.on small{color:#5c5c5c}
 .wm .sw{display:flex;justify-content:space-between;padding:2px 12px 6px}.wm .sw button{width:36px;height:36px;padding:0;border:0;border-radius:8px;background:none;display:grid;place-items:center}
 .wm .sw button::after{content:'';width:18px;height:18px;border-radius:4px;background:var(--c)}.wm .sw button.on{box-shadow:inset 0 0 0 2px #dbdbdb}
 .wm .sw button.no::after{background:none;border:2px solid var(--mut);width:14px;height:14px}
-.wm form{display:flex;flex-direction:column;gap:12px;padding:6px 16px 10px}.wm input[type=text],.wm textarea{width:100%;padding:9px 10px;border:1px solid var(--ln);border-radius:8px;background:#1f1f1f;color:inherit;font:inherit}
+.wm form{display:flex;flex-direction:column;gap:12px;padding:6px 16px 10px}.wm input[type=text],.wm textarea{width:100%;padding:9px 10px;border:1px solid var(--ln);border-radius:8px;background:#0f0f0f;color:inherit;font:inherit}
 .wm textarea{height:120px;resize:vertical;font-size:13px}.wm input[type=file]{width:100%;font-size:13px}
 .wm .ok{display:flex;justify-content:flex-end;gap:8px}.wm .ok button{min-width:80px;height:38px}.wm p{margin:0;color:var(--mut);font-size:13px}
 `));

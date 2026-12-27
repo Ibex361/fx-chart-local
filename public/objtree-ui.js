@@ -12,6 +12,7 @@ window.Tree = (() => {
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const svg = (d, size = 20) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const ICON = {
+    alarm: svg('<circle cx="12" cy="13" r="7"/><path d="M12 10v3l2 1.5M4.5 5.5l3-2.5M19.5 5.5l-3-2.5"/>'),
     tree: svg('<path d="M12 4l8.5 4.5L12 13 3.5 8.5z"/><path d="M3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5"/>'),
     close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 18),
     newGroup: svg('<path d="M3.5 6.5a1 1 0 0 1 1-1h5l2 2.5h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M12 11v5M9.5 13.5h5"/>'),
@@ -50,7 +51,7 @@ window.Tree = (() => {
   const VOLUME = '$v';
   const saveStack = () => Store.write('tree', stack);
   let mine = new Set(), expect = '', anchor = null, picking = false, editing = null, hoverT = null;
-  let panel = null, listEl = null, barEl = null, dataEl = null, menuEl = null, raf = 0, stackSig = '', drawnSig = null;
+  let panel = null, listEl = null, barEl = null, dataEl = null, raf = 0, stackSig = '', drawnSig = null;
 
   /* ---------- sources ---------- */
   const inds = () => window.Ind?.items || [];
@@ -183,9 +184,9 @@ window.Tree = (() => {
   const CSS = `
 #ot{--ot-bg:#0f0f0f;--ot-ln:#2e2e2e;--ot-fg:#dbdbdb;--ot-mut:#8c8c8c;--ot-hi:#1f1f1f;--ot-sel:#142e61;display:none;flex:0 0 auto;flex-direction:column;position:relative;height:var(--oth,50%);min-height:0;min-width:0;border-top:1px solid var(--ot-ln);background:var(--ot-bg);color:var(--ot-fg);font:400 14px/18px -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #ot.open{display:flex}
-#ot button,.ot-menu button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+#ot button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #ot .ot-data button{cursor:pointer}
-#ot button:focus-visible,.ot-menu button:focus-visible,.ot-row:focus-visible{outline:2px solid #2962ff;outline-offset:-2px}
+#ot button:focus-visible,.ot-row:focus-visible{outline:2px solid #2962ff;outline-offset:-2px}
 .ot-grip{height:14px;flex:none;display:grid;place-items:center;cursor:ns-resize;touch-action:none;position:relative}.ot-grip::before{content:'';position:absolute;left:0;right:0;top:-16px;bottom:0}.ot-grip::after{content:'';width:36px;height:4px;border-radius:2px;background:#4a4a4a}
 .ot-h{display:flex;align-items:center;flex:none;gap:6px;padding:10px 8px 4px 14px}
 .ot-tabs{display:flex;flex:1;min-width:0;padding:2px;border-radius:8px;background:#242424}
@@ -234,12 +235,7 @@ window.Tree = (() => {
 .ot-data section.off h3>span,.ot-data section.off h3>i{opacity:.3}
 @media (hover:hover){.ot-data section:not(:first-child):hover{background:var(--ot-hi)}.ot-data section:not(.off) h3>button{visibility:hidden}.ot-data section:hover h3>button{visibility:visible}}
 .ot-data dl{display:flex;justify-content:space-between;gap:12px;margin:0;padding:4px 14px}.ot-data dt{color:#b8b8b8;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ot-data dd{margin:0;text-align:right;white-space:nowrap}
-.ot-menu{position:fixed;z-index:40;min-width:220px;max-width:min(300px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow-y:auto;padding:6px 0;border:1px solid #2e2e2e;border-radius:8px;background:#1f1f1f;color:#dbdbdb;box-shadow:0 4px 18px #000a;font:400 14px/18px -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif}
-.ot-menu button{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:0 12px;text-align:left}
-.ot-menu button>kbd{font:inherit;color:#6b6b6b}.ot-menu button>i{width:20px;flex:none;display:grid;place-items:center}.ot-menu button>span{flex:1;min-width:0}.ot-menu button>b{display:grid;color:#8c8c8c}
-@media (hover:hover){.ot-menu button:hover,.ot-menu button.on{background:#2e2e2e}}.ot-menu button:active{background:#2e2e2e}
-.ot-menu hr{border:0;border-top:1px solid #3d3d3d;margin:6px 0}
-@media (pointer:coarse){#ot .ot-tabs button{height:34px}.ot-row{height:44px}.ot-row .ch{height:44px;width:24px}#ot .ot-act button{width:36px;height:40px}.ot-menu button{min-height:44px}}
+@media (pointer:coarse){#ot .ot-tabs button{height:34px}.ot-row{height:44px}.ot-row .ch{height:44px;width:24px}#ot .ot-act button{width:36px;height:40px}}
 @media (min-width:760px){#ot{height:auto;width:300px;border-top:0;border-left:1px solid var(--ot-ln)}.ot-grip{display:none}}
 html.ml-cell #ot.open{position:fixed;inset:0 0 0 auto;width:min(300px,100%);height:auto;z-index:20;border-top:0;border-left:1px solid var(--ot-ln)}
 dialog.ot-man{width:min(420px,calc(100vw - 24px));height:min(560px,84dvh)}
@@ -459,7 +455,7 @@ dialog.ot-man{width:min(420px,calc(100vw - 24px));height:min(560px,84dvh)}
     else if (e.key === 'Delete' || e.key === 'Backspace') remove(sel);
     else if (e.key === 'Enter' && n) settings(n);
     else if (e.key === 'F2' && n && n.t !== 'src') startRename(n.id);
-    else if (e.key === 'Escape') { if (menuEl) closeMenu(); else choose(new Set()); }
+    else if (e.key === 'Escape') { if (window.UI.menuOpen('ot')) closeMenu(); else choose(new Set()); }
     else return;
     e.preventDefault(); e.stopPropagation();
   }
@@ -531,47 +527,8 @@ dialog.ot-man{width:min(420px,calc(100vw - 24px));height:min(560px,84dvh)}
   }
 
   /* ---------- menus ---------- */
-  function closeMenu() {
-    if (!menuEl) return;
-    menuEl.remove(); menuEl = null; removeEventListener('pointerdown', away, true);
-  }
-  function away(e) { if (!e.target.closest?.('.ot-menu')) closeMenu(); }
-  /* items: '-' | { label, icon, fn } | { label, icon, sub: items }. A submenu opens in place, with a way back. */
-  function menu(items, x, y, back) {
-    closeMenu();
-    const m = el('div', 'ot-menu'); m.setAttribute('role', 'menu');
-    /* A long press opens the menu under the finger: the click that lifting it makes must not press an item. */
-    let armed = false;
-    m.addEventListener('pointerdown', () => { armed = true; }, true);
-    m.addEventListener('click', (e) => { if (!armed && e.detail) { e.stopPropagation(); e.preventDefault(); } }, true);
-    if (back) {
-      const b = el('button'); b.type = 'button'; b.innerHTML = `<i>${ICON.back}</i>`; b.append(el('span', '', back.title));
-      b.onclick = () => menu(back.items, x, y);
-      m.append(b, el('hr'));
-    }
-    for (const it of items) {
-      if (it === '-') { m.append(el('hr')); continue; }
-      const b = el('button'); b.type = 'button'; b.setAttribute('role', 'menuitem');
-      const i = el('i'); i.innerHTML = it.icon || ''; b.append(i, el('span', '', it.label));
-      if (it.sub) { const c = el('b'); c.innerHTML = ICON.chev; b.append(c); b.setAttribute('aria-haspopup', 'menu'); }
-      if (it.hint) b.append(el('kbd', '', it.hint));
-      b.onclick = () => { if (it.sub) return menu(it.sub, x, y, { title: it.label, items }); closeMenu(); it.fn(); };
-      m.append(b);
-    }
-    m.addEventListener('keydown', (e) => {
-      const list = [...m.querySelectorAll('button')], at = list.indexOf(document.activeElement);
-      if (e.key === 'Escape') closeMenu();
-      else if (e.key === 'ArrowDown') list[(at + 1) % list.length]?.focus();
-      else if (e.key === 'ArrowUp') list[(at - 1 + list.length) % list.length]?.focus();
-      else return;
-      e.preventDefault(); e.stopPropagation();
-    });
-    document.body.append(m);
-    m.style.left = Math.min(Math.max(8, x), Math.max(8, innerWidth - m.offsetWidth - 8)) + 'px';
-    m.style.top = Math.min(Math.max(8, y), Math.max(8, innerHeight - m.offsetHeight - 8)) + 'px';
-    menuEl = m; m.querySelector('button')?.focus({ preventScroll: true });
-    setTimeout(() => { if (menuEl === m) addEventListener('pointerdown', away, true); });
-  }
+  const closeMenu = () => window.UI?.closeMenu('ot');
+  const menu = (items, x, y) => window.UI.menu(items, { x, y, owner: 'ot' });
   const orderItems = (nodes) => [['Bring to front', 'front'], ['Bring forward', 'forward'], ['Send backward', 'backward'], ['Send to back', 'back']].map(([label, op]) => ({ label, fn: () => visual(nodes, op) }));
   const VIS = [['Current interval only', 'current'], ['Current interval and above', 'above'], ['Current interval and below', 'below'], ['All intervals', 'all']];
   function rowMenu(id, x, y) {
@@ -583,8 +540,8 @@ dialog.ot-man{width:min(420px,calc(100vw - 24px));height:min(560px,84dvh)}
     const hidden = nodes.every(hiddenNode), locked = onlyDraws && allOf(nodes, 'lock');
     const items = [], sep = () => { if (items.length && items[items.length - 1] !== '-') items.push('-'); };
     const group = one && n.t === 'g', alerts = one && window.Alerts;
-    if (alerts && kinds.has('ind')) items.push({ label: 'Add alert…', fn: () => window.Alerts.forIndicator(indById(n.id)) });
-    if (alerts && kinds.has('d') && window.AlertDraw?.supports(n.d)) items.push({ label: 'Add alert…', fn: () => window.Alerts.forDrawing(n.d) });
+    if (alerts && kinds.has('ind')) items.push({ label: 'Add alert…', icon: ICON.alarm, fn: () => window.Alerts.forIndicator(indById(n.id)) });
+    if (alerts && kinds.has('d') && window.AlertDraw?.supports(n.d)) items.push({ label: 'Add alert…', icon: ICON.alarm, fn: () => window.Alerts.forDrawing(n.d) });
     sep();
     const rename = { label: 'Rename', icon: ICON.pencil, fn: () => startRename(n.id) };
     if (group) { if (!T.AUTO.has(n.id)) items.push(rename); } // a group's own menu is short on TradingView

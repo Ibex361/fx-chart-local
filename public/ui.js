@@ -12,6 +12,82 @@
   const timeText = (s) => { const [h, m] = s.split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); };
   const fire = (el) => { el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
 
+  /* ---------- action menus: the one menu every module uses ----------
+     menu(items, o). items: '-' | { head } | { label, icon (svg markup), hint, danger, checked, selected, disabled,
+     sub: items, fn }. A submenu opens in place, with a way back. o: anchor (element; a second tap on it closes) or rect,
+     or x and y; end: align right edges; up: open above; owner: who may close it; label. */
+  const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const chevron = (d) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+  let act = null; // { el, o }
+  const menuOpen = (owner) => !!act && (!owner || act.o.owner === owner);
+  function closeAct() { if (act) { act.el.remove(); act = null; } }
+  function place(el, o) {
+    const r = o.anchor ? o.anchor.getBoundingClientRect() : o.rect || { left: o.x, right: o.x, top: o.y, bottom: o.y };
+    const gap = o.anchor || o.rect ? 6 : 0;
+    el.style.maxHeight = `${innerHeight - 16}px`;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    const below = innerHeight - r.bottom - gap - 8, above = r.top - gap - 8;
+    const down = o.up ? above < h && below > above : below >= h || below >= above;
+    const room = down ? below : above, tall = o.anchor || o.rect ? Math.min(h, Math.max(160, room)) : h;
+    el.style.maxHeight = `${tall}px`;
+    el.style.left = `${Math.max(8, Math.min(o.end ? r.right - w : r.left, innerWidth - w - 8))}px`;
+    el.style.top = `${Math.max(8, Math.min(down ? r.bottom + gap : r.top - gap - tall, innerHeight - tall - 8))}px`;
+  }
+  function menu(items, o = {}) {
+    closeMenu();
+    if (o.anchor && act?.o.anchor === o.anchor) return closeAct();
+    closeAct();
+    const el = make('div', 'tv-menu act ev-ui'); // ev-ui: not part of the chart
+    el.setAttribute('role', 'menu'); if (o.label) el.setAttribute('aria-label', o.label);
+    /* A long press opens a menu under the finger: the click that lifting it makes must not press an item. */
+    let armed = false;
+    el.addEventListener('pointerdown', () => { armed = true; }, true);
+    el.addEventListener('click', (e) => { if (!armed && e.detail) { e.stopPropagation(); e.preventDefault(); } }, true);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    const draw = (list, back) => {
+      const icons = !!back || list.some((i) => i.icon || i.checked !== undefined); // one column for all, or none
+      const row = (cls, icon, label) => {
+        const b = btn('', cls); b.setAttribute('role', 'menuitem');
+        if (icons) b.append(make('i', 'mi-i', icon));
+        b.append(Object.assign(make('span'), { textContent: label }));
+        return b;
+      };
+      el.replaceChildren();
+      if (back) { const b = row('', chevron('M15 6l-6 6 6 6'), back.label); b.onclick = () => { draw(back.list); place(el, o); }; el.append(b, make('hr')); }
+      let rule = false;
+      for (const it of list) {
+        if (it === '-') { rule = el.childElementCount > 0; continue; }
+        if (rule) { el.append(make('hr')); rule = false; }
+        if (it.head) { el.append(Object.assign(make('div', 'hd'), { textContent: it.head })); continue; }
+        const b = row(it.danger ? 'dg' : '', it.checked ? CHECK : it.icon || '', it.label);
+        if (it.checked !== undefined) { b.setAttribute('role', 'menuitemcheckbox'); b.setAttribute('aria-checked', !!it.checked); }
+        if (it.selected) b.setAttribute('aria-current', 'true');
+        b.disabled = !!it.disabled;
+        if (it.hint) b.append(Object.assign(make('kbd'), { textContent: it.hint }));
+        if (it.sub) { b.append(make('i', 'mi-c', chevron('M9 6l6 6-6 6'))); b.setAttribute('aria-haspopup', 'menu'); }
+        b.onclick = () => {
+          if (it.sub) { draw(it.sub, { label: it.label, list }); place(el, o); return el.querySelector('button')?.focus({ preventScroll: true }); }
+          closeAct(); it.fn();
+        };
+        el.append(b);
+      }
+    };
+    draw(items);
+    el.addEventListener('keydown', (e) => {
+      const all = [...el.querySelectorAll('button:enabled')], at = all.indexOf(document.activeElement);
+      const d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (e.key === 'Escape' || e.key === 'Tab') closeAct();
+      else if (d) all[(at + d + all.length) % all.length]?.focus();
+      else return void e.stopPropagation();
+      e.preventDefault(); e.stopPropagation();
+    });
+    (o.anchor?.closest('dialog[open]') || document.body).append(el);
+    if (el.showPopover) { el.popover = 'manual'; el.showPopover(); }
+    act = { el, o };
+    place(el, o);
+    el.querySelector('button:enabled')?.focus({ preventScroll: true });
+  }
+
   /* ---------- select list ---------- */
   let pop = null;
   function closeMenu() {
@@ -21,7 +97,7 @@
     if (from.isConnected) from.focus({ preventScroll: true });
   }
   function openMenu(sel) {
-    closeMenu();
+    closeMenu(); closeAct();
     if (sel.disabled || !sel.options.length) return;
     const el = make('div', 'tv-pop'), menu = make('div', 'tv-menu');
     menu.setAttribute('role', 'listbox');
@@ -32,7 +108,8 @@
       const g = o.parentElement.tagName === 'OPTGROUP' ? o.parentElement.label : null;
       if (g !== group && g) menu.append(Object.assign(make('div', 'hd'), { textContent: g }));
       group = g;
-      const b = btn(o.textContent);
+      const b = btn('');
+      b.append(Object.assign(make('span'), { textContent: o.textContent }));
       b.setAttribute('role', 'option'); b.setAttribute('aria-selected', i === sel.selectedIndex); b.disabled = o.disabled;
       b.onclick = () => { const changed = sel.selectedIndex !== i; sel.selectedIndex = i; closeMenu(); if (changed) fire(sel); };
       menu.append(b);
@@ -218,6 +295,8 @@
     if (t.matches?.('select') && (open || e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); e.stopPropagation(); openMenu(t); }
     else if (t.matches?.(NATIVE) && open) { e.preventDefault(); e.stopPropagation(); openInput(t); }
   }, true);
-  addEventListener('resize', closeMenu);
-  window.UI = { datePicker, timePicker, openMenu, closeMenu };
+  addEventListener('pointerdown', (e) => { if (act && !act.el.contains(e.target) && !act.o.anchor?.contains(e.target)) closeAct(); }, true);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && act) { e.preventDefault(); e.stopPropagation(); closeAct(); } }, true);
+  addEventListener('resize', () => { closeMenu(); closeAct(); });
+  window.UI = { datePicker, timePicker, openMenu, menu, menuOpen, closeMenu: (owner) => { if (menuOpen(owner)) closeAct(); } };
 })();

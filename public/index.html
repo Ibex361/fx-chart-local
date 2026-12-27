@@ -33,6 +33,7 @@ button.on{background:#f2f2f2;border-color:#f2f2f2;color:#0f0f0f}
 #legend .lg-vals{display:flex;gap:8px;width:max-content;max-width:100%;border-radius:3px;background:var(--lbg,transparent);white-space:nowrap;font-variant-numeric:tabular-nums}
 #l-ch:empty{display:none}
 #l-main{max-width:calc(100% - var(--psw,60px) - 150px)} /* the header stops before the tools */
+@media (min-width:481px){#l-main{max-width:calc(100% - var(--psw,60px) - 272px)}} /* seven tool buttons in a row */
 @media (max-width:480px){#l-main{max-width:calc(100% - var(--psw,60px) - 40px)}}
 @media (min-width:721px){#l-main{display:flex;align-items:center;gap:8px}} /* room for one line, as on TradingView's web chart */
 #l-pop{position:absolute;left:8px;z-index:8;width:max-content;max-width:min(280px,calc(100% - 16px));padding:10px 12px;border-radius:6px;background:#1f1f1f;color:#dbdbdb;box-shadow:0 2px 8px #0008;font-size:12px;line-height:17px}

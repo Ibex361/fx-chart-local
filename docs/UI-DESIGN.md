@@ -14,6 +14,14 @@
 
 Tokens are in public/ui.css (`--tv-*`). Menus, date and time pickers are in public/ui.js.
 
+## Menus
+Every action menu is `UI.menu(items, o)`; never build another. One 20px icon column so labels line up, related actions
+grouped by dividers, several variants of one action folded into a submenu (Visual order), destructive items red and last,
+the current choice inverted or ticked. 36px rows, 44px on touch.
+Design judgement, informed by https://www.nngroup.com/articles/contextual-menus-guidelines/: no TradingView menu spec
+was found.
+In the Drawing tools window, switches are tiles that say On or Off and one-off actions are in its More menu.
+
 ## Class names
 Every style block applies to the whole page once added. Scope a rule to its window (`#tf-dlg .tl`) or prefix the name (`ind-n`). `test/ui-styles.test.mjs` fails on a shared bare class.
 

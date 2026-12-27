@@ -187,11 +187,11 @@ width and style, opens the settings (style, text, coordinates, per-interval visi
 Whatever you change on a drawing (there or in the settings) is where the next drawing of the same tool starts, so there is
 no "save as default" step; its text, lock and intervals are not carried over, and Reset in the settings brings back the
 original style. Text above or below a shape (Top, Bottom) sits outside it, Middle inside, as on TradingView.
-Deleting a locked drawing asks first ("Don't show again" remembers the answer; the dialog's "Remove locked" switches
-between ask, always and never); Remove all skips locked drawings unless that is set to always. With **Auto-lock** on (Drawing tools), every drawing
+Deleting a locked drawing asks first ("Don't show again" remembers the answer; **Drawing tools > More > Remove locked** picks
+between ask, always and never); Remove all (same menu, confirmed in its submenu) skips locked drawings unless that is set to always. With **Auto-lock** on (Drawing tools), every drawing
 locks as soon as you tap away from it: tap it and press Unlock to adjust it. Long and Short positions are left out: only their Lock button locks them. Measure disappears with the next tap. Drawings are saved on the server, one file per
 symbol **on one source** (`drawings/OANDA.XAUUSD.json`), so every device shows them and they follow the symbol across
-timeframes. Exness XAUUSD and OANDA XAUUSD keep separate drawings (broker prices differ a little); **Drawing tools >
+timeframes. Exness XAUUSD and OANDA XAUUSD keep separate drawings (broker prices differ a little); **Drawing tools > More >
 Import drawings** copies drawings from any other chart onto the one you are on, whatever its symbol or source, since brokers
 name one instrument differently (`USTEC`, `NAS100USD`). The list has three groups: the same symbol, likely the same instrument
 under another name, and other symbols; the search box narrows it. Pick one and Import. It adds copies, skips any that are
@@ -232,7 +232,7 @@ The layers button in the toolbar (Alt+D for the Data window) opens a column besi
 a phone (drag its handle to resize). It lists the drawings, the indicators and the symbol, front first. Lock, hide or
 remove from the row. A locked object shows a solid amber lock on a tint, a partly locked group an amber outline lock with
 a dash, an unlocked one a grey open lock (on desktop only on hover). Volume has its own row and eye. Drag to change what covers what: candles and indicators take part, so a drawing can sit behind
-them. **Drawing tools > Export file** saves this chart's drawings; **Import file** previews a saved file and adds the ones you tick. New long and short positions go into a **Positions** group, which has a sky-blue folder and a fixed name. Drawings made during Bar Replay go into a **Bar replay** group, which behaves like any other group, but has a violet play-marked folder and a fixed name. Select several (Ctrl/Cmd or Shift; on a phone, press and hold a row > Select multiple) to group them, clone
+them. **Drawing tools > More > Export file** saves this chart's drawings; **Import file** previews a saved file and adds the ones you tick. New long and short positions go into a **Positions** group, which has a sky-blue folder and a fixed name. Drawings made during Bar Replay go into a **Bar replay** group, which behaves like any other group, but has a violet play-marked folder and a fixed name. Select several (Ctrl/Cmd or Shift; on a phone, press and hold a row > Select multiple) to group them, clone
 them or set their style and intervals together. Groups nest. Rename by clicking a selected row again, or from its menu.
 On a phone, press and hold then drag to reorder; hold and let go for the menu. **Manage drawings** lists every saved
 board. The Data window shows the values of the bar under the crosshair. Sources and open points:

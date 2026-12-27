@@ -36,6 +36,14 @@ window.Draw = (() => {
     gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>', 18),
     lock: svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', 18),
     unlock: svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-1.9"/>', 18),
+    autoLock: svg('<rect x="3.5" y="10.5" width="11" height="9" rx="2"/><path d="M6 10.5V8a3 3 0 0 1 6 0v2.5"/><path d="M18 3.5v6M15 6.5h6"/>'),
+    lockDel: svg('<rect x="3.5" y="10.5" width="11" height="9" rx="2"/><path d="M6 10.5V8a3 3 0 0 1 6 0v2.5"/><path d="M15.5 4l5 5M20.5 4l-5 5"/>'),
+    copyIn: svg('<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2M14 11.5v5M11.5 14h5"/>'),
+    fileIn: svg('<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/>'),
+    fileOut: svg('<path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 19.5h14"/>'),
+    alarm: svg('<circle cx="12" cy="13" r="7"/><path d="M12 10v3l2 1.5M4.5 5.5l3-2.5M19.5 5.5l-3-2.5"/>'),
+    order: svg('<path d="M12 3.5L18.5 10h-13zM12 20.5L5.5 14h13z"/>'),
+    layers: svg('<path d="M12 4l8.5 4.5L12 13 3.5 8.5z"/><path d="M3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5"/>'),
     copy: svg('<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>', 18),
     trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 1.8h6a2 2 0 0 0 2-1.8l1-12M9 7V4.5h6V7"/>', 18),
     x: svg('<path d="M6 6l12 12M18 6L6 18"/>', 16),
@@ -763,16 +771,18 @@ window.Draw = (() => {
 .dw-ui .sp{width:1px;height:22px;margin:0 3px;background:var(--ln)}
 .dw-ui .sw2{width:22px;height:22px;border-radius:6px;border:1px solid #ffffff3a;background:var(--c)}
 #dfav .chv svg{transition:transform .12s}#dfav.c .chv svg{transform:rotate(-90deg)}
-#dsel{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;touch-action:pan-x;overscroll-behavior:contain}#dsel::-webkit-scrollbar{display:none}#dsel>*{flex:none}#dsel button{width:36px}@media (max-width:420px){#dsel button{width:34px}#dsel .tx{min-width:30px;padding:0 4px}}#dsel .tx{width:auto;min-width:34px;padding:0 6px}#dsel .gr{width:20px}
+#dsel{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;touch-action:pan-x;overscroll-behavior:contain}#dsel::-webkit-scrollbar{display:none}#dsel>*{flex:none}#dsel button{width:36px}#dsel .lw{width:auto}@media (max-width:420px){#dsel button{width:34px}#dsel .lw{width:auto}#dsel .tx{min-width:30px;padding:0 4px}}#dsel .tx{width:auto;min-width:34px;padding:0 6px}#dsel .gr{width:20px}
 .dw-ui .cnt{padding:0 8px;font-size:12px;font-weight:600;white-space:nowrap}
 #dhint{left:50%;bottom:42px;transform:translateX(-50%);padding:5px 6px 5px 12px;gap:6px;font-size:13px;white-space:nowrap}
 #dhint button{width:auto;height:32px;padding:0 10px;font-size:13px}
 dialog.dwd{width:min(460px,calc(100vw - 24px));height:min(640px,86dvh)}
 dialog.dwx{width:min(380px,calc(100vw - 24px))}
 .dwp input[type=checkbox]{width:22px;height:22px}
-.dwq{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px 14px 8px}
-.dwq button{display:flex;align-items:center;gap:8px;height:40px;padding:0 10px;font-size:13px;line-height:1.15;border:1px solid var(--ln);border-radius:10px;background:#2e2e2e;color:var(--fg);text-align:left;font-size:13px}
-.dwq button.on{background:#f2f2f2;border-color:#f2f2f2;color:#0f0f0f}.dwq button small{margin-left:auto;color:var(--mut)}.dwq .dg{color:#ef5350}
+.dw-hb{display:flex;gap:2px}
+.dwq{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:4px 14px 10px}
+.dwq button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;height:68px;padding:0 4px;border:1px solid transparent;border-radius:8px;background:#2a2a2a;color:var(--fg);-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.dwq span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:16px}.dwq small{font-size:11px;line-height:13px;color:var(--mut)}
+.dwq button.on{background:#3d3d3d;border-color:#8c8c8c;color:#fff}.dwq button.on small{color:#fff}
 .dws0{padding:0 14px 8px}.dws0 input{width:100%;height:40px;padding:0 12px 0 38px;border:1px solid var(--ln);border-radius:10px;background:#2e2e2e url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23868993' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") 11px 50%/18px no-repeat;color:var(--fg);font-size:15px}.dws0 input:focus{outline:none;border-color:#8c8c8c}
 .dwl{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--ln)}
 .dwh{position:sticky;top:0;z-index:1;padding:14px 16px 8px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#8c8c8c;background:#1f1f1f}
@@ -804,9 +814,6 @@ dialog.dwx{width:min(380px,calc(100vw - 24px))}
 .dw-ui .uc{position:relative}.dw-ui .ul{position:absolute;left:10px;right:10px;bottom:5px;height:3px;border-radius:2px}
 .dw-ui .lw{display:flex;align-items:center;gap:6px;width:auto;padding:0 6px}
 .dw-ln{display:block;flex:none;width:18px;height:0;border-top:2px solid currentColor}
-.dw-menu{position:fixed;z-index:40;display:flex;flex-direction:column;min-width:176px;padding:6px;border:1px solid var(--ln);border-radius:12px;background:#2e2e2e;box-shadow:0 8px 24px #000a}
-.dw-menu button{display:flex;align-items:center;gap:12px;height:42px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--fg);text-align:left;font-size:14px}
-.dw-menu button:hover,.dw-menu button.on{background:#3d3d3d}
 /* the settings dialog, as TradingView's phone app: black card, grey tabs on a track, outlined Cancel and a white Ok */
 dialog.dws{width:min(440px,calc(100vw - 24px));max-height:min(86dvh,780px);border:1px solid #3d3d3d;border-radius:24px;background:#000}
 dialog.dws .sh-h{padding:18px 16px 6px 22px}
@@ -972,26 +979,9 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
     b.style.left = Math.min(Math.max(0, x), Math.max(0, pw - w)) + 'px'; b.style.top = Math.min(Math.max(0, y), Math.max(0, r.height - h)) + 'px';
   }
   addEventListener('resize', () => { const b = $('dsel'); if (b) placeSel(b); });
-  /* A small popup list under a button (inside the dialog when the button is in one, so it stays on top). */
-  let menuEl = null;
-  function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; removeEventListener('pointerdown', menuAway, true); } }
-  function menuAway(e) { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }
-  function menu(anchor, list) {
-    closeMenu(); css();
-    const m = el('div', 'dw-menu'); m.setAttribute('role', 'menu');
-    for (const it of list) {
-      const b = el('button', it.on ? 'on' : ''); b.type = 'button'; b.setAttribute('role', 'menuitem');
-      if (it.icon) b.insertAdjacentHTML('beforeend', it.icon);
-      b.append(el('span', '', it.label));
-      b.onclick = () => { closeMenu(); it.fn(); };
-      m.append(b);
-    }
-    (anchor.closest('dialog') || document.body).append(m);
-    const r = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight, below = r.bottom + 6 + h <= innerHeight - 8;
-    m.style.left = Math.min(Math.max(8, r.left), Math.max(8, innerWidth - w - 8)) + 'px';
-    m.style.top = Math.max(8, below ? r.bottom + 6 : r.top - h - 6) + 'px';
-    menuEl = m; setTimeout(() => { if (menuEl === m) addEventListener('pointerdown', menuAway, true); });
-  }
+  /* Popup lists under a button: the shared menu (ui.js). */
+  const closeMenu = () => window.UI?.closeMenu('dw');
+  const menu = (anchor, list) => window.UI.menu(list, { anchor, owner: 'dw' });
   const miLine = (w, st) => `<i class="dw-ln" style="border-top:${w}px ${['solid', 'dotted', 'dashed'][st]} currentColor"></i>`;
   /* Templates: the defaults of a tool. Tweaks are remembered automatically; these three act on them by hand. */
   function tplMenu(anchor, d, after, inDialog) {
@@ -1014,6 +1004,14 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
   function uBtn(icon, color, label, open) {
     const b = ibtn('uc', icon, label, () => open(u)), u = el('i', 'ul');
     u.style.background = color; b.append(u); return b;
+  }
+  function moreItems(d, tl) { // grouped as on TradingView: about this drawing | arrange | elsewhere
+    const items = [];
+    if (tl.editable && !d.lock) items.push({ label: 'Edit text', icon: ICON.pencil, fn: () => editText(d) });
+    if (window.AlertDraw?.supports(d) && window.Alerts) items.push({ label: `Add alert on ${window.AlertDraw.nameOf(d)}\u2026`, icon: ICON.alarm, fn: () => window.Alerts.forDrawing(d) });
+    items.push('-', { label: 'Visual order', icon: ICON.order, sub: VISUAL.map(([label, op]) => ({ label, fn: () => order([d.id], op) })) }, { label: 'Clone', icon: ICON.copy, fn: () => clone(d) });
+    if (window.Tree) items.push('-', { label: 'Object tree\u2026', icon: ICON.layers, fn: () => window.Tree.open('tree') });
+    return items;
   }
   function syncBar() { // the floating bar of the selected drawing, in TradingView's order
     let b = $('dsel');
@@ -1044,14 +1042,14 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
         onChange: (c, o) => { s[tl.fillKey] = c; if (o != null) s.op = o; if (tl.ann?.fill) s.fill = true; change(d); syncBar(); } })));
       if (tl.text || tl.fmt) kids.push(uBtn(ICON.textT, s.tc, 'Text colour', (u) => ColorPicker.open({ title: 'Text colour', color: s.tc, onChange: (c) => { s.tc = c; change(d); syncBar(); } })));
       if (tl.main && !tl.noLine) kids.push(
-        ibtn('lw', `${miLine(2, 0)}<span>${s.width}px</span>`, 'Line width', (e) => menu(e.currentTarget, [1, 2, 3, 4].map((n) => ({ label: `${n}px`, icon: miLine(n, 0), on: s.width === n, fn: () => { s.width = n; change(d); syncBar(); } })))),
-        ibtn('', miLine(2, s.dash), 'Line style', (e) => menu(e.currentTarget, [['Solid', 0], ['Dashed', 2], ['Dotted', 1]].map(([label, v]) => ({ label, icon: miLine(2, v), on: s.dash === v, fn: () => { s.dash = v; change(d); syncBar(); } })))));
+        ibtn('lw', `${miLine(2, 0)}<span>${s.width}px</span>`, 'Line width', (e) => menu(e.currentTarget, [1, 2, 3, 4].map((n) => ({ label: `${n}px`, icon: miLine(n, 0), selected: s.width === n, fn: () => { s.width = n; change(d); syncBar(); } })))),
+        ibtn('', miLine(2, s.dash), 'Line style', (e) => menu(e.currentTarget, [['Solid', 0], ['Dashed', 2], ['Dotted', 1]].map(([label, v]) => ({ label, icon: miLine(2, v), selected: s.dash === v, fn: () => { s.dash = v; change(d); syncBar(); } })))));
     }
     kids.push(ibtn('', ICON.hex, 'Settings', () => openSettings(d)));
     kids.push(ibtn(d.lock ? 'lk' : '', d.lock ? ICON.lock : ICON.unlock, d.lock ? 'Unlock' : 'Lock', () => { d.lock = !d.lock; save(); syncBar(); redraw(); }));
     if (tl.angle && !d.lock) kids.push(ibtn(opts.angle ? 'lk' : '', ICON.angle, '45° alignment', () => { opts.angle = !opts.angle; saveOpts(); syncBar(); }));
     kids.push(ibtn('dg', ICON.trash, 'Delete', () => ask(d)),
-      ibtn('', ICON.more, 'More', (e) => menu(e.currentTarget, [...(tl.editable && !d.lock ? [{ label: 'Edit text', fn: () => editText(d) }] : []), ...(window.AlertDraw?.supports(d) && window.Alerts ? [{ label: 'Add alert on ' + (window.AlertDraw.nameOf(d)) + '\u2026', fn: () => window.Alerts.forDrawing(d) }] : []), { label: 'Clone', icon: ICON.copy, fn: () => clone(d) }, ...VISUAL.map(([label, op]) => ({ label, fn: () => order([d.id], op) })), ...(window.Tree ? [{ label: 'Object tree\u2026', fn: () => window.Tree.open('tree') }] : [])])));
+      ibtn('', ICON.more, 'More', (e) => menu(e.currentTarget, moreItems(d, tl))));
     b.hidden = false; b.replaceChildren(...kids); placeSel(b);
   }
   function change(d) {
@@ -1076,33 +1074,40 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
   }
   function openDialog() {
     if (!dlg) {
-      dlg = mkDialog('draw-dlg', 'dwd', `<div class="sh-h"><b>Drawing tools</b><button class="x" data-x aria-label="Close">${ICON.x}</button></div><div class="dwq" id="dw-q"></div><div class="dws0"><input type="search" id="dw-s" placeholder="Search tools" autocomplete="off" aria-label="Search drawing tools"></div><div class="dwl" id="dw-l"></div>`);
+      dlg = mkDialog('draw-dlg', 'dwd', `<div class="sh-h"><b>Drawing tools</b><span class="dw-hb"><button class="x" id="dw-more" aria-label="More drawing actions" aria-haspopup="menu">${ICON.more}</button><button class="x" data-x aria-label="Close">${ICON.x}</button></span></div><div class="dwq" id="dw-q"></div><div class="dws0"><input type="search" id="dw-s" placeholder="Search tools" autocomplete="off" aria-label="Search drawing tools"></div><div class="dwl" id="dw-l"></div>`);
       $('dw-s').oninput = () => drawDialog();
+      $('dw-more').onclick = (e) => menu(e.currentTarget, toolActions());
     }
     $('dw-s').value = ''; drawDialog(); if (!dlg.open) dlg.showModal();
   }
-  function drawDialog() {
-    const q = $('dw-q'), l = $('dw-l');
-    const quick = (cls, html, on) => { const b = el('button', cls); b.type = 'button'; b.innerHTML = html; b.onclick = on; return b; };
-    const sw = (key, label, icon) => quick(opts[key] ? 'on' : '', `${icon}<span>${label}</span>`, () => { opts[key] = !opts[key]; saveOpts(); if (key === 'hide') { select(null); redraw(); } if (key === 'lock') select(null); if (key === 'auto' && opts.auto) { select(null); if (autoLock(items)) { save(); syncBar(); redraw(); } } if (key === 'fav') favs_(); drawDialog(); });
-    let confirm = q._c;
-    const gone = (d) => !d.draft && (!d.lock || opts.rmLocked === 'always');
-    const rm = quick('dg', `${ICON.trash}<span>${confirm ? 'Tap again to remove' : 'Remove all'}</span><small>${items.filter(gone).length}</small>`, () => {
-      if (!confirm) { q._c = true; drawDialog(); clearTimeout(q._t); q._t = setTimeout(() => { q._c = false; if (dlg.open) drawDialog(); }, 3000); return; }
-      q._c = false;
+  /* What the drawing tools window can do besides switching modes, in its "More" menu. */
+  function toolActions() {
+    const gone = (d) => !d.draft && (!d.lock || opts.rmLocked === 'always'), n = items.filter(gone).length;
+    const shut = (fn) => () => { dlg.close(); fn(); };
+    const removeAll = () => {
       const kept = items.filter((d) => !d.draft && !gone(d)).length;
       items = items.filter((d) => !gone(d)); if (sel && !byId(sel)) sel = null;
       save(); syncBar(); redraw(); drawDialog();
       if (kept) toast(`${kept} locked drawing${kept > 1 ? 's' : ''} kept`);
-    });
+    };
     const RL = { ask: 'Ask', always: 'Always', never: 'Never' };
-    const lk = quick(opts.rmLocked === 'always' ? 'on' : '', `${ICON.lock}<span>Remove locked</span><small>${RL[opts.rmLocked]}</small>`, () => { opts.rmLocked = { ask: 'always', always: 'never', never: 'ask' }[opts.rmLocked]; saveOpts(); drawDialog(); });
+    return [
+      { label: 'Import drawings\u2026', icon: ICON.copyIn, fn: shut(openImport) },
+      { label: 'Import file\u2026', icon: ICON.fileIn, fn: shut(() => fileAction('pick')) },
+      { label: 'Export file', icon: ICON.fileOut, fn: shut(() => fileAction('save')) },
+      '-',
+      { label: `Remove locked: ${RL[opts.rmLocked]}`, icon: ICON.lockDel, sub: Object.entries(RL).map(([v, label]) => ({ label, checked: opts.rmLocked === v, fn: () => { opts.rmLocked = v; saveOpts(); } })) },
+      /* a second tap, inside the submenu, confirms */
+      { label: 'Remove all', icon: ICON.trash, danger: true, disabled: !n, sub: [{ label: `Remove ${n} drawing${n === 1 ? '' : 's'}`, icon: ICON.trash, danger: true, fn: removeAll }] },
+    ];
+  }
+  function drawDialog() {
+    const q = $('dw-q'), l = $('dw-l');
+    const tile = (on, label, icon, state, fn) => { const b = el('button', on ? 'on' : ''); b.type = 'button'; b.setAttribute('aria-pressed', !!on); b.innerHTML = `${icon}<span>${label}</span><small>${state}</small>`; b.onclick = fn; return b; };
+    const sw = (key, label, icon) => tile(opts[key], label, icon, opts[key] ? 'On' : 'Off', () => { opts[key] = !opts[key]; saveOpts(); if (key === 'hide') { select(null); redraw(); } if (key === 'lock') select(null); if (key === 'auto' && opts.auto) { select(null); if (autoLock(items)) { save(); syncBar(); redraw(); } } if (key === 'fav') favs_(); drawDialog(); });
     q.replaceChildren(
-      quick(opts.magnet ? 'on' : '', `${ICON.magnet}<span>Magnet</span><small>${MAG[opts.magnet]}</small>`, () => { opts.magnet = (opts.magnet + 1) % 3; saveOpts(); drawDialog(); }),
-      sw('stay', 'Stay in drawing mode', ICON.draw), sw('lock', 'Lock all', ICON.lock), sw('auto', 'Auto-lock', ICON.lock), sw('hide', 'Hide all', ICON.eye), sw('fav', 'Favourites bar', ICON.star), lk, rm,
-      quick('', `${ICON.copy}<span>Import drawings</span>`, () => { dlg.close(); openImport(); }),
-      quick('', `${ICON.copy}<span>Import file</span>`, () => { dlg.close(); fileAction('pick'); }),
-      quick('', `${ICON.copy}<span>Export file</span>`, () => { dlg.close(); fileAction('save'); }));
+      tile(opts.magnet, 'Magnet', ICON.magnet, MAG[opts.magnet], () => { opts.magnet = (opts.magnet + 1) % 3; saveOpts(); drawDialog(); }),
+      sw('stay', 'Keep drawing', ICON.draw), sw('lock', 'Lock all', ICON.lock), sw('auto', 'Auto-lock', ICON.autoLock), sw('hide', 'Hide all', ICON.eye), sw('fav', 'Favourites bar', ICON.star));
     const frag = document.createDocumentFragment();
     const find = $('dw-s').value.trim().toLowerCase();
     D.CATS.forEach((name, ci) => {

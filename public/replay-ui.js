@@ -482,10 +482,6 @@ body:has(#wrap.light) #rp-bar{--rp-bg:#fff;--rp-fg:#0f0f0f;--rp-off:#c4c4c4;--rp
 #rp-bar.busy::after{content:'';position:absolute;left:0;top:0;height:2px;width:30%;background:#2962ff;animation:rp-busy 1s ease-in-out infinite alternate}
 @keyframes rp-busy{to{left:70%}}
 @media (max-width:359px){#rp-bar{gap:0;padding:0 2px}#rp-bar button{min-width:37px}}
-.rp-menu{position:fixed;z-index:30;min-width:128px;max-height:min(420px,70dvh);overflow-y:auto;padding:6px 0;border-radius:8px;background:#1f1f1f;color:#dbdbdb;box-shadow:0 2px 12px #000a;font:400 15px -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif}
-.rp-menu button{display:flex;align-items:center;width:100%;min-height:42px;padding:0 16px;border:0;border-radius:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.rp-menu button:hover{background:#2e2e2e}.rp-menu button.on{background:#f2f2f2;color:#0f0f0f}
-.rp-menu h4{margin:0;padding:6px 16px 4px;font-size:11px;font-weight:400;letter-spacing:.6px;text-transform:uppercase;color:#8c8c8c}
 .rp-sel{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden}
 .rp-sel>*{position:absolute;left:0;top:0;will-change:transform}
 .rp-line{width:2px;background:#2962ff}
@@ -583,28 +579,10 @@ dialog.rp-dlg .sh-b{overflow-y:auto;min-height:0}
   }
 
   /* ---------- menus ---------- */
-  let menuEl = null;
-  function closeMenu() { menuEl?.remove(); menuEl = null; }
-  function menu(anchor, items) {
-    if (menuEl?.anchor === anchor) return closeMenu();
-    closeMenu();
-    const m = el('div', 'rp-menu rp-ui');
-    m.setAttribute('role', 'menu');
-    for (const it of items) {
-      if (it.head) { m.append(Object.assign(el('h4'), { textContent: it.head })); continue; }
-      const b = el('button', it.on ? 'on' : '');
-      b.type = 'button'; b.textContent = it.text; b.setAttribute('role', 'menuitem');
-      b.onclick = () => { closeMenu(); it.act(); };
-      m.append(b);
-    }
-    m.anchor = anchor;
-    document.body.append(m);
-    const r = anchor.getBoundingClientRect();
-    m.style.left = `${Math.max(6, Math.min(innerWidth - m.offsetWidth - 6, r.left))}px`;
-    m.style.top = `${Math.max(6, r.top - m.offsetHeight - 6)}px`;
-    menuEl = m;
+  const closeMenu = () => window.UI?.closeMenu('rp');
+  function menu(anchor, items) { // above the replay bar
+    window.UI.menu(items.map((it) => (it.head ? it : { label: it.text, selected: it.on, fn: it.act })), { anchor, up: true, owner: 'rp' });
   }
-  addEventListener('pointerdown', (e) => { if (menuEl && !menuEl.contains(e.target) && !menuEl.anchor.contains(e.target)) closeMenu(); }, true);
   const startMenu = () => [
     { text: 'Select bar', on: selecting, act: () => (selecting ? stopSelect() : startSelect()) },
     { text: 'Select date…', act: dateDialog },
@@ -875,7 +853,7 @@ dialog.rp-dlg .sh-b{overflow-y:auto;min-height:0}
   /* ---------- keys ---------- */
   addEventListener('keydown', (e) => {
     if (!open || document.querySelector('dialog[open]') || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
-    if (e.key === 'Escape') { if (menuEl) closeMenu(); else if (selecting && on) stopSelect(); return; }
+    if (e.key === 'Escape') { if (window.UI.menuOpen('rp')) closeMenu(); else if (selecting && on) stopSelect(); return; }
     if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || !on || selecting) return;
     if (e.key === 'ArrowDown') { e.preventDefault(); e.stopImmediatePropagation(); playing ? pause() : play(); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); e.stopImmediatePropagation(); pause(); one(); }

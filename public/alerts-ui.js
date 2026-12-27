@@ -16,6 +16,7 @@ window.Alerts = (() => {
   const svg = (d, w = 18, vb = '0 0 24 24', sw = 1.8) => `<svg viewBox="${vb}" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const icon = (name, w) => (name === 'alarm' ? svg(I.alarm, w, '-0.9 -0.9 25.8 25.8', 1.3) : svg(I[name], w));
   const I = {
+    tree: '<path d="M12 4l8.5 4.5L12 13 3.5 8.5z"/><path d="M3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5"/>',
     bell: '<path d="M6 17h12l-1.5-2V10a4.5 4.5 0 0 0-9 0v5z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     /* the circled plus of TradingView's + chip, and its "Add alert" alarm clock (measured from its Android screenshots) */
@@ -76,15 +77,6 @@ window.Alerts = (() => {
 #al-plus::before{content:'';position:absolute;inset:-6px 0 -6px -10px} /* the grab area is larger than the chip: TradingView's chip is small, a finger is not */
 #al-plus svg{display:block}
 @media (hover:hover){#al-plus:hover{filter:brightness(1.25)}}#al-plus:active{filter:brightness(1.4)}
-.al-menu{position:fixed;z-index:30;min-width:0;max-width:calc(100vw - 16px);padding:.3em 0;border:1px solid #212224;border-radius:.6em;background:#121212;color:#b8b8b8;box-shadow:0 .2em .9em #000a;line-height:1.2;-webkit-user-select:none;user-select:none}
-.al-menu button{position:relative;display:flex;align-items:center;gap:.6em;width:100%;height:2.18em;padding:0 .85em 0 .86em;border:0;background:none;color:inherit;font:inherit;text-align:left;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.al-menu button:active{background:#ffffff14}@media (hover:hover){.al-menu button:hover{background:#ffffff0f}}
-.al-menu .dg{color:#f23645}.al-menu button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-@media (pointer:coarse){.al-menu button::before{content:'';position:absolute;inset:-.4em 0}} /* rows keep TradingView's proportions; the touch area reaches past them */
-.al-menu kbd{margin-left:1.4em;font:inherit;font-size:.9em;color:#787878}@media (pointer:coarse){.al-menu kbd{display:none}}
-.al-menu hr{margin:.3em 0;border:0;border-top:1px solid #303030}
-.al-menu .hd{padding:.4em .91em;font-size:.85em;color:#787878;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.al-menu i{display:grid;flex:none;width:1.47em;height:1.47em;place-items:center}.al-menu i svg{width:100%;height:100%}
 #al-pops{position:fixed;z-index:25;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;width:min(360px,calc(100vw - 16px));pointer-events:none}
 .al-pop{display:flex;gap:10px;align-items:flex-start;padding:10px 6px 10px 12px;border-radius:6px;border-left:3px solid #f5a623;background:#1f1f1f;color:#dbdbdb;box-shadow:0 2px 12px #000c;font:13px/1.35 system-ui,sans-serif;pointer-events:auto}
 .al-pop>i{color:#f5a623;margin-top:1px}.al-pop div{flex:1;min-width:0;word-break:break-word}.al-pop b{display:block;font-size:14px}
@@ -181,37 +173,16 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     if (await send('PATCH', a.id, { price })) toast(`Alert moved to ${price}`, 'Undo', () => send('PATCH', a.id, { price: old }));
   }
 
-  /* ---------- menus (TradingView's context menu look) ---------- */
-  let menuEl = null, touchAt = 0; // touchAt: the last touch event (a phone's long press makes the browser fire a contextmenu, which is not a right-click)
-  function closeMenu() { menuEl?.remove(); menuEl = null; }
-  /* items: { label, hint, icon, danger, fn } | { head } | '-'; x, y in viewport pixels */
-  /* The menu is TradingView's: its text is the size of the price scale's, everything else in em. Given an anchor (the +
-     chip) it opens right-aligned under it, or above it when there is no room; otherwise at x, y. */
+  /* ---------- menus ---------- */
+  let touchAt = 0; // touchAt: the last touch event (a phone's long press makes the browser fire a contextmenu, which is not a right-click)
+  const closeMenu = () => window.UI?.closeMenu('al');
+  /* items: the shared menu's (ui.js), with icon given by name; x, y in viewport pixels, or an anchor rect (the + chip),
+     under which the menu opens right-aligned */
   function menu(items, x, y, from) {
-    closeMenu();
-    const g = geo(), m = el('div', 'al-menu al-ui'); m.setAttribute('role', 'menu');
-    m.style.font = `${g.f}px/1.2 ${g.font || 'system-ui, sans-serif'}`;
-    for (const it of items) {
-      if (it === '-') { m.append(el('hr')); continue; }
-      if (it.head) { m.append(el('div', 'hd', it.head)); continue; }
-      const b = el('button', it.danger ? 'dg' : '', '', () => { closeMenu(); it.fn(); });
-      b.type = 'button'; b.setAttribute('role', 'menuitem');
-      const ic = el('i'); if (it.icon) ic.innerHTML = icon(it.icon, 24);
-      b.append(ic, el('span', '', it.label)); if (it.hint) b.append(el('kbd', '', it.hint));
-      m.append(b);
-    }
-    document.body.append(m);
-    const mw = m.offsetWidth, mh = m.offsetHeight;
-    if (from) { x = from.right - mw; y = from.bottom + mh > innerHeight - 8 ? from.top - mh : from.bottom; }
-    m.style.left = `${Math.max(8, Math.min(x, innerWidth - mw - 8))}px`;
-    m.style.top = `${Math.max(8, Math.min(y, innerHeight - mh - 8))}px`;
-    menuEl = m;
+    window.UI.menu(items.map((it) => (it.icon ? { ...it, icon: icon(it.icon, 24) } : it)), { x, y, rect: from, end: !!from, owner: 'al' });
   }
-  addEventListener('pointerdown', (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
-  addEventListener('resize', closeMenu);
   /* TradingView's right-click menus (the chart, an alert line) carry "Alert lines": show or hide them all */
-  const linesItem = () => ({ icon: S.alertLines ? 'check' : 'bell', label: S.alertLines ? 'Hide alert lines' : 'Show alert lines', fn: () => window.Appear?.set('alertLines', !S.alertLines) });
+  const linesItem = () => ({ icon: 'bell', label: S.alertLines ? 'Hide alert lines' : 'Show alert lines', fn: () => window.Appear?.set('alertLines', !S.alertLines) });
   const alertItems = (a) => [
     { head: `${a.name || a.symbol} · ${cond(a)}` },
     { icon: 'edit', label: 'Edit alert…', fn: () => edit(list.find((x) => x.id === a.id) || a) },
@@ -263,7 +234,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   };
   for (const b of dlg.querySelectorAll('.ad-tabs button')) b.onclick = () => tabTo(b.dataset.t);
   const localInput = (ms) => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 16); };
-  const syncExp = () => { F('expires').disabled = F('open').checked; };
+  const syncExp = () => { F('expires').disabled = F('expires').hidden = F('open').checked; }; // an open-ended alert has no date to show
   F('open').onchange = () => {
     syncExp();
     if (!F('open').checked && !F('expires').value) F('expires').value = localInput(Date.now() + 7 * 864e5); // a week, until the user picks
@@ -542,7 +513,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   $('al-sort').onclick = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     if (view === 'log') return menu([{ icon: 'trash', label: 'Clear log', danger: true, fn: async () => { try { await api('/api/alerts?log=1', { method: 'DELETE' }); } catch (x) { toast(x.message); } refreshLog(); } }], r.right - 200, r.bottom + 4);
-    menu([{ head: 'Sort by' }, ...Object.entries(SORTS).map(([k, [name]]) => ({ icon: k === sortBy ? 'check' : '', label: name, fn: () => { sortBy = k; write('al.sort', k); renderList(); } })),
+    menu([{ head: 'Sort by' }, ...Object.entries(SORTS).map(([k, [name]]) => ({ checked: k === sortBy, label: name, fn: () => { sortBy = k; write('al.sort', k); renderList(); } })),
       '-', { icon: onlyHere ? 'check' : '', label: 'Only this symbol', fn: () => { onlyHere = !onlyHere; renderList(); } }], r.right - 200, r.bottom + 4);
   };
 
@@ -725,7 +696,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   function chartMenu(cx, cy) {
     const { y, inst } = at(cx, cy), value = valueAt(y, inst);
     if (value === null || !candles.length || window.Replay?.on() || window.Replay?.selecting()) return;
-    menu([addItem(value, inst), '-', linesItem(), ...(window.Tree ? ['-', { label: 'Object tree', fn: () => window.Tree.open('tree') }] : [])], cx, cy);
+    menu([addItem(value, inst), '-', linesItem(), ...(window.Tree ? ['-', { label: 'Object tree', icon: 'tree', fn: () => window.Tree.open('tree') }] : [])], cx, cy);
   }
 
   addEventListener('pointermove', (e) => { // a mouse: the + follows the cursor over the chart and the price scale

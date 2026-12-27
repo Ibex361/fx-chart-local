@@ -249,8 +249,8 @@ dialog.cfg::backdrop{background:#00000059}
 .cfg-tb,.cfg-b{height:36px;padding:0 14px;border:1px solid var(--ln);border-radius:8px;background:none;cursor:pointer}
 .cfg-tb{display:flex;align-items:center;gap:8px}
 .cfg-ok,.cfg-ok:hover{border-color:#f2f2f2;background:#f2f2f2}.cfg .cfg-ok{color:#0f0f0f;min-width:64px}
-.cfg-tm{position:absolute;left:20px;bottom:56px;z-index:1;width:min(260px,calc(100% - 40px));max-height:300px;overflow-y:auto;padding:6px 0;border-radius:8px;background:#1f1f1f;box-shadow:0 2px 12px #000c,0 0 0 1px #3d3d3d}
-.cfg-tm button{display:flex;align-items:center;width:100%;min-height:36px;padding:0 14px;border:0;background:none;text-align:left}
+.cfg-tm{position:absolute;left:20px;bottom:56px;z-index:1;width:min(260px,calc(100% - 40px));max-height:300px;overflow-y:auto;padding:6px 0;border-radius:8px;background:#1f1f1f;box-shadow:0 0 0 1px #3d3d3d,0 8px 24px #000a}
+.cfg-tm button{display:flex;align-items:center;width:100%;min-height:44px;padding:0 14px;border:0;background:none;text-align:left}
 .cfg-tm button:hover{background:#2e2e2e}
 .cfg-tm .it{display:flex}.cfg-tm .it button:first-child{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.cfg-tm .it button+button{width:40px;justify-content:center;color:var(--mut)}
 .cfg-tm hr{border:0;border-top:1px solid #3d3d3d;margin:6px 0}
