@@ -168,6 +168,23 @@ test('a text is shown only while its shape is on the pane (W 400, H 600)', () =>
   assert.equal(shapes('measure', pts([2, 1.1], [6, 1.2]), {}).texts.length, 1);
 });
 
+test('rectangle: middle handles stay on the visible part when the corners are scrolled away', () => {
+  const at = (d, k) => D.TOOLS.rect.shape(d, ctx()).handles.find((h) => h.k === k); // pane 400 x 600
+  const d = D.make('rect', pts([-30, 1.1], [-20, 1.2])); // x -300..-200, y 300..400
+  d.s.extR = true;
+  for (const k of ['ab', 'cd']) assert.equal(at(d, k).x, 200, `extended right: ${k} in the middle of the pane`);
+  assert.equal(at(d, 'a').x, -300); // corners stay on their points
+  assert.equal(at(d, 'da').x, -300); // and so do the sides
+  d.pts = pts([50, 1.1], [60, 1.2]); d.s.extR = false; d.s.extL = true; // corners at x 500 and 600
+  assert.equal(at(d, 'ab').x, 200, 'extended left');
+  d.s.extL = false; d.pts = pts([20, 1.1], [100, 1.2]); // wide, x 200..1000
+  assert.equal(at(d, 'ab').x, 300, 'middle of what is shown');
+  d.pts = pts([2, 0.5], [6, 1.9]); // tall, y -400..1000
+  for (const k of ['bc', 'da']) assert.equal(at(d, k).y, 300, `tall: ${k}`);
+  d.pts = pts([100, 1.1], [120, 1.2]); // nothing on the pane
+  assert.equal(at(d, 'ab').x, 1100);
+});
+
 test('rectangle handles move only what they should', () => {
   const mk = () => D.make('rect', pts([2, 1.1], [6, 1.2]));
   const pt = { t: 1000 + 8 * SPAN, p: 1.3 }, c = ctx();

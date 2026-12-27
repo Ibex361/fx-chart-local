@@ -249,6 +249,8 @@ globalThis.Drawings = (() => {
   /* A text belongs to its shape: it is shown only while some part of the shape (the box xl..xr, yt..yb) is on the pane, so a label
      can never float on its own once its drawing has scrolled away. */
   const onPane = (c, xl, xr, yt, yb) => xr > 0 && xl < c.W && yb >= 0 && yt <= c.H;
+  /* the middle of the part of [lo, hi] inside [0, size]; `off` when none of it is */
+  const midShown = (lo, hi, size, off) => { const a = Math.max(lo, 0), b = Math.min(hi, size); return a <= b ? (a + b) / 2 : off; };
   /* a text label placed on a span [xa, xb] of the line at height y (horizontal / vertical alignment as in TradingView) */
   function label(o, s, xa, xb, y, c) {
     if (!s.text || !onPane(c, xa, xb, y, y)) return;
@@ -359,8 +361,11 @@ globalThis.Drawings = (() => {
         o.texts.push({ x: s.ha === 'left' ? lx + inset : s.ha === 'right' ? rx - inset : (lx + rx) / 2, y: s.va === 'top' ? yt - 4 : s.va === 'bottom' ? yb + 4 : (yt + yb) / 2, text: s.text.split('\n'), color: s.tc, size: s.ts, bold: s.tb, italic: s.ti, align: s.ha, base: s.va === 'top' ? 'bottom' : s.va === 'bottom' ? 'top' : 'middle' });
       }
       const [x1, y1, x2, y2] = [a[0], a[1], b[0], b[1]];
+      /* A middle handle changes one value only (top and bottom the price, the sides the time), so it may sit anywhere along its edge:
+         it takes the middle of the part on the pane, and stays in reach however far the corners have scrolled away. */
+      const xm = midShown(xl, xr, c.W, (x1 + x2) / 2), ym = midShown(yt, yb, c.H, (y1 + y2) / 2);
       o.handles.push({ k: 'a', x: x1, y: y1 }, { k: 'b', x: x2, y: y1 }, { k: 'c', x: x2, y: y2 }, { k: 'd', x: x1, y: y2 },
-        { k: 'ab', x: (x1 + x2) / 2, y: y1 }, { k: 'bc', x: x2, y: (y1 + y2) / 2 }, { k: 'cd', x: (x1 + x2) / 2, y: y2 }, { k: 'da', x: x1, y: (y1 + y2) / 2 });
+        { k: 'ab', x: xm, y: y1 }, { k: 'bc', x: x2, y: ym }, { k: 'cd', x: xm, y: y2 }, { k: 'da', x: x1, y: ym });
       return o;
     },
     drag(d, k, pt) {
