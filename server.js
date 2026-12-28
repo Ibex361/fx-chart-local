@@ -299,6 +299,7 @@ const alertsUi = readFileSync(here('./public/alerts-ui.js'));
 const alertRulesJs = readFileSync(here('./public/alert-rules.js'));
 const alertDrawJs = readFileSync(here('./public/alert-draw.js'));
 const pickersJs = readFileSync(here('./public/pickers.js'));
+const screenerJs = readFileSync(here('./public/screener.js'));
 const gotoJs = readFileSync(here('./public/goto.js'));
 const replayJs = readFileSync(here('./public/replay.js'));
 const multiJs = Object.fromEntries(['/multicell.js', '/multichart.js', '/multichart-ui.js'].map((f) => [f, readFileSync(here(`./public${f}`))]));
@@ -391,6 +392,8 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(alertDrawJs);
       case '/alert-rules.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(alertRulesJs);
+      case '/screener.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(screenerJs);
       case '/pickers.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(pickersJs);
       case '/multicell.js': case '/multichart.js': case '/multichart-ui.js':

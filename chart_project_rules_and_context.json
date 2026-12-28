@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 67,
+    "revision": 68,
     "updated": "2026-12-28",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -421,6 +421,13 @@
       "title": "Positions are grouped automatically",
       "decision": "A new long or short position joins the group 'gpositions' (Positions), an ordinary group except for its fixed name and its sky-blue folder (user-requested, like Bar replay), unless replay is on (it then joins Bar replay). Existing positions, clones and imports from before are not moved.",
       "rationale": "User requirement. Logic: ObjTree.join."
+    },
+    "screener": {
+      "since_revision": 68,
+      "status": "active",
+      "title": "Screener, after TradingView, for non-stock instruments",
+      "decision": "public/screener.js, a full-screen panel from #tools. Scans the current source's symbols from broker bars (pri=low, 3 at a time); Change and Perf from D1, technicals from the chosen interval with TradingView's Technical Ratings rules. One interval per screen (TradingView sets it per filter). Screens in synced key scr.",
+      "rationale": "User requirement: 1:1 with TradingView. Advanced Charts has no screener; sources are the Help Center and user stills. Tests: test/screener.test.mjs."
     }
   }
 }
