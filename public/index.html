@@ -245,8 +245,11 @@ vs.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
 /* Bar-close countdown: a second tag on the price axis, stacked under the last-price tag and in its colour (up / down),
    as in the pro charting apps. Drawn by the chart itself, so it follows every pan, zoom and price-scale change.
    Hidden while the bars are not synced, when the last price is off screen, and when the newest bar is past its end
-   with no tick to open the next one (market closed). The clock is the page's own; the bar start is the broker's. */
-const CD = { on: false, text: '', y: 0, col: S.up };
+   with no tick to open the next one (market closed). The clock is the page's own; the bar start is the broker's.
+   With "No overlapping labels" on, the tag is never pinned (no fixedCoordinate): a pinned tag is left out of the library's
+   label alignment, so other tags are painted over it. Its sort position is a hair under the last price, so the library puts
+   it directly below the price tag and moves every other tag clear of the pair. */
+const CD = { on: false, text: '', y: 0, pin: undefined, col: S.up };
 const CD_GRACE = 5; // s past the end that still read 00:00, while the next tick opens the new bar
 function cdCalc() {
   const L = candles.length - 1;
@@ -256,10 +259,15 @@ function cdCalc() {
   if (left === null || left < -CD_GRACE) return;
   const fs = chart.options().layout.fontSize || 12, off = Math.round((fs * 17) / 12); // a tag is fontSize + 2 x 2.5/12 fontSize high
   const y = cs.priceToCoordinate(candles[L].close);
-  if (y === null || y < 0 || y + off > chart.paneSize().height) return;
-  CD.on = true; CD.text = Candles.clock(left); CD.y = y + off; CD.col = A.split(colOf(upAt(L))).hex;
+  const h = chart.paneSize().height;
+  if (y === null || y < 0 || y > h || (!S.noOverlap && y + off > h)) return; // aligned tags are pushed back into view
+  const tag = cs.lastValueData(false); // the price tag shows the last bar in view, an older one after a scroll back
+  const paired = !tag.noData && tag.price === candles[L].close;
+  CD.y = S.noOverlap && paired ? y + 0.001 : y + off;
+  CD.pin = S.noOverlap ? undefined : CD.y;
+  CD.on = true; CD.text = Candles.clock(left); CD.col = A.split(colOf(upAt(L))).hex;
 }
-const cdViews = [{ coordinate: () => -1e5, fixedCoordinate: () => CD.y, text: () => CD.text, textColor: () => '#fff', backColor: () => CD.col, visible: () => CD.on, tickVisible: () => false }];
+const cdViews = [{ coordinate: () => CD.y, fixedCoordinate: () => CD.pin, text: () => CD.text, textColor: () => '#fff', backColor: () => CD.col, visible: () => CD.on, tickVisible: () => false }];
 const cdPrim = { attached(p) { this.req = p.requestUpdate; }, detached() { this.req = null; }, updateAllViews: cdCalc, priceAxisViews: () => cdViews };
 cs.attachPrimitive(cdPrim);
 let cdKey = '';
