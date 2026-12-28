@@ -7,7 +7,7 @@
 
    The chart draws a line straight between two points in BAR-INDEX space (x is the bar number, not the time), so a line that
    crosses a weekend is not straight in time. The same index space is used here, on the bars of the alert's own interval:
-   index(t) is where the chart would put time t (Drawings.idxOf).
+   index(t) is where the chart would put time t (Drawings.barAt).
 
    value(d, part, bars, span) returns { at(i), lo, hi } for a part, or null: at(i) is the price at bar index i (NaN where the
    drawing is not there), lo..hi the indexes where it exists (a segment, or a ray). Parts per tool:
@@ -25,7 +25,9 @@
   const nameOf = (d) => (d.name && String(d.name).trim()) || TOOLS[d.type] || d.type;
 
   /* where time t is, as a (fractional) bar index of `bars`: the chart's own function (drawings.js), so both read one line */
-  const indexOf = (bars, t, span) => globalThis.Drawings.idxOf(bars, t, span);
+
+  /* where time t is, as a bar index of `bars`: the bar the chart shows it on */
+  const indexOf = (bars, t, span) => globalThis.Drawings.barAt(bars, t, span);
 
   /* The lines a drawing offers: [{ k, label }]. Fib levels carry their coefficient ("0.618"), in ascending order. */
   function parts(d) {

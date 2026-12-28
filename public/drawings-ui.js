@@ -213,12 +213,48 @@ window.Draw = (() => {
     return e.h;
   }
 
+  /* A position's trade is judged on the finest bars the source gives, whatever the chart shows: a 1H bar cannot say whether
+     the entry, the stop or the target came first. null = use the chart's bars (they are fine enough, or in Bar Replay,
+     where finer bars could show what has not been replayed yet). Loaded at low priority; open trades are re-read. */
+  const fineCache = new Map();
+  function fineBars(d) {
+    if (window.Replay?.on() || !candles.length) return null;
+    const from = d.pts[0].t, right = d.pts[3].t, now = Date.now() / 1000, to = Math.min(right + 60, now);
+    if (!(from < to)) return null;
+    const tfs = window.App?.sources?.().find((x) => x.id === st.src)?.tfs || [];
+    const need = (tf) => Math.ceil((to - from) / TFS[tf]) + 2;
+    const tf = tfs.filter((k) => TFS[k] <= 14400 && need(k) <= 5000).sort((a, b) => TFS[a] - TFS[b])[0];
+    if (!tf || (TFS[tf] >= TFS[st.tf] && candles[0].time <= from)) return null;
+    const key = `${st.src}|${st.sym}|${tf}|${from}|${right}`;
+    let e = fineCache.get(key);
+    if (!e && g) return null; // being dragged: ask once it is let go, not at every step
+    if (!e) { if (fineCache.size > 60) fineCache.clear(); fineCache.set(key, (e = { bars: null, next: 0 })); }
+    if (Date.now() >= e.next) {
+      const over = right + TFS[tf] < now;
+      e.next = Infinity; // one request at a time
+      fetch(`/api/bars?src=${encodeURIComponent(st.src)}&symbol=${encodeURIComponent(st.sym)}&tf=${tf}&count=${need(tf)}&to=${Math.floor(to * 1000)}&pri=low`)
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))))
+        .then(({ bars }) => {
+          /* bars that do not reach back to the entry would report the wrong trade */
+          e.bars = bars.length && bars[0].time <= from ? bars.filter((b) => b.time >= from && b.time <= right) : null;
+          e.next = over && e.bars ? Infinity : Date.now() + (e.bars ? 20000 : 600000);
+          redraw();
+        })
+        .catch(() => { e.next = Date.now() + 60000; });
+    }
+    if (!e.bars?.length) return null;
+    const last = candles[candles.length - 1], end = e.bars[e.bars.length - 1];
+    if (right < last.time) return e.bars;
+    /* still running: the newest price is the chart's */
+    return [...e.bars.slice(0, -1), { ...end, close: last.close, high: Math.max(end.high, last.close), low: Math.min(end.low, last.close) }];
+  }
+
   function mkCtx() {
     const ts = chart.timeScale(), span = TFS[st.tf], ps = chart.paneSize();
     candles.hours = hoursFor(st.src, st.sym);
     for (const d of items) if (!d.draft && !D.TOOLS[d.type].screen) D.resolve(d.pts, candles, span); // future points follow the bars that arrived
     const idx = (t) => D.idxOf(candles, t, span), at = (i) => D.timeAt(candles, i, span);
-    return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** dataPrec, bars: candles, contract: contractOf, hr: COARSE.matches ? 13 : 0, price: (y) => cs.coordinateToPrice(y), idx, at, tw: measure, fmt: (p) => p.toFixed(prec), X: (t) => ts.logicalToCoordinate(idx(t)), Y: (p) => cs.priceToCoordinate(p) };
+    return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** dataPrec, bars: candles, contract: contractOf, hr: COARSE.matches ? 13 : 0, price: (y) => cs.coordinateToPrice(y), idx, at, tw: measure, fmt: (p) => p.toFixed(prec), fine: fineBars, X: (t) => ts.logicalToCoordinate(D.barAt(candles, t, span)), Y: (p) => cs.priceToCoordinate(p) };
   }
   /* `hot`: a note shows its text while selected or under the mouse, a pin only while selected (drawings.js reads it) */
   const shapeOf = (d, c) => {
@@ -267,9 +303,9 @@ window.Draw = (() => {
   function cursorTime() {
     const cp = scrNow() ? null : curPt(), sd0 = selShown(), sd = sd0 && !D.TOOLS[sd0.type].screen ? sd0 : null;
     if (!cp && !sd) return [];
-    const ts = chart.timeScale(), c = mkCtx();
-    if (sd && !cp) return sd.pts.filter((q, i) => sd.pts.findIndex((x) => x.t === q.t) === i).map((q) => ({ coordinate: () => ts.logicalToCoordinate(c.idx(q.t)) ?? -1e5, text: () => timeText(q.t), textColor: () => '#fff', backColor: () => (dragged()?.d === sd && q.t === sd.pts[dragged().k === 3 ? 3 : 0].t ? crossStyle().labelBackgroundColor : '#2962ff'), visible: () => true, tickVisible: () => true }));
-    return [{ coordinate: () => ts.logicalToCoordinate(c.idx(cp.t)) ?? -1e5, text: () => timeText(cp.t), textColor: () => '#fff', backColor: () => '#363a45', visible: () => true, tickVisible: () => true }];
+    const c = mkCtx();
+    if (sd && !cp) return sd.pts.filter((q, i) => sd.pts.findIndex((x) => x.t === q.t) === i).map((q) => ({ coordinate: () => c.X(q.t) ?? -1e5, text: () => timeText(q.t), textColor: () => '#fff', backColor: () => (dragged()?.d === sd && q.t === sd.pts[dragged().k === 3 ? 3 : 0].t ? crossStyle().labelBackgroundColor : '#2962ff'), visible: () => true, tickVisible: () => true }));
+    return [{ coordinate: () => c.X(cp.t) ?? -1e5, text: () => timeText(cp.t), textColor: () => '#fff', backColor: () => '#363a45', visible: () => true, tickVisible: () => true }];
   }
   function paintDrawings(g, list, c) {
     for (const d of list) if (shown(d)) {

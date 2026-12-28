@@ -94,6 +94,9 @@ globalThis.Drawings = (() => {
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (bars[m].time <= t) lo = m; else hi = m; }
     return lo + (t - bars[lo].time) / (bars[hi].time - bars[lo].time);
   }
+  /* The bar a time belongs to, which is where the chart shows it: a point placed at 07:04 on a 2m chart sits on the 07:00
+     bar of a 1H chart, as on TradingView. The stored time is never changed, so the finer chart shows 07:04 again. */
+  const barAt = (bars, t, span) => Math.floor(idxOf(bars, t, span) + 1e-6);
   function timeAt(bars, i, span) {
     const L = bars.length - 1;
     if (L < 0) return 0;
@@ -707,7 +710,9 @@ globalThis.Drawings = (() => {
      (never rounded up) to 0.01; the account's leverage and the typed Lot size play no part. */
   const lotsFor = (risk, down, size) => (down > 0 && size > 0 ? Math.floor((risk / down / size) * 100 + 1e-7) / 100 : null);
   function positionStats(d, c) {
-    const s = d.s, dir = d.type === 'long' ? 1 : -1, bars = c.bars || [], L = bars.length - 1;
+    const s = d.s, dir = d.type === 'long' ? 1 : -1;
+    /* c.fine(d): finer bars covering the box, so a higher timeframe reports the same trade as the one it was planned on */
+    const fine = c.fine?.(d), bars = fine || c.bars || [], L = bars.length - 1;
     const [E, T, S] = [d.pts[0].p, d.pts[1].p, d.pts[2].p], up = Math.abs(T - E), down = Math.abs(E - S);
     const lot = s.lotSize > 0 ? s.lotSize : 1, acct = Math.max(0, s.accountSize);
     const risk = Math.max(0, s.riskMode === 'money' ? s.risk : (s.risk / 100) * acct);
@@ -717,19 +722,21 @@ globalThis.Drawings = (() => {
       upTicks: Math.round(up / c.tick), downTicks: Math.round(down / c.tick), targetAmount: acct + up * qty * lot, stopAmount: acct - down * qty * lot,
       pnl: 0, closed: null, entry: null, exit: null, exitPrice: E };
     if (L < 0) return out;
-    const i0 = Math.max(0, Math.ceil(c.idx(d.pts[0].t) - 1e-6)), i1 = Math.floor(c.idx(d.pts[3].t) + 1e-6), end = Math.min(L, i1);
+    let i0, end;
+    if (fine) { i0 = bars.findIndex((b) => b.time >= d.pts[0].t); if (i0 < 0) i0 = bars.length; end = L; while (end >= 0 && bars[end].time > d.pts[3].t) end--; }
+    else { i0 = Math.max(0, Math.ceil(c.idx(d.pts[0].t) - 1e-6)); end = Math.min(L, Math.floor(c.idx(d.pts[3].t) + 1e-6)); }
     /* The trade opens on the first bar in the box that trades at the entry; then the stop or the target closes it. A bar that
        reaches both counts as the stop: bars do not say which came first. */
     for (let i = i0; i <= end; i++) {
       const b = bars[i];
-      if (out.entry == null) { if (b.low > E || b.high < E) continue; out.entry = i; }
+      if (out.entry == null) { if (b.low > E || b.high < E) continue; out.entry = i; out.entryT = b.time; }
       const hitS = dir > 0 ? b.low <= S : b.high >= S, hitT = dir > 0 ? b.high >= T : b.low <= T;
-      if (hitS || hitT) { out.closed = hitS ? 'stop' : 'target'; out.exit = i; out.exitPrice = hitS ? S : T; out.pnl = hitS ? -down : up; return out; }
+      if (hitS || hitT) { out.closed = hitS ? 'stop' : 'target'; out.exit = i; out.exitT = b.time; out.exitPrice = hitS ? S : T; out.pnl = hitS ? -down : up; return out; }
     }
     /* still open: the right edge's close, or the last price while the edge is in the future */
     const at = Math.max(0, end);
     out.pnl = (bars[at].close - E) * dir; out.exitPrice = bars[at].close;
-    if (out.entry != null) out.exit = at;
+    if (out.entry != null) { out.exit = at; out.exitT = bars[at].time; }
     return out;
   }
   const grouped = (v, dp) => { // separators in the whole part only
@@ -817,7 +824,7 @@ globalThis.Drawings = (() => {
       o.polys.push({ pts: box(x0, x1, yT, yE), fill: rgba(s.target, s.targetOp), stroke: null, area: true },
         { pts: box(x0, x1, yE, yS), fill: rgba(s.stop, s.stopOp), stroke: null, area: true });
       if (r.entry != null) { // how far the trade went: a second layer of colour and a dashed path from entry to exit
-        const xa = c.X(c.at(r.entry)), xb = c.X(c.at(r.exit)), y = c.Y(r.exitPrice), win = r.pnl >= 0;
+        const xa = c.X(r.entryT ?? c.at(r.entry)), xb = c.X(r.exitT ?? c.at(r.exit)), y = c.Y(r.exitPrice), win = r.pnl >= 0;
         if (xa != null && xb != null && y != null && xb > xa) {
           o.polys.push({ pts: box(xa, xb, yE, y), fill: rgba(win ? s.target : s.stop, win ? s.targetOp : s.stopOp), stroke: null, nohit: true });
           o.lines.push({ x1: xa, y1: yE, x2: xb, y2: y, color: '#9598a1', width: 1, dash: 2 });
@@ -985,5 +992,5 @@ globalThis.Drawings = (() => {
     return { added, skipped, dropped };
   }
 
-  return { nyTime, resolve, anchor, positionStats, positionText, lotsFor, boardId, parseBoard, sameInstrument, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, settle, wrapText, textBlock, bubble, toEdge, arrowPoly, hit, idxOf, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
+  return { nyTime, resolve, anchor, positionStats, positionText, lotsFor, boardId, parseBoard, sameInstrument, mergeImport, angleSnap, squareSnap, visibleOn, cleanVis, visFull, VIS_UNITS, styleDelta, moveItem, TOOLS, CATS, NAMES, make, sanitize, mergeStyle, defaults, moved, drag, settle, wrapText, textBlock, bubble, toEdge, arrowPoly, hit, idxOf, barAt, timeAt, measureStats, fibPrice, FIB_LEVELS, fmtDur, dashArr, rgba, distSeg, inPoly, stretch, HEX };
 })();

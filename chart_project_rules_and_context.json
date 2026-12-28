@@ -2,8 +2,8 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 66,
-    "updated": "2026-12-27",
+    "revision": 67,
+    "updated": "2026-12-28",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
   "environment": {
@@ -239,6 +239,13 @@
       "title": "No toolbar row: the chart gets the full height",
       "decision": "Never add a fixed row above or below the chart for controls. Header symbol, interval and source open their pickers; other tools go in the floating #tools cluster (one drop-down button up to 480px); Settings is the gear under the price axis; connection state shows in the status pill.",
       "rationale": "User requirement: as much chart as possible on a phone."
+    },
+    "drawing_timeframes": {
+      "since_revision": 67,
+      "status": "active",
+      "title": "A drawing looks right on every timeframe",
+      "decision": "A point shows on the bar that contains its time (Drawings.barAt); the stored time is never rounded. Points inside one bar share it (no widening), as on TradingView; chart and drawing alerts place points the same way. Never pass a fractional position to the chart library: it returns the left edge. Long/Short positions are judged on the finest bars that reach the entry (loaded pri=low, not in Bar Replay), so every timeframe reports the same trade.",
+      "rationale": "User report: lower-timeframe drawings vanished or jumped to the left edge on higher timeframes; user asked for TradingView's way (Advanced Charts Drawings API and help article 43000477901). Finer bars for positions are ours. Tests: test/drawings-timeframes.test.mjs."
     },
     "drawing_touch_flow": {
       "since_revision": 30,

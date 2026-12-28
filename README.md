@@ -191,7 +191,8 @@ Deleting a locked drawing asks first ("Don't show again" remembers the answer; *
 between ask, always and never); Remove all (same menu, confirmed in its submenu) skips locked drawings unless that is set to always. With **Auto-lock** on (Drawing tools), every drawing
 locks as soon as you tap away from it: tap it and press Unlock to adjust it. Long and Short positions are left out: only their Lock button locks them. Measure disappears with the next tap. Drawings are saved on the server, one file per
 symbol **on one source** (`drawings/OANDA.XAUUSD.json`), so every device shows them and they follow the symbol across
-timeframes. Exness XAUUSD and OANDA XAUUSD keep separate drawings (broker prices differ a little); **Drawing tools > More >
+timeframes: a point shows on the candle that contains its time, and a Long or Short position is judged on the finest bars
+the source still has, so its P&L is the same on every timeframe. Exness XAUUSD and OANDA XAUUSD keep separate drawings (broker prices differ a little); **Drawing tools > More >
 Import drawings** copies drawings from any other chart onto the one you are on, whatever its symbol or source, since brokers
 name one instrument differently (`USTEC`, `NAS100USD`). The list has three groups: the same symbol, likely the same instrument
 under another name, and other symbols; the search box narrows it. Pick one and Import. It adds copies, skips any that are
