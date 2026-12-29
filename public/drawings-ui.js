@@ -446,6 +446,7 @@ window.Draw = (() => {
     if (e.type === 'mousedown' && e.button !== 0) return;
     if (window.Replay?.selecting()) return; // the scissors have the pointer
     if (e.touches && e.touches.length > 1) { if (g) endGesture(true); return; } // a second finger is the chart's pinch
+    if (e.alMark) return; // on an alert's mark (alerts-ui.js): a tap selects the alert, a swipe is the chart's
     if (ed && !e.target.closest?.('.dw-ed')) closeEditor(false); // a tap anywhere else finishes the text being typed
     if (e.target.closest?.('.dw-ui, .al-ui, .rp-ui, .dw-ed, #jl, #legend button, #l-pop, #tools, #ev-pop') || (!tool && !draft && e.target.closest?.('.ev-ui'))) return; // bars, the text editor, the jump-to-latest button and the alert marks and + keep their own taps
     const p = pos(e);

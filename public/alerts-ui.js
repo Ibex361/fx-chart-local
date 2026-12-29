@@ -5,8 +5,8 @@
      in an indicator's legend row, Alt+A, the Alerts panel. All of them open the Create alert dialog (Settings, Message, Notifications).
    - Conditions, operators and triggers are TradingView's; their model is alert-rules.js. A plain price level with Only once or
      Once per minute is saved as the price alert it always was; anything else is saved with `conds`.
-   - On the chart: a dashed line and a bell mark per active alert. Drag the mark to move the alert, double-click it to edit,
-     right-click or tap it for the menu. A fired alert's mark blinks.
+   - On the chart: a dashed line and a bell mark per active alert. Drag the mark to move the alert (a second finger cancels:
+     it is a zoom), double-click or double tap edits, tap or right-click opens the menu. A fired alert's mark blinks.
    - The panel is TradingView's manager: status text, stop / restart / edit / delete, sorting, and the Log of firings.
    Every control here sits in the .al-ui layer, which the drawing tools never hit-test, and touches are read on the window in
    the capture phase, ahead of the drawing layer, so a drawing under the finger or the + can never block an alert.
@@ -70,6 +70,7 @@ window.Alerts = (() => {
 .al-mk{position:absolute;width:40px;height:40px;margin-top:-20px;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:ns-resize}
 .al-chip{display:grid;place-items:center;width:22px;height:22px;color:var(--alc);filter:drop-shadow(0 0 1px var(--chart-bg,#0f0f0f)) drop-shadow(0 0 2px var(--chart-bg,#0f0f0f));transition:transform .1s}
 .al-chip svg{display:block;fill:currentColor;stroke:currentColor;stroke-width:1.4}
+#al-layer.touch .al-mk{pointer-events:none} /* fingers land on the chart itself, so a pinch always reaches it; a drag is taken over below */
 .al-mk:hover .al-chip,.al-mk.drag .al-chip{transform:scale(1.12)}
 .al-mk.blink .al-chip{animation:al-blink .5s steps(2,jump-none) infinite}
 @keyframes al-blink{50%{opacity:.2}}
@@ -606,38 +607,73 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     a.conds = conds; render();
     if (await send('PATCH', a.id, { conds, trigger: a.trigger })) toast(`Alert moved to ${value}`, 'Undo', () => send('PATCH', a.id, { conds: old, trigger: a.trigger }));
   }
-  /* A drag moves the mark and its line; release saves. A tap on a phone opens the menu, a double-click edits. */
+  /* A mouse drags through the mark's own pointer events, a finger through touch events (below): one finger moves the alert,
+     a second one makes it a zoom, which puts the alert back. Nothing is saved before the finger lifts. */
+  function tapped(t) { // a tap opens the menu; a second one soon after edits
+    const now = Date.now();
+    if (now - t.tapAt < 350) { t.tapAt = 0; closeMenu(); return edit(t.a); }
+    t.tapAt = now;
+    menu(alertItems(t.a), 0, 0, t.el.getBoundingClientRect()); // under the mark, so the mark stays free to drag
+  }
+  function markAt(x, y) {
+    let hit = null; // the last one is on top
+    for (const t of marks.values()) {
+      const r = t.el.getBoundingClientRect();
+      if (r.width && x >= r.left && x < r.right && y >= r.top && y < r.bottom) hit = t;
+    }
+    return hit;
+  }
+  function startDrag(t, y, id, touch) {
+    closeMenu();
+    drag = { t, id, y, from: t.ser.priceToCoordinate(t.value), price: t.value, moved: false, touch };
+  }
+  function moveDrag(y) {
+    const { t } = drag, dy = y - drag.y;
+    if (!drag.moved && Math.abs(dy) < 5) return;
+    drag.moved = true; t.el.classList.add('drag'); hidePlus();
+    const p = t.ser.coordinateToPrice(Math.max(0, Math.min(paneH(t.inst), drag.from + dy)));
+    if (p !== null && (p > 0 || t.inst)) { drag.price = round(t, p); t.line.applyOptions({ price: drag.price }); place(); }
+  }
+  function endDrag(cancel) {
+    const d = drag, { t } = d;
+    drag = null; t.el.classList.remove('drag');
+    if (cancel) { t.line.applyOptions({ price: t.value }); place(); }
+    else if (d.moved) { if (d.price !== t.value) moveLevel(t, d.price); }
+    else if (d.touch) tapped(t);
+  }
+  /* The finger's drag. Its events are stopped here, so the chart does not pan with it; listened to only while it lasts. */
+  const mine = (e) => drag?.touch && [...e.changedTouches].find((x) => x.identifier === drag.id);
+  function onTouchMove(e) {
+    const f = mine(e);
+    if (!f) return;
+    e.stopPropagation(); if (e.cancelable) e.preventDefault();
+    moveDrag(f.clientY);
+  }
+  function onTouchEnd(e) {
+    if (mine(e)) {
+      touchAt = performance.now();
+      if (e.cancelable) e.preventDefault(); // no emulated mouse click after it
+      endDrag(e.type === 'touchcancel');
+    }
+    if (!drag?.touch) untrackTouch();
+  }
+  const CAP = { capture: true, passive: false };
+  function trackTouch() { addEventListener('touchmove', onTouchMove, CAP); addEventListener('touchend', onTouchEnd, CAP); addEventListener('touchcancel', onTouchEnd, CAP); }
+  function untrackTouch() { removeEventListener('touchmove', onTouchMove, CAP); removeEventListener('touchend', onTouchEnd, CAP); removeEventListener('touchcancel', onTouchEnd, CAP); }
+  /* A drag moves the mark and its line; release saves. A double-click edits. */
   function dragging(t) {
     const g = t.el;
-    let lastTap = 0;
     g.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); menu(alertItems(t.a), e.clientX, e.clientY); };
     g.ondblclick = () => edit(t.a);
     g.onpointerdown = (e) => {
-      if (drag || e.button > 0 || t.a.status !== 'active') return; // a stopped alert's mark cannot be dragged: moving it would set it again
-      closeMenu(); g.setPointerCapture(e.pointerId);
-      drag = { t, y: e.clientY, from: t.ser.priceToCoordinate(t.value), price: t.value, moved: false, touch: e.pointerType !== 'mouse' };
+      if (drag || e.pointerType !== 'mouse' || e.button > 0 || t.a.status !== 'active') return; // a stopped alert's mark cannot be dragged: moving it would set it again
+      g.setPointerCapture(e.pointerId);
+      startDrag(t, e.clientY, e.pointerId, false);
     };
-    g.onpointermove = (e) => {
-      if (drag?.t !== t) return;
-      const dy = e.clientY - drag.y;
-      if (!drag.moved && Math.abs(dy) < 5) return;
-      drag.moved = true; g.classList.add('drag'); hidePlus();
-      const p = t.ser.coordinateToPrice(Math.max(0, Math.min(paneH(t.inst), drag.from + dy)));
-      if (p !== null && (p > 0 || t.inst)) { drag.price = round(t, p); t.line.applyOptions({ price: drag.price }); place(); }
-    };
-    const end = (cancel) => (e) => {
-      if (drag?.t !== t) return;
-      const d = drag;
-      drag = null; g.classList.remove('drag');
-      if (cancel) { t.line.applyOptions({ price: t.value }); place(); }
-      else if (d.moved) { if (d.price !== t.value) moveLevel(t, d.price); }
-      else if (d.touch) { // a tap: the menu; a second tap soon after edits
-        const now = Date.now();
-        if (now - lastTap < 350) { lastTap = 0; closeMenu(); edit(t.a); }
-        else { lastTap = now; const r = g.getBoundingClientRect(); menu(alertItems(t.a), r.left - 150, r.top - 8); }
-      }
-    };
-    g.onpointerup = end(false); g.onpointercancel = end(true);
+    const own = (e) => drag?.t === t && !drag.touch && e.pointerId === drag.id;
+    g.onpointermove = (e) => { if (own(e)) moveDrag(e.clientY); };
+    g.onpointerup = (e) => { if (own(e)) endDrag(false); };
+    g.onpointercancel = (e) => { if (own(e)) endDrag(true); };
   }
   /* Redraws (scroll, zoom, price-scale drag, new ticks) move the marks with their lines */
   let frame = 0;
@@ -706,29 +742,49 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   }, { capture: true, passive: true });
   wrap.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !e.relatedTarget?.closest?.('.al-ui')) hidePlus(); });
 
+  layer.classList.toggle('touch', matchMedia('(pointer: coarse)').matches);
+  for (const ev of ['pointerdown', 'pointermove']) addEventListener(ev, (e) => layer.classList.toggle('touch', e.pointerType !== 'mouse'), { capture: true, passive: true }); // a laptop with both, or a mouse on a phone
+
+  let press = null; // one finger on a stopped alert's mark that may turn out to be a tap
   let tp = null; // the touch in progress: a press and hold shows the crosshair and the + (never the menu: that is the +'s), a tap hides them, a move is the chart's or a drawing's
   addEventListener('touchstart', (e) => {
-    touchAt = performance.now(); if (tp) clearTimeout(tp.lp); tp = null;
-    if (e.touches.length !== 1) return hidePlus();
+    touchAt = performance.now(); if (tp) clearTimeout(tp.lp); tp = null; press = null;
+    if (e.touches.length !== 1) { if (drag) endDrag(true); return hidePlus(); } // a second finger is a zoom: the alert goes back
+    const t = e.touches[0];
+    if ($('chart').contains(e.target) || e.target.closest?.('.al-mk')) {
+      const mark = busy() || drag ? null : markAt(t.clientX, t.clientY);
+      if (mark?.a.status === 'active') { // the alert takes this finger: neither the chart nor a drawing under it
+        e.stopPropagation(); hidePlus();
+        startDrag(mark, t.clientY, t.identifier, true); trackTouch();
+        return;
+      }
+      if (mark) { press = { x: t.clientX, y: t.clientY, at: touchAt, mark }; e.alMark = true; } // the drawing layer leaves this touch alone
+    }
     if (skip(e.target) || busy() || drag) return;
-    const t = e.touches[0], p = at(t.clientX, t.clientY);
+    const p = at(t.clientX, t.clientY);
     if (!p.inside || p.x < 0 || p.x >= p.w) return;
     tp = { cx: t.clientX, cy: t.clientY, x: p.x, y: p.y, inst: p.inst, moved: false, shown: false };
     tp.lp = setTimeout(() => { if (tp && !tp.moved) { tp.shown = true; showPlus(tp.y, 6000, tp.x, tp.inst); } }, 450); // as on TradingView: hold to get the crosshair and the +
   }, { capture: true, passive: true });
   addEventListener('touchmove', (e) => {
     const t = e.touches[0];
+    if (press && t && Math.hypot(t.clientX - press.x, t.clientY - press.y) >= 8) press = null;
     if (!tp || !t || tp.moved || Math.hypot(t.clientX - tp.cx, t.clientY - tp.cy) < 8) return;
     tp.moved = true; clearTimeout(tp.lp); hidePlus();
   }, { capture: true, passive: true });
   const touchEnd = (e) => {
     touchAt = performance.now();
+    const h = press; press = null;
+    if (h && e.type === 'touchend' && !e.touches.length && touchAt - h.at < 450) {
+      if (e.cancelable) e.preventDefault(); // no emulated mouse click after it
+      tapped(h.mark);
+    }
     if (!tp) return;
     const k = tp; clearTimeout(k.lp); tp = null;
     if (k.shown) cross(k.x, k.y); // lifting the finger must not take the crosshair away
     else if (e.type === 'touchend' && !k.moved) hidePlus(); // a plain tap dismisses it
   };
-  addEventListener('touchend', touchEnd, { capture: true, passive: true });
+  addEventListener('touchend', touchEnd, { capture: true, passive: false });
   addEventListener('touchcancel', touchEnd, { capture: true, passive: true });
 
   addEventListener('contextmenu', (e) => { // a mouse's right button; a long press on a phone fires this too, and opens nothing
