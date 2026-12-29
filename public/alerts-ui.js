@@ -64,6 +64,13 @@ window.Alerts = (() => {
 .al-ri b{font-weight:600}.al-ri .c{margin-left:6px;font-weight:400;color:#b8b8b8}
 .al-st{margin-top:1px;font-size:12px}.al-sub{margin-top:1px;font-size:12px;color:var(--mut)}
 .al-row .al-ib{width:32px;height:32px;color:#b8b8b8}.al-row .al-ib:hover{color:#fff}
+.al-f{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:none;padding:8px 10px;border-bottom:1px solid ${LINE}}
+.al-f input{flex:1;min-width:0;height:30px;padding:0 10px;border:1px solid ${LINE};border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:13px}
+.al-f input:focus{outline:0;border-color:#2962ff}
+#ap .al-pill{height:28px;padding:0 10px;border:1px solid ${LINE};border-radius:6px;background:none;font-size:12px;white-space:nowrap;cursor:pointer}
+#ap .al-pill[aria-pressed=true]{background:#f2f2f2;border-color:#f2f2f2;color:#0f0f0f}
+.al-seg{display:flex;gap:4px;width:100%}
+.al-n{display:flex;justify-content:center;align-items:center;gap:8px;padding:10px;font-size:12px;color:var(--mut)}
 .al-empty{padding:28px 20px;text-align:center;color:var(--mut)}
 #al-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:4;--alc:#f5a623}
 .al-ui{pointer-events:auto}
@@ -119,11 +126,11 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   main.id = 'main'; panel.id = 'ap'; layer.id = 'al-layer'; plus.id = 'al-plus'; plus.type = 'button'; plus.innerHTML = svg(I.cplus, 16);
   plus.setAttribute('aria-label', 'Add alert at this price');
   wrap.before(main); main.append(wrap, panel); layer.append(plus); wrap.append(layer);
-  panel.innerHTML = `<div class="al-h"><b>Alerts</b><button class="al-ib" id="al-new" type="button" title="Create alert" aria-label="Create alert">${svg(I.plus)}</button><button class="al-ib" id="al-sort" type="button" title="Sorting" aria-label="Sorting">${svg(I.sort)}</button><button class="al-ib" id="al-x" type="button" title="Close" aria-label="Close">${svg(I.x)}</button></div>
-<div class="al-tabs" role="tablist"><button type="button" role="tab" data-v="alerts">Alerts</button><button type="button" role="tab" data-v="log">Log</button></div><div id="al-list"></div>`;
+  panel.innerHTML = `<div class="al-h"><b>Alerts</b><button class="al-ib" id="al-new" type="button" title="Create alert" aria-label="Create alert">${svg(I.plus)}</button><button class="al-ib" id="al-sort" type="button" title="Sorting" aria-label="Sorting">${svg(I.sort)}</button><button class="al-ib" id="al-more" type="button" title="More actions" aria-label="More actions" aria-haspopup="menu"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button><button class="al-ib" id="al-x" type="button" title="Close" aria-label="Close">${svg(I.x)}</button></div>
+<div class="al-tabs" role="tablist"><button type="button" role="tab" data-v="alerts">Alerts</button><button type="button" role="tab" data-v="log">Log</button></div><div class="al-f"><input id="al-q" type="search" placeholder="Search alerts" aria-label="Search alerts" autocomplete="off"><button type="button" class="al-pill" id="al-sym" aria-haspopup="menu"></button><div class="al-seg" id="al-seg"></div></div><div id="al-list"></div>`;
   const pops = el('div'); pops.id = 'al-pops'; document.body.append(pops);
 
-  let list = [], logList = [], view = 'alerts', drag = null, seq = 0, onlyHere = false, sortBy = read('al.sort', 'created');
+  let list = [], logList = [], view = 'alerts', drag = null, seq = 0, query = '', symF = read('al.sym', ''), statF = read('al.stat', 'all'), sortBy = read('al.sort', 'created');
   if (!SORTS[sortBy]) sortBy = 'created';
   const marks = new Map(); // id -> { a, line, el }
   const blink = new Map(); // id -> time until its mark stops blinking
@@ -157,11 +164,12 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   async function create(a) {
     if (await send('POST', '', a)) toast(`Alert created: ${a.conds ? R.describe(a) : `${a.symbol} ${OP[a.cond] || OP.cross} ${Prices.plain(a.price)}`}`);
   }
+  async function restore(a) {
+    if (!(await send('POST', '', { src: a.src, symbol: a.symbol, ...copy(a), expires: a.expires > Date.now() ? a.expires : null }))) return;
+    if (a.status !== 'active') await send('PATCH', list[list.length - 1].id, { status: 'paused' }); // never re-arm a stopped alert
+  }
   async function remove(a) {
-    if (await send('DELETE', a.id)) toast('Alert deleted', 'Undo', async () => {
-      if (!(await send('POST', '', { src: a.src, symbol: a.symbol, ...copy(a), expires: a.expires > Date.now() ? a.expires : null }))) return;
-      if (a.status === 'paused') send('PATCH', list[list.length - 1].id, { status: 'paused' });
-    });
+    if (await send('DELETE', a.id)) toast('Alert deleted', 'Undo', () => restore(a));
   }
   const stop = (a) => send('PATCH', a.id, { status: 'paused' });
   async function restart(a) {
@@ -188,6 +196,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     { head: `${a.name || a.symbol} · ${cond(a)}` },
     { icon: 'edit', label: 'Edit alert…', fn: () => edit(list.find((x) => x.id === a.id) || a) },
     a.status === 'active' ? { icon: 'stop', label: 'Stop alert', fn: () => stop(a) } : { icon: 'play', label: 'Restart alert', fn: () => restart(a) },
+    { label: `Show only ${a.symbol}`, fn: () => setSym(a.symbol) },
     linesItem(),
     '-',
     { icon: 'trash', label: 'Delete alert', danger: true, fn: () => remove(a) },
@@ -499,24 +508,80 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     info.children[1].style.color = '#dbdbdb'; info.children[1].style.whiteSpace = 'normal';
     r.append(info); return r;
   }
+  /* Filters. symF: '' every symbol, '@' the chart's symbol (follows the chart), else a symbol name on any source */
+  const STATS = { all: ['All', () => true], active: ['Active', (a) => a.status === 'active'], stopped: ['Stopped', (a) => a.status !== 'active'] };
+  if (!STATS[statF]) statF = 'all';
+  const inSym = (a) => !symF || (symF === '@' ? here(a) : a.symbol === symF);
+  const inText = (a) => {
+    const hay = [a.symbol, a.name, a.message, a.text, sources.find((s) => s.id === a.src)?.label || a.src].join(' ').toLowerCase();
+    return query.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
+  };
+  const items = () => (view === 'log' ? logList : list);
+  const shownAlerts = () => list.filter((a) => inSym(a) && inText(a) && STATS[statF][1](a)).sort(SORTS[sortBy][1]);
+  const shownLog = () => logList.filter((e) => inSym(e) && inText(e));
+  const setSym = (v) => { symF = v; write('al.sym', v); renderList(); };
+  const setStat = (v) => { statF = v; write('al.stat', v); renderList(); };
+  const clearFilters = () => { query = $('al-q').value = ''; symF = ''; write('al.sym', ''); setStat('all'); };
+  const link = (text, fn) => { const b = el('button', 'al-pill', text, fn); b.type = 'button'; return b; };
   function renderList() {
     for (const b of panel.querySelectorAll('.al-tabs button')) b.setAttribute('aria-selected', String(b.dataset.v === view));
-    $('al-sort').title = view === 'log' ? 'Log options' : 'Sorting';
-    let rows;
-    if (view === 'log') rows = logList.length ? logList.map(logRow) : [el('div', 'al-empty', 'No alerts have fired yet.')];
-    else {
-      const shown = list.filter((a) => !onlyHere || here(a)).sort(SORTS[sortBy][1]);
-      rows = shown.length ? shown.map(row) : [el('div', 'al-empty', onlyHere ? 'No alerts on this symbol.' : 'No alerts yet. Hover the price scale and click +, or right-click the chart.')];
-    }
+    $('al-sort').style.display = view === 'log' ? 'none' : '';
+    $('al-sym').textContent = `${symF === '@' ? 'Chart symbol' : symF || 'All symbols'} \u25be`;
+    $('al-sym').setAttribute('aria-pressed', String(!!symF));
+    $('al-seg').hidden = view === 'log';
+    $('al-seg').style.display = view === 'log' ? 'none' : '';
+    const pool = list.filter((a) => inSym(a) && inText(a));
+    $('al-seg').replaceChildren(...Object.entries(STATS).map(([k, [name, test]]) => {
+      const b = link(`${name} ${pool.filter(test).length}`, () => setStat(k));
+      b.setAttribute('aria-pressed', String(k === statF)); return b;
+    }));
+    const shown = view === 'log' ? shownLog() : shownAlerts();
+    const rows = shown.map(view === 'log' ? logRow : row), hidden = items().length - shown.length;
+    if (!rows.length) rows.push(el('div', 'al-empty', hidden ? 'Nothing matches these filters.' : view === 'log' ? 'No alerts have fired yet.' : 'No alerts yet. Tap + above to create one.'));
+    if (hidden) { const n = el('div', 'al-n', `${hidden} hidden by filters`); n.append(link('Clear filters', clearFilters)); rows.push(n); }
     $('al-list').replaceChildren(...rows);
+  }
+  $('al-q').oninput = (e) => { query = e.target.value.trim(); renderList(); };
+  $('al-sym').onclick = (e) => {
+    const r = e.currentTarget.getBoundingClientRect(), count = new Map();
+    for (const a of items()) count.set(a.symbol, (count.get(a.symbol) || 0) + 1);
+    if (symF && symF !== '@' && !count.has(symF)) count.set(symF, 0);
+    const opt = (v, label) => ({ checked: symF === v, label, fn: () => setSym(v) });
+    menu([opt('', `All symbols (${items().length})`), opt('@', `Chart symbol (${items().filter(here).length})`), '-',
+      ...[...count].sort((a, b) => a[0].localeCompare(b[0])).map(([s, n]) => opt(s, `${s} (${n})`))], r.right - 200, r.bottom + 4);
+  };
+  /* Bulk actions work on exactly what the filters show */
+  async function removeMany(some) {
+    const gone = [];
+    for (const a of some) if (await send('DELETE', a.id)) gone.push(a);
+    if (gone.length) toast(`${gone.length} alert${gone.length > 1 ? 's' : ''} deleted`, 'Undo', async () => { for (const a of gone) await restore(a); });
+  }
+  function exportLog() {
+    const cell = (v) => `"${String(v ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+    const lines = [['Time', 'Symbol', 'Source', 'Name', 'Message'], ...shownLog().map((e) => [new Date(e.t).toISOString(), e.symbol, e.src, e.name, e.text])];
+    const a = el('a'); a.href = URL.createObjectURL(new Blob([lines.map((l) => l.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }));
+    a.download = 'alerts-log.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   panel.querySelectorAll('.al-tabs button').forEach((b) => { b.onclick = () => { view = b.dataset.v; renderList(); if (view === 'log') refreshLog(); }; });
   $('al-sort').onclick = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
-    if (view === 'log') return menu([{ icon: 'trash', label: 'Clear log', danger: true, fn: async () => { try { await api('/api/alerts?log=1', { method: 'DELETE' }); } catch (x) { toast(x.message); } refreshLog(); } }], r.right - 200, r.bottom + 4);
-    menu([{ head: 'Sort by' }, ...Object.entries(SORTS).map(([k, [name]]) => ({ checked: k === sortBy, label: name, fn: () => { sortBy = k; write('al.sort', k); renderList(); } })),
-      '-', { icon: onlyHere ? 'check' : '', label: 'Only this symbol', fn: () => { onlyHere = !onlyHere; renderList(); } }], r.right - 200, r.bottom + 4);
+    menu([{ head: 'Sort by' }, ...Object.entries(SORTS).map(([k, [name]]) => ({ checked: k === sortBy, label: name, fn: () => { sortBy = k; write('al.sort', k); renderList(); } }))], r.right - 200, r.bottom + 4);
   };
+  $('al-more').onclick = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    if (view === 'log') return menu([{ label: 'Export shown to CSV', fn: exportLog }, '-', { icon: 'trash', label: 'Clear whole log', danger: true, fn: async () => { try { await api('/api/alerts?log=1', { method: 'DELETE' }); } catch (x) { toast(x.message); } refreshLog(); } }], r.right - 200, r.bottom + 4);
+    const acts = bulk();
+    if (!acts.length) return toast('No alerts shown');
+    menu(acts, r.right - 200, r.bottom + 4);
+  };
+  function bulk() {
+    const some = shownAlerts(), on = some.filter((a) => a.status === 'active'), off = some.filter((a) => a.status !== 'active');
+    const out = [];
+    if (on.length) out.push({ icon: 'stop', label: `Stop ${on.length} shown`, fn: async () => { for (const a of on) await stop(a); } });
+    if (off.length) out.push({ icon: 'play', label: `Restart ${off.length} shown`, fn: async () => { for (const a of off) await restart(a); } });
+    if (some.length) out.push({ icon: 'trash', label: `Delete ${some.length} shown`, danger: true, fn: () => removeMany(some) });
+    return out;
+  }
 
   /* ---------- chart lines and marks (the active alerts of the chart's symbol) ----------
      A price alert has one mark at its price. A technical alert has one for every fixed level it compares with, on the scale
