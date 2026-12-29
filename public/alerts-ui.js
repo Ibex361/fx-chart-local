@@ -569,18 +569,19 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   };
   $('al-more').onclick = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
-    if (view === 'log') return menu([{ label: 'Export shown to CSV', fn: exportLog }, '-', { icon: 'trash', label: 'Clear whole log', danger: true, fn: async () => { try { await api('/api/alerts?log=1', { method: 'DELETE' }); } catch (x) { toast(x.message); } refreshLog(); } }], r.right - 200, r.bottom + 4);
-    const acts = bulk();
-    if (!acts.length) return toast('No alerts shown');
-    menu(acts, r.right - 200, r.bottom + 4);
+    if (view === 'log') return menu([{ label: 'Export shown to CSV', disabled: !shownLog().length, fn: exportLog }, '-', { icon: 'trash', label: 'Clear whole log', danger: true, disabled: !logList.length, fn: async () => { try { await api('/api/alerts?log=1', { method: 'DELETE' }); } catch (x) { toast(x.message); } refreshLog(); } }], r.right - 200, r.bottom + 4);
+    menu(bulk(), r.right - 200, r.bottom + 4);
   };
+  /* Always all three, greyed out when nothing qualifies, so the person can see what the menu offers */
   function bulk() {
     const some = shownAlerts(), on = some.filter((a) => a.status === 'active'), off = some.filter((a) => a.status !== 'active');
-    const out = [];
-    if (on.length) out.push({ icon: 'stop', label: `Stop ${on.length} shown`, fn: async () => { for (const a of on) await stop(a); } });
-    if (off.length) out.push({ icon: 'play', label: `Restart ${off.length} shown`, fn: async () => { for (const a of off) await restart(a); } });
-    if (some.length) out.push({ icon: 'trash', label: `Delete ${some.length} shown`, danger: true, fn: () => removeMany(some) });
-    return out;
+    const item = (icon, verb, list, fn) => ({ icon, label: `${verb} shown (${list.length})`, disabled: !list.length, fn });
+    return [
+      item('stop', 'Stop', on, async () => { for (const a of on) await stop(a); }),
+      item('play', 'Restart', off, async () => { for (const a of off) await restart(a); }),
+      '-',
+      { ...item('trash', 'Delete', some, () => removeMany(some)), danger: true },
+    ];
   }
 
   /* ---------- chart lines and marks (the active alerts of the chart's symbol) ----------
