@@ -319,6 +319,7 @@ const watchlistUi = readFileSync(here('./public/watchlist-ui.js'));
 const storeJs = readFileSync(here('./public/store.js'));
 const eventsJs = readFileSync(here('./public/events.js'));
 const eventsUi = readFileSync(here('./public/events-ui.js'));
+const wheelJs = readFileSync(here('./public/wheel.js'));
 const treeJs = Object.fromEntries(['/objtree.js', '/objtree-ui.js', '/drawfile.js'].map((f) => [f, readFileSync(here(`./public${f}`))]));
 /* The page starts with the server's settings already in it (window.__SET), so it paints with them and needs no extra request. */
 const MARK = '<script src="/store.js"></script>';
@@ -432,6 +433,8 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(watchlistUi);
       case '/events.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(eventsJs);
+      case '/wheel.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(wheelJs);
       case '/events-ui.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(eventsUi);
       case '/api/calendar':

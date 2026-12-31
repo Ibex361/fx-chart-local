@@ -907,5 +907,5 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   setInterval(() => { if (panel.classList.contains('open') && !document.hidden && !drag) refresh(); }, 5000); // distances
   restyle();
   refresh();
-  return { refresh, restyle, fired, sync, forIndicator: (inst) => edit(null, { inst }), forDrawing: (d) => edit(null, { draw: d }), close: () => panel.classList.contains('open') && toggle(false) };
+  return { refresh, restyle, fired, sync, at: (price) => edit(null, price), forIndicator: (inst) => edit(null, { inst }), forDrawing: (d) => edit(null, { draw: d }), close: () => panel.classList.contains('open') && toggle(false) };
 })();

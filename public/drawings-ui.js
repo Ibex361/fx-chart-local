@@ -619,6 +619,13 @@ window.Draw = (() => {
     select(d.id);
     if (D.TOOLS[d.type].auto) setTimeout(() => { if (byId(d.id)) editText(d, true); }); // a text tool opens its text for typing as soon as it is placed
   }
+  function lineAt(x, y) { // the quick wheel: a horizontal line at a tapped pixel, placed and selected like a drawn one
+    if (!candles.length) return;
+    const pt = place({ x, y }, null);
+    ensureLayer(); dropTemp();
+    const d = D.make('hline', [pt], defs.hline);
+    d.draft = true; draft = { d, k: 0 }; items.push(d); finish();
+  }
   function cancelDraft() { if (!draft) return; items = items.filter((d) => d !== draft.d); draft = null; redraw(); }
   function dropTemp() { const n = items.length; items = items.filter((d) => !d.temp); if (items.length !== n) { if (sel && !byId(sel)) { sel = null; syncBar(); } redraw(); } }
   addEventListener('mousemove', (e) => { if (draft && !g && !e.buttons) { const p = pos(e); if (inPane(p)) float(place(p, aimFor())); } });
@@ -1574,7 +1581,7 @@ dialog.dws .dwf button.dwm{width:76px;padding:0;border-color:#3d3d3d}
   $('drawbtn').onclick = openDialog;
   favs_();
   /* refresh: another device saved this symbol and store.js already put its copy in the cache */
-  return { reset, refresh: (k) => { if (k === loaded && !draft && !unsaved) { sel = null; multi = new Set(); fill(k); redraw(); } }, open: openDialog, setTool, select, items: () => items, state: () => ({ tool, sel, draft: !!draft, opts }), place, pick, mkCtx,
+  return { reset, refresh: (k) => { if (k === loaded && !draft && !unsaved) { sel = null; multi = new Set(); fill(k); redraw(); } }, open: openDialog, lineAt, setTool, select, items: () => items, state: () => ({ tool, sel, draft: !!draft, opts }), place, pick, mkCtx,
     /* for the object tree */
     kept, records: () => kept().map(record), addImported, confirmSymbol, brokerNote, dialog: mkDialog, board: () => loaded, selected: picked, selectMany, apply, snapshot, restore, removeMany, cloneMany, order, visPreset, setStack, icons: ICON, importDrawings: openImport,
     settings: (ids) => { const d = ids.length === 1 && byId(ids[0]); if (d) openSettings(d); else openMulti(ids); } };

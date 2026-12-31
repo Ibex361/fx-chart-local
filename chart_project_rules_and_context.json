@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 71,
+    "revision": 72,
     "updated": "2026-12-31",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -428,6 +428,13 @@
       "title": "Screener, after TradingView, for non-stock instruments",
       "decision": "public/screener.js, a full-screen panel from #tools. Scans the current source's symbols from broker bars (pri=low, 3 at a time); Change and Perf from D1, technicals from the chosen interval with TradingView's Technical Ratings rules. One interval per screen (TradingView sets it per filter). Screens in synced key scr.",
       "rationale": "User requirement: 1:1 with TradingView. Advanced Charts has no screener; sources are the Help Center and user stills. Tests: test/screener.test.mjs."
+    },
+    "quick_wheel": {
+      "since_revision": 72,
+      "status": "active",
+      "title": "Quick wheel on a chart tap",
+      "decision": "public/wheel.js: a touch tap on empty chart opens it. Outer ring: 12 timeframes at fixed clock positions (unoffered ones dimmed, never moved). Inner ring: Alert and Line at the tapped price, Indicators, Watchlist, Symbol, Draw. Never add a third ring or reorder items. A tap anything else wants (tool, selection, drawing, alert crosshair, pop-up, inactive layout chart) does not open it.",
+      "rationale": "Fixed positions build muscle memory; radial menu accuracy falls past 12 items a ring (Kurtenbach and Buxton). Departs from TradingView at the user's request. Tests: test/wheel.test.mjs."
     }
   }
 }
