@@ -256,12 +256,13 @@ window.Draw = (() => {
     const idx = (t) => D.idxOf(candles, t, span), at = (i) => D.timeAt(candles, i, span);
     return { W: ps.width, H: ps.height, prec, tick: 1 / 10 ** dataPrec, bars: candles, contract: contractOf, hr: COARSE.matches ? 13 : 0, price: (y) => cs.coordinateToPrice(y), idx, at, tw: measure, fmt: (p) => p.toFixed(prec), fine: fineBars, X: (t) => ts.logicalToCoordinate(D.barAt(candles, t, span)), Y: (p) => cs.priceToCoordinate(p) };
   }
-  /* `hot`: a note shows its text while selected or under the mouse, a pin only while selected (drawings.js reads it) */
+  /* `hot`: a note shows its text while selected or under the mouse, a pin only while selected; `moving`: it is being dragged (drawings.js reads both) */
   const shapeOf = (d, c) => {
     try {
       if (!candles.length) return null;
       const tl = D.TOOLS[d.type];
       d.hot = !!(tl.text || tl.stats) && (d.id === sel || (!!tl.hover && d.id === hov));
+      d.moving = !!g?.moved && (g.d === d || !!g.group?.includes(d));
       return tl.shape(d, c);
     } catch (e) { console.error('drawing', e); return null; }
   };
@@ -520,7 +521,7 @@ window.Draw = (() => {
   function onCancel() { if (g) endGesture(true); }
   function endGesture(cancel, e) {
     const k = g; g = null; untrack();
-    if (k.mode === 'handle') redraw(); // the held handle, crosshair and dark tags go back
+    if (k.mode === 'handle' || k.moved) redraw(); // the held handle, crosshair, dark tags and a position's middle stats come back
     if (k.mode === 'cur') { if (!cancel && !k.moved) confirm(); return; } // a tap sets the point under the cursor
     if (k.mode === 'create') { if (!cancel) up(k, e ? place(pos(e), aimFor()) : null); return; }
     if (k.moved) { save(); syncBar(); lastTap = { id: null, at: 0 }; return; }

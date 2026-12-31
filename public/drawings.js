@@ -837,6 +837,7 @@ globalThis.Drawings = (() => {
         const gap = c.hr ? c.hr + 7 : 3, outside = (y, above) => (above ? y - h(1) - gap : y + gap); // on touch, clear of the handles
         plate(o, c, s, [text.target], mid, outside(yT, dir > 0), s.target);
         plate(o, c, s, [text.stop], mid, outside(yS, dir < 0), s.stop);
+        if (d.moving) return o; // the middle stats step aside while the tool is dragged, so the candles under them show
         /* it sits on the entry line, unless touch handles would cover its words: then just above the line, as on TradingView */
         const wide = c.tw ? Math.max(...text.middle.map((t) => c.tw(t, s.ts))) + 12 : 0, lifted = c.hr && d.hot && x1 - x0 < wide + c.hr * 2;
         plate(o, c, s, text.middle, mid, lifted ? yE - c.hr - 4 - h(2) : yE - h(2) / 2, s.simple && !text.filled ? s.color : r.pnl >= 0 ? s.target : s.stop, '#FFFFFF');
