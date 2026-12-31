@@ -1,13 +1,14 @@
 /* Quick wheel: a tap on empty chart opens it. It only changes what is on screen. Outer ring: the 12 timeframes on a
-   clock face, each at a fixed place. Inner ring: 5 symbols (favourites first, then recently used; a symbol keeps its slot
-   until it is replaced) and All symbols. Centre: back to the previous chart, so a double tap flips between two charts.
+   clock face, each at a fixed place. Inner ring: the first 3 favourites (their order is set in the Favourites tab), All
+   symbols, and 2 recent symbols that are not already somewhere on the wheel (nor the chart's own). Centre: back to the
+   previous chart, so a double tap flips between two charts.
    Loaded before every other script that listens for touches, so it sees the page as it was when the finger landed. */
 (() => {
   'use strict';
-  const R0 = 46, R1 = 98, R2 = 146, N = 5;
+  const R0 = 46, R1 = 98, R2 = 146, FAVS = 3;
   const TF = [['M1', '1m'], ['M2', '2m'], ['M3', '3m'], ['M5', '5m'], ['M15', '15m'], ['M30', '30m'],
     ['H1', '1h'], ['H2', '2h'], ['H4', '4h'], ['D1', '1D'], ['W1', '1W'], ['MN1', '1M']];
-  const ANGLE = [0, 1, 2, 4, 5]; // inner sectors that hold symbol slots; 3 (6 o'clock) is All symbols
+  // inner sectors, clockwise from 12 o'clock: 0-2 favourites, 3 All symbols, 4-5 recent (the left side)
   /* which part of the wheel an offset from its centre is in; null = outside (close) */
   function hit(dx, dy) {
     const r = Math.hypot(dx, dy), a = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360;
@@ -15,20 +16,23 @@
     if (r <= R0) return { k: 'hub' };
     return r <= R1 ? { k: 'act', i: Math.round(a / 60) % 6 } : { k: 'tf', i: Math.round(a / 30) % 12 };
   }
-  /* h: {slots, used, cur, prev} -> the history after `c` = {src, sym, tf} is on screen; favs: "source|SYMBOL" */
-  function note(h, c, favs, now) {
-    const same = (a) => a && a.src === c.src && a.sym === c.sym && a.tf === c.tf;
-    const k = `${c.src}|${c.sym}`, slots = Array.from({ length: N }, (_, i) => h.slots?.[i] || null), used = { ...h.used, [k]: now };
-    for (const want of [...favs.slice(0, N), k]) {
-      if (slots.includes(want)) continue;
-      let i = slots.indexOf(null);
-      if (i < 0) slots.forEach((s, j) => { if (!favs.includes(s) && (i < 0 || (used[s] || 0) < (used[slots[i]] || 0))) i = j; });
-      if (i >= 0) slots[i] = want;
-    }
-    for (const u in used) if (u !== k && !slots.includes(u)) delete used[u];
-    return { slots, used, cur: c, prev: same(h.cur) ? h.prev : h.cur };
+  const keyOf = (c) => `${c.src}|${c.sym}`;
+  /* h: {list, shown, cur, prev} -> the history after `c` = {src, sym, tf} is on screen; list: symbols, newest first */
+  function note(h, c) {
+    const same = h.cur && keyOf(h.cur) === keyOf(c) && h.cur.tf === c.tf;
+    const old = h.list || Object.keys(h.used || {}).sort((a, b) => h.used[b] - h.used[a]); // the first version's record
+    const list = [keyOf(c), ...old.filter((k) => k !== keyOf(c))].slice(0, 12);
+    return { list, shown: h.shown || [], cur: c, prev: same ? h.prev : h.cur };
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { hit, note, TF, R0, R1, R2 }; return; }
+  /* The two recent places: the newest symbols that nothing else on the wheel shows. One that stays keeps its place. */
+  function recents(h, favs) {
+    const skip = new Set([...favs.slice(0, FAVS), h.cur && keyOf(h.cur), h.prev && keyOf(h.prev)]);
+    const next = h.list.filter((k) => !skip.has(k)).slice(0, 2);
+    const out = [0, 1].map((i) => (next.includes(h.shown[i]) ? h.shown[i] : null));
+    for (const k of next) if (!out.includes(k)) out[out.indexOf(null)] = k;
+    return out;
+  }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { hit, note, recents, TF, R0, R1, R2 }; return; }
 
   const xy = (r, a) => `${(r * Math.sin(a * Math.PI / 180)).toFixed(2)} ${(-r * Math.cos(a * Math.PI / 180)).toFixed(2)}`;
   const sector = (r0, r1, a, b) => `M${xy(r1, a)}A${r1} ${r1} 0 0 1 ${xy(r1, b)}L${xy(r0, b)}A${r0} ${r0} 0 0 0 ${xy(r0, a)}Z`;
@@ -54,6 +58,11 @@ dialog.qw::backdrop{background:#0006}
 .qw-i.cur.hot>path{fill:#c9c9c9}
 .qw-i[aria-disabled=true]{fill:#5c5c5c;cursor:default}
 .qw-i[aria-disabled=true]>path{fill:#1f1f1f}
+.qw-rec>path{fill:#232323}
+.qw-rec g{stroke:#8c8c8c;stroke-width:2.4}
+.qw-rec.hot g,.qw-rec:focus-visible g{stroke:#0f0f0f}
+.qw-rec.hot>path,.qw-rec:focus-visible>path{fill:#f2f2f2}
+.qw-rec.qw-none{cursor:default;opacity:.6}
 .qw-gap{stroke:#0f0f0f;stroke-width:6}
 .qw-rim{fill:none;stroke:#3d3d3d}
 .qw-hub{cursor:pointer}.qw-hub circle{fill:#0f0f0f;stroke:#3d3d3d}.qw-hub.hot circle{fill:#2e2e2e}
@@ -64,11 +73,19 @@ dialog.qw::backdrop{background:#0006}
 
   let dlg, svg, o = null, host; // o: the open wheel's centre, scale, slots and previous chart
   const json = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
-  const hist = () => json('qwr', { slots: [], used: {} });
+  const hist = () => { // without symbols of a source that is no longer set up
+    const h = json('qwr', {});
+    if (h.list) h.list = h.list.filter((k) => usable(k.split('|')[0]));
+    return h;
+  };
   const usable = (src) => App.sources().some((x) => x.id === src && x.configured);
   const favs = () => json('favs', []).filter((k) => usable(k.split('|')[0]));
   const now = () => ({ src: st.src, sym: st.sym, tf: st.tf });
-  const seen = () => Store.save('qwr', JSON.stringify(note(hist(), now(), favs(), Date.now()))); // called when a chart has loaded
+  const seen = () => { // called when a chart has loaded
+    const h = note(hist(), now());
+    h.shown = recents(h, favs());
+    Store.save('qwr', JSON.stringify(h));
+  };
   window.Wheel = { seen };
 
   function go(c) { // to a symbol, and to a timeframe when one is given
@@ -102,10 +119,11 @@ dialog.qw::backdrop{background:#0006}
       if (!App.tfs().includes(id)) return; // not offered by this source: stays open
       dlg.close(); return App.setTf(id);
     }
-    const { prev, slots } = o; dlg.close();
+    const { prev, slots } = o, k = slots[h.i];
+    if (h.k === 'act' && !k && h.i > 3) return; // no recent symbol yet: stays open
+    dlg.close();
     if (h.k === 'hub') return void (prev && go(prev));
-    const k = slots[ANGLE.indexOf(h.i)];
-    if (!k) return window.Pickers.openSym(); // All symbols, or an empty slot
+    if (!k) return window.Pickers.openSym(); // All symbols, or a free favourite place
     const [src, sym] = k.split('|'); go({ src, sym });
   }
   const cut = (t) => (t.length > 9 ? `${t.slice(0, 8)}…` : t).replace(/[<>&"]/g, '');
@@ -115,18 +133,26 @@ dialog.qw::backdrop{background:#0006}
     if (s < 0.72) return; // a small cell of a layout: the targets would be too small
     if (!dlg) build();
     const R = R2 * s + 4, clamp = (v, max) => Math.max(R, Math.min(max - R, v));
-    const h = note(hist(), now(), favs(), Date.now()), slots = h.slots.map((k) => (k && usable(k.split('|')[0]) ? k : null));
+    const h = note(hist(), now()), fav = favs(), rec = recents(h, fav);
+    const slots = [fav[0], fav[1], fav[2], null, rec[0], rec[1]];
     const prev = h.prev && usable(h.prev.src) ? h.prev : null, have = App.tfs();
     o = { s, slots, prev, cx: r.left + clamp(x, pane.width), cy: r.top + clamp(y, r.height) };
     const text = (tx, ty, t, cls = '') => `<text class="${cls}" x="${tx}" y="${ty}">${t}</text>`;
     const tfs = TF.map(([, l], i) => { const [px, py] = at((R1 + R2) / 2, i * 30); return item('tf', i, 30, R1, R2, `Interval ${l}`, text(px, +py + 5, l)); }).join('');
     const inner = [0, 1, 2, 3, 4, 5].map((i) => {
-      const [px, py] = at((R0 + R1) / 2, i * 60), k = slots[ANGLE.indexOf(i)];
+      const [px, py] = at((R0 + R1) / 2, i * 60), k = slots[i], recent = i > 3;
       if (i === 3) return item('act', i, 60, R0, R1, 'All symbols', `<g transform="translate(${px - 10} ${py - 17}) scale(.83)"><circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/></g>${text(px, +py + 15, 'All', 'sub')}`);
-      if (!k) return item('act', i, 60, R0, R1, 'Add a symbol', `<g><path d="M${+px - 6} ${py}h12M${px} ${+py - 6}v12"/></g>`);
-      const [src, sym] = k.split('|'), other = src !== st.src;
-      const label = other ? App.sources().find((v) => v.id === src).label : '';
-      return item('act', i, 60, R0, R1, `${sym} ${label}`, text(px, +py + (other ? 0 : 4), cut(sym)) + (other ? text(px, +py + 13, cut(label), 'sub') : ''));
+      const icon = (d, dy) => `<g transform="translate(${+px - 6} ${+py + dy}) scale(.5)">${d}</g>`;
+      const clock = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>', star = '<path d="M12 4l2.4 5 5.6.8-4 3.9 1 5.5-5-2.7-5 2.7 1-5.5-4-3.9 5.6-.8z"/>';
+      let body, name;
+      if (!k) { name = recent ? 'No recent symbol yet' : 'Add a favourite'; body = icon(recent ? clock : star, -6); }
+      else {
+        const [src, sym] = k.split('|'), other = src !== st.src, label = other ? App.sources().find((v) => v.id === src).label : '';
+        name = `${recent ? 'Recent: ' : ''}${sym} ${label}`;
+        body = (recent ? icon(clock, other ? -20 : -16) : '') + text(px, +py + (recent ? (other ? 3 : 8) : other ? 0 : 4), cut(sym)) + (other ? text(px, +py + (recent ? 15 : 13), cut(label), 'sub') : '');
+      }
+      const out = item('act', i, 60, R0, R1, name, body);
+      return recent ? out.replace('qw-i qw-act', `qw-i qw-act qw-rec${k ? '' : ' qw-none'}`) : out;
     }).join('');
     const gaps = [-15, 165, 255].map((a) => `<path class="qw-gap" d="M${xy(R1, a)}L${xy(R2 + 1, a)}"/>`).join(''); // minutes | hours | days and longer
     const tfl = prev && TF.find(([id]) => id === prev.tf)?.[1];
@@ -140,7 +166,7 @@ dialog.qw::backdrop{background:#0006}
       if (id === st.tf) { n.classList.add('cur'); n.setAttribute('aria-current', 'true'); }
     });
     const cur = slots.indexOf(`${st.src}|${st.sym}`);
-    if (cur >= 0) svg.querySelector(`[data-k=act][data-i="${ANGLE[cur]}"]`).classList.add('cur');
+    if (cur >= 0) svg.querySelector(`[data-k=act][data-i="${cur}"]`).classList.add('cur');
     const size = 2 * (R2 + 2) * s;
     svg.setAttribute('viewBox', `${-R2 - 2} ${-R2 - 2} ${2 * R2 + 4} ${2 * R2 + 4}`);
     Object.assign(svg.style, { width: `${size}px`, height: `${size}px`, left: `${o.cx - size / 2}px`, top: `${o.cy - size / 2}px` });

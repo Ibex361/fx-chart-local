@@ -130,7 +130,7 @@
   let dlg, listEl, inner, input, tabsEl, stateEl, pool = [], tab = FAVS, items = [], ver = 0, hi = -1, hiOn = false, tabGen = 0, frame = 0;
   const built = new Map(); // source -> entries (built once from the cached symbol list)
   const tpl = document.createElement('template');
-  tpl.innerHTML = `<div class="r" role="option"><span class="rt"><b></b><small></small></span><span class="rs"></span><button class="st" tabindex="-1" aria-label="Favourite">${ICON.star}</button></div>`;
+  tpl.innerHTML = `<div class="r" role="option"><button class="gr" tabindex="-1" aria-label="Move. Drag, or use the arrow keys" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 6h2v2H8zm6 0h2v2h-2zM8 11h2v2H8zm6 0h2v2h-2zM8 16h2v2H8zm6 0h2v2h-2z"/></svg></button><span class="rt"><b></b><small></small></span><span class="rs"></span><button class="st" tabindex="-1" aria-label="Favourite">${ICON.star}</button></div>`;
 
   let mode = null; // adding to a watchlist: { label, has(src, s), toggle(src, s) }; the sheet then stays open
   function openSym(add) {
@@ -163,8 +163,14 @@
     };
     listEl.addEventListener('scroll', () => { frame ||= requestAnimationFrame(() => { frame = 0; draw(); }); }, { passive: true });
     new ResizeObserver(() => dlg.open && draw()).observe(listEl);
+    listEl.addEventListener('pointerdown', dragStart);
+    listEl.addEventListener('keydown', (e) => {
+      const r = e.target.closest('.gr')?.parentNode, d = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+      if (!r || !d) return;
+      e.preventDefault(); const to = move(r.idx, r.idx + d); saveFav(); pool.find((x) => x.idx === to)?.querySelector('.gr').focus();
+    });
     listEl.onclick = (e) => {
-      const r = e.target.closest('.r'); if (!r) return;
+      const r = e.target.closest('.r'); if (!r || e.target.closest('.gr')) return;
       const it = items[r.idx];
       if (!it) return;
       if (mode) return toggleAdd(it);
@@ -187,8 +193,9 @@
     const src = A.sources(), ok = src.filter((s) => s.configured), no = src.filter((s) => !s.configured);
     const mk = (id, html, cls = '') => `<button class="tab${id === tab ? ' on' : ''}${cls}" role="tab" aria-selected="${id === tab}" data-id="${id}">${html}</button>`;
     const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const order = [...ok, ...no].sort((a, b) => (b.id === 'exness') - (a.id === 'exness')); // Exness sits beside Favourites
     tabsEl.innerHTML = mk(FAVS, `<span class="ts">${ICON.star}</span>Favourites`) +
-      [...ok, ...no].map((s) => mk(s.id, `<i class="td${A.up(s.id) ? ' up' : ''}"></i>${esc(s.label)}`, s.configured ? '' : ' off')).join('');
+      order.map((s) => mk(s.id, `<i class="td${A.up(s.id) ? ' up' : ''}"></i>${esc(s.label)}`, s.configured ? '' : ' off')).join('');
     tabsEl.querySelector('.tab.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   }
   A.onDots = () => { dlg?.open && drawTabs(); };
@@ -225,6 +232,39 @@
     stateEl.innerHTML = `<div class="nb${busy ? ' busy' : ''}"><b></b><span></span>${retry ? '<button data-retry class="on">Try again</button>' : ''}</div>`;
     stateEl.querySelector('b').textContent = title; stateEl.querySelector('span').textContent = text;
   }
+  /* The order of the favourites is the person's: the first three are on the quick wheel. A row is moved by its grip. */
+  const sortable = () => tab === FAVS && !mode && !input.value;
+  let held = -1; // the row being moved
+  function move(from, to) {
+    to = Math.max(0, Math.min(all.length - 1, to));
+    if (to === from) return from;
+    all.splice(to, 0, all.splice(from, 1)[0]);
+    fav.clear(); for (const e of all) fav.add(favKey(e.src, e.s));
+    if (held === from) held = to;
+    fill(false);
+    return to;
+  }
+  function dragStart(e) {
+    const grip = e.target.closest('.gr');
+    if (!grip || !sortable()) return;
+    e.preventDefault();
+    held = grip.parentNode.idx; ver++; draw();
+    let y = e.clientY, raf = 0, changed = false;
+    const step = () => {
+      const box = listEl.getBoundingClientRect();
+      if (y < box.top + 30) listEl.scrollTop -= 8; else if (y > box.bottom - 30) listEl.scrollTop += 8;
+      const from = held;
+      if (move(from, Math.floor((y - box.top + listEl.scrollTop) / ROW)) !== from) changed = true;
+      raf = requestAnimationFrame(step);
+    };
+    const onMove = (ev) => { y = ev.clientY; };
+    const end = () => {
+      cancelAnimationFrame(raf); removeEventListener('pointermove', onMove); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
+      held = -1; ver++; draw(); if (changed) saveFav();
+    };
+    addEventListener('pointermove', onMove); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+    raf = requestAnimationFrame(step);
+  }
   /* Apply the search text to the tab's entries and draw; reset = jump back to the top. */
   function fill(reset) {
     items = rank(all, input.value); ver++;
@@ -237,6 +277,7 @@
     else note(`${labelOf(tab)} has no symbols`, '');
   }
 
+  const onWheel = (i) => sortable() && i < 3;
   /* Virtual list: only the rows in view (plus a few) exist as DOM nodes, so thousands of symbols cost the same as ten. */
   function draw() {
     if (!dlg?.open || listEl.hidden) return;
@@ -254,7 +295,8 @@
           r.style.display = ''; r.style.transform = `translateY(${i * ROW}px)`;
           r.eb.textContent = it.s; r.es.textContent = it.d;
           r.classList.toggle('nd', !it.d);
-          r.ec.textContent = tab === FAVS ? labelOf(it.src) : ''; r.ec.hidden = tab !== FAVS;
+          r.ec.textContent = tab === FAVS ? (onWheel(i) ? 'Wheel · ' : '') + labelOf(it.src) : ''; r.ec.hidden = tab !== FAVS;
+          r.firstChild.hidden = !sortable(); r.classList.toggle('mv', i === held);
         }
         r.classList.toggle('cur', on); r.classList.toggle('hi', h2); r.setAttribute('aria-selected', on);
         r.ef.classList.toggle('on', f); r.ef.setAttribute('aria-pressed', f); const icon = mode ? (f ? ICON.check : ICON.plus) : ICON.star;
