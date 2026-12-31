@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 74,
+    "revision": 75,
     "updated": "2026-12-31",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -433,7 +433,7 @@
       "since_revision": 72,
       "status": "active",
       "title": "Quick wheel on a chart tap",
-      "decision": "public/wheel.js: a touch tap on empty chart opens it. It only changes what is on screen: outer ring 12 timeframes at fixed places; inner ring the first 3 favourites (order set by dragging in the Favourites tab), All symbols, and 2 recent symbols on the left that are neither the chart's own nor shown elsewhere on the wheel (each keeps its place); centre goes back to the previous chart. No creating or tool actions. It is last in line for a tap: anything new that reacts to a chart tap must be covered by its free() or busy() checks. wheel.js loads before every other touch listener.",
+      "decision": "public/wheel.js: a touch tap on empty chart opens it. It only changes what is on screen: outer ring 12 timeframes at fixed places; inner ring the first 3 favourites (order set by dragging in the Favourites tab), All symbols, and 2 recent symbols on the left that are neither the chart's own nor shown elsewhere on the wheel (each keeps its place); centre goes back to the previous chart. No creating or tool actions. A tap that dismisses the crosshair never opens it. It is last in line for a tap: anything new that reacts to a chart tap must be covered by its free() or busy() checks. wheel.js loads before every other touch listener. A tap that dismisses the crosshair never opens it. After a press and hold the + follows the crosshair until a tap dismisses it.",
       "rationale": "User rejected actions that already have a quick way in. Tests: test/wheel.test.mjs."
     }
   }

@@ -769,6 +769,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   }
   let plusInst = null;
   let crossOn = false;
+  let held = false; // a press and hold put the crosshair up: the + goes with it until it is dismissed
   /* TradingView puts the crosshair where a finger taps and the + beside its price label: the chart's own crosshair does it,
      set after the chart's own touch handling has run (which would otherwise clear it). */
   function cross(x, y) {
@@ -790,7 +791,14 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     plus.title = `Add alert on ${inst ? titleOf(inst) : key(st.sym)} at ${value}`;
     clearTimeout(plusT); if (hideAfter) plusT = setTimeout(hidePlus, hideAfter);
   }
-  function hidePlus() { plus.style.display = 'none'; clearTimeout(plusT); if (crossOn) { crossOn = false; try { chart.clearCrosshairPosition(); } catch {} } }
+  function hidePlus() { held = false; plus.style.display = 'none'; clearTimeout(plusT); if (crossOn) { crossOn = false; try { chart.clearCrosshairPosition(); } catch {} } }
+  /* As on TradingView: a finger moves the crosshair after a press and hold, and the + stays beside its price */
+  chart.subscribeCrosshairMove((p) => {
+    if (!held) return;
+    if (!p.point) return hidePlus();
+    const inst = (window.Ind?.items || []).find((i) => i.on && i.built && i.pane && i.pane.paneIndex() === p.paneIndex) || null;
+    showPlus(p.point.y + paneTop(inst), 0, undefined, inst);
+  });
   plus.onclick = () => {
     if (!Number.isFinite(+plus.dataset.price)) return;
     menu([addItem(plus.dataset.price, plusInst)], 0, 0, plus.getBoundingClientRect());
@@ -830,13 +838,13 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     const p = at(t.clientX, t.clientY);
     if (!p.inside || p.x < 0 || p.x >= p.w) return;
     tp = { cx: t.clientX, cy: t.clientY, x: p.x, y: p.y, inst: p.inst, moved: false, shown: false };
-    tp.lp = setTimeout(() => { if (tp && !tp.moved) { tp.shown = true; showPlus(tp.y, 6000, tp.x, tp.inst); } }, 450); // as on TradingView: hold to get the crosshair and the +
+    tp.lp = setTimeout(() => { if (tp && !tp.moved) { tp.shown = held = true; showPlus(tp.y, 0, tp.x, tp.inst); } }, 250); // as on TradingView: hold to get the crosshair and the +
   }, { capture: true, passive: true });
   addEventListener('touchmove', (e) => {
     const t = e.touches[0];
     if (press && t && Math.hypot(t.clientX - press.x, t.clientY - press.y) >= 8) press = null;
     if (!tp || !t || tp.moved || Math.hypot(t.clientX - tp.cx, t.clientY - tp.cy) < 8) return;
-    tp.moved = true; clearTimeout(tp.lp); hidePlus();
+    tp.moved = true; clearTimeout(tp.lp); if (!held) hidePlus(); // a held crosshair is being moved: keep the +
   }, { capture: true, passive: true });
   const touchEnd = (e) => {
     touchAt = performance.now();
@@ -847,7 +855,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
     }
     if (!tp) return;
     const k = tp; clearTimeout(k.lp); tp = null;
-    if (k.shown) cross(k.x, k.y); // lifting the finger must not take the crosshair away
+    if (k.shown && !k.moved) cross(k.x, k.y); // lifting the finger must not take the crosshair away
     else if (e.type === 'touchend' && !k.moved) hidePlus(); // a plain tap dismisses it
   };
   addEventListener('touchend', touchEnd, { capture: true, passive: false });

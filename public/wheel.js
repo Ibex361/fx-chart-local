@@ -175,7 +175,8 @@ dialog.qw::backdrop{background:#0006}
 
   /* The wheel is the last in line for a tap: it opens only if nothing else wants it.
      1. pointerdown (before anyone reacts): no pop-up, menu or panel was open and this chart was already the active one.
-     2. touchstart: no tool, selection, drawing, alert, crosshair or link under the finger.
+     2. touchstart: no tool, selection, drawing, alert or link under the finger, and no crosshair on screen (that tap
+        dismisses it).
      3. a moment after the lift: nothing opened or got selected because of this tap. */
   const busy = () => {
     if (document.querySelector('dialog[open], .tv-menu.act, #tools.open, #ev-pop:not([hidden]), #l-pop:not([hidden])')) return true;
@@ -184,11 +185,11 @@ dialog.qw::backdrop{background:#0006}
   };
   function free(e, x, y) {
     const pane = chart.paneSize(0), D = window.Draw, t = e.touches[0];
-    if (x < 0 || y < 0 || x >= pane.width || y >= pane.height || e.target.closest('a, button')) return false;
-    if (window.Replay?.selecting() || D?.state().tool || D?.selected().length || D?.pick(x, y, true)) return false;
+    if (crossed || x < 0 || y < 0 || x >= pane.width || y >= pane.height || e.target.closest('a, button')) return false;
+    if (crossUp || window.Replay?.selecting() || D?.state().tool || D?.selected().length || D?.pick(x, y, true)) return false;
     return !window.Alerts?.claims(t.clientX, t.clientY) && !$('al-plus')?.getClientRects().length;
   }
-  let tap = null, movedAt = 0, calm = false, timer = 0;
+  let tap = null, movedAt = 0, crossed = false, calm = false, timer = 0, crossUp = false;
   addEventListener('pointerdown', () => {
     clearTimeout(timer);
     const c = document.documentElement.classList;
@@ -206,12 +207,16 @@ dialog.qw::backdrop{background:#0006}
   }, { capture: true, passive: true });
   addEventListener('touchend', (e) => {
     const k = tap; tap = null;
-    if (!k || e.touches.length || performance.now() - k.at > 300) return;
-    timer = setTimeout(() => { if (!busy() && !window.Draw?.selected().length) open(k.x, k.y); }, 30);
+    if (!k || e.touches.length || performance.now() - k.at > 220) return;
+    timer = setTimeout(() => { if (!busy() && !crossed && !window.Draw?.selected().length) open(k.x, k.y); }, 30);
   }, { capture: true, passive: true });
   addEventListener('touchcancel', () => { tap = null; }, { capture: true, passive: true });
   addEventListener('DOMContentLoaded', () => {
     host = document.getElementById('chart');
+    // the chart's own crosshair stays up after its + has gone (dragged or timed out); (0,0) is a stray, not the person's
+    chart.subscribeCrosshairMove((p) => { crossUp = !!p.point && (p.point.x > 1 || p.point.y > 1); });
+    // (0, 0) is where a closing dialog can leave it: not a crosshair anyone put there
+    chart.subscribeCrosshairMove((p) => { crossed = !!p.point && (p.point.x > 1 || p.point.y > 1); });
     chart.timeScale().subscribeVisibleLogicalRangeChange(() => { movedAt = performance.now(); });
   });
 })();
