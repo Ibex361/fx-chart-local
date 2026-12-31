@@ -907,5 +907,7 @@ dialog.ad[open]{display:flex;flex-direction:column}dialog.ad::backdrop{backgroun
   setInterval(() => { if (panel.classList.contains('open') && !document.hidden && !drag) refresh(); }, 5000); // distances
   restyle();
   refresh();
-  return { refresh, restyle, fired, sync, at: (price) => edit(null, price), forIndicator: (inst) => edit(null, { inst }), forDrawing: (d) => edit(null, { draw: d }), close: () => panel.classList.contains('open') && toggle(false) };
+  /* the quick wheel leaves a tap on an alert alone: its mark, or close to its line */
+  const claims = (cx, cy) => !!markAt(cx, cy) || [...marks.values()].some((t) => { const y = t.ser === cs ? cs.priceToCoordinate(t.value) : null; return y !== null && Math.abs(cy - $('chart').getBoundingClientRect().top - y) < 16; });
+  return { claims, refresh, restyle, fired, sync, forIndicator: (inst) => edit(null, { inst }), forDrawing: (d) => edit(null, { draw: d }), close: () => panel.classList.contains('open') && toggle(false) };
 })();

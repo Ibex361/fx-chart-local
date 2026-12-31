@@ -2,7 +2,7 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 72,
+    "revision": 73,
     "updated": "2026-12-31",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
@@ -433,8 +433,8 @@
       "since_revision": 72,
       "status": "active",
       "title": "Quick wheel on a chart tap",
-      "decision": "public/wheel.js: a touch tap on empty chart opens it. Outer ring: 12 timeframes at fixed clock positions (unoffered ones dimmed, never moved). Inner ring: Alert and Line at the tapped price, Indicators, Watchlist, Symbol, Draw. Never add a third ring or reorder items. A tap anything else wants (tool, selection, drawing, alert crosshair, pop-up, inactive layout chart) does not open it.",
-      "rationale": "Fixed positions build muscle memory; radial menu accuracy falls past 12 items a ring (Kurtenbach and Buxton). Departs from TradingView at the user's request. Tests: test/wheel.test.mjs."
+      "decision": "public/wheel.js: a touch tap on empty chart opens it. It only changes what is on screen: outer ring 12 timeframes at fixed places; inner ring 5 symbols (favourites, then recent; a symbol keeps its slot) and All symbols; centre goes back to the previous chart. No creating or tool actions. It is last in line for a tap: anything new that reacts to a chart tap must be covered by its free() or busy() checks. wheel.js loads before every other touch listener.",
+      "rationale": "User rejected actions that already have a quick way in. Tests: test/wheel.test.mjs."
     }
   }
 }

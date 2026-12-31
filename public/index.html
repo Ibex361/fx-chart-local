@@ -190,6 +190,7 @@ dialog label{display:flex;justify-content:space-between;align-items:center;margi
 </div>
 <div id="toast"></div>
 <script src="/multicell.js"></script>
+<script src="/wheel.js"></script>
 <script src="/ui.js"></script>
 <script src="/lw.js"></script>
 <script src="/prices.js"></script>
@@ -532,7 +533,7 @@ async function load() {
       show(bars, digits); synced = true;
     }
     if (newSym) fitOnce(); // saved bars may be old: fit again on the broker's newest
-    saveDirty = true; persist(); quote(); dayEnsure();
+    saveDirty = true; persist(); quote(); dayEnsure(); window.Wheel?.seen();
     subscribe(); // already sent at the start; sent again so a source that was still connecting then is sure to get it
   } catch (e) {
     if (g !== gen) return;
@@ -763,6 +764,5 @@ connect();
 <script src="/events-ui.js"></script>
 <script src="/multichart.js"></script>
 <script src="/multichart-ui.js"></script>
-<script src="/wheel.js"></script>
 </body>
 </html>
