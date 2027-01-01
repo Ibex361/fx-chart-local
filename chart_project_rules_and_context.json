@@ -2,8 +2,8 @@
   "meta": {
     "project": "fx-chart-local",
     "schema_version": 1,
-    "revision": 75,
-    "updated": "2026-12-31",
+    "revision": 76,
+    "updated": "2027-01-01",
     "purpose": "Standing rules and major decisions that every feature update must respect. Not a changelog."
   },
   "environment": {
@@ -435,6 +435,13 @@
       "title": "Quick wheel on a chart tap",
       "decision": "public/wheel.js: a touch tap on empty chart opens it. It only changes what is on screen: outer ring 12 timeframes at fixed places; inner ring the first 3 favourites (order set by dragging in the Favourites tab), All symbols, and 2 recent symbols on the left that are neither the chart's own nor shown elsewhere on the wheel (each keeps its place); centre goes back to the previous chart. No creating or tool actions. A tap that dismisses the crosshair never opens it. It is last in line for a tap: anything new that reacts to a chart tap must be covered by its free() or busy() checks. wheel.js loads before every other touch listener. A tap that dismisses the crosshair never opens it. After a press and hold the + follows the crosshair until a tap dismisses it.",
       "rationale": "User rejected actions that already have a quick way in. Tests: test/wheel.test.mjs."
+    },
+    "screener_sources": {
+      "since_revision": 76,
+      "status": "active",
+      "title": "Screener lists Exness symbols, reads other brokers",
+      "decision": "Symbols come from Exness. Each row is read from the first broker in the user's order (scr.set.order) that lists its name (NAMES in screener.js), Exness last; the row names the broker and a tap opens Exness. Check coverage with tools/instruments.mjs. Refines screener and source_neutral.",
+      "rationale": "User requirement. Prices and day boundaries are the named broker's."
     }
   }
 }

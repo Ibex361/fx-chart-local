@@ -60,7 +60,27 @@
     if (new RegExp(`^${CUR}${CUR}M?$`).test(s)) return 'Forex';
     return 'Other';
   }
-  globalThis.Screener = { rate, label, category };
+  /* Exness name -> [OANDA, Capital.com, cTrader] names where they differ (names are norm()ed). A match counts only
+     if the broker's own instrument list has it; cTrader names vary by broker, so several are tried. */
+  const NAMES = {
+    XAUUSD: ['', 'GOLD', 'GOLD'], XAGUSD: ['', 'SILVER', 'SILVER'], XPTUSD: ['', 'PLATINUM'], XPDUSD: ['', 'PALLADIUM'], XCUUSD: ['', 'COPPER', 'COPPER'],
+    XALUSD: ['', 'ALUMINUM'], XNIUSD: ['', 'NICKEL'], XZNUSD: ['', 'ZINC'], XPBUSD: ['', 'LEAD'],
+    USOIL: ['WTICOUSD', 'OILCRUDE', 'XTIUSD WTI'], UKOIL: ['BCOUSD', 'OILBRENT', 'XBRUSD BRENT'], XNGUSD: ['NATGASUSD', 'NATURALGAS', 'NATGAS'],
+    US500: ['SPX500USD', '', 'SPX500'], USTEC: ['NAS100USD', 'US100', 'NAS100 US100'], US30: ['US30USD', '', 'DJ30'], US2000: ['US2000USD', 'RTY'],
+    DE30: ['DE30EUR', 'DE40', 'DE40 GER40'], UK100: ['UK100GBP'], JP225: ['JP225YJPY JP225USD', 'J225', 'JPN225'], HK50: ['HK33HKD', '', 'HK33'],
+    AUS200: ['AU200AUD', 'AU200'], FR40: ['FR40EUR', '', 'FRA40'], STOXX50: ['EU50EUR', 'EU50', 'EU50'],
+  };
+  const SOURCES = ['oanda', 'capital', 'ctrader', 'deriv'], ORDER = ['oanda', 'capital', 'ctrader'];
+  /* The broker's name for an Exness symbol, or undefined. Exness account suffixes (m, c, z) are dropped if needed. */
+  function match(sym, src, list) {
+    for (const base of [sym, sym.replace(/[MCZ]$/, '')]) {
+      const hit = [base, ...(NAMES[base]?.[SOURCES.indexOf(src)] || '').split(' ')].find((n) => n && list.has(n));
+      if (hit) return hit;
+    }
+  }
+  /* Every place to read a symbol from, best first; Exness itself is always last. */
+  const chain = (sym, order, lists) => [...order.flatMap((src) => { const name = lists[src] && match(sym, src, lists[src]); return name ? [{ src, name }] : []; }), { src: 'exness', name: sym }];
+  globalThis.Screener = { rate, label, category, match, chain, SOURCES, ORDER };
   if (typeof document === 'undefined') return;
 
   const A = window.App, el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
@@ -75,24 +95,44 @@
   const fresh = () => ({ name: 'All instruments', cat: 'Popular', fav: false, tf: 'D1', tab: 'Overview', cols: null, sort: ['chgp', -1], f: {} });
   const db = window.Store.read('scr', null) || { cur: fresh(), saved: {}, set: { desc: true, type: true, auto: 0 } };
   let S = db.cur, root, chart = false, syms = [], gen = 0, timer, loading = false, find = '';
-  const data = new Map(); // src|tf|symbol -> bars
+  const data = new Map(), from = new Map(); // tf|symbol -> bars; symbol -> { src, name } actually read
+  let lists = {};
+  const order = () => db.set.order || ORDER;
+  const ready = (id) => A.sources().some((x) => x.id === id && x.configured);
+  const srcName = (id) => A.sources().find((x) => x.id === id)?.label || id;
+  const namesOf = async (id) => (await A.symList(id)).map((x) => (typeof x === 'string' ? x : x.s || x.symbol || x.name));
   const save = () => window.Store.write('scr', db);
   const change = (scan) => { save(); draw(); if (scan) load(); };
   const favs = () => new Set(window.Store.read('favs', []).map(String));
-  const universe = () => { const f = favs(), src = A.st.src; return syms.filter((s) => inCat(s, S.cat) && (!S.fav || f.has(`${src}|${s}`))); };
+  const universe = () => { const f = favs(); return syms.filter((s) => inCat(s.replace(/[MCZ]$/, ''), S.cat) && (!S.fav || f.has(`exness|${s}`))); };
 
   async function load(tail) {
-    const g = ++gen, src = A.st.src; loading = true;
-    try { syms = (await A.symList(src)).map((x) => (typeof x === 'string' ? x : x.s || x.symbol || x.name)); } catch { syms = []; }
-    const jobs = universe().flatMap((s) => [...new Set(['D1', S.tf])].map((tf) => [s, tf]));
+    const g = ++gen; loading = true; draw();
+    try { syms = await namesOf('exness'); } catch { syms = []; }
+    const got = await Promise.all(order().filter(ready).map(async (id) => { try { return [id, new Set(await namesOf(id))]; } catch { return [id]; } }));
+    if (g !== gen) return;
+    lists = Object.fromEntries(got);
+    const jobs = universe(), tfs = [...new Set(['D1', S.tf])];
     let done = 0;
+    /* All of a row's timeframes come from one broker; if it cannot give them, the next one in line is asked. */
+    const read = async (s, c) => {
+      const same = from.get(s)?.src === c.src;
+      const out = await Promise.all(tfs.map(async (tf) => {
+        const old = same && tail ? data.get(`${tf}|${s}`) : null;
+        const r = await fetch(`/api/bars?src=${c.src}&symbol=${encodeURIComponent(c.name)}&tf=${tf}&count=${old ? 3 : 400}&pri=low`);
+        if (!r.ok) throw new Error(r.status);
+        const j = await r.json(), by = new Map((old || []).map((b) => [b.time, b]));
+        for (const b of j.bars) by.set(b.time, b);
+        if (!by.size) throw new Error('no bars');
+        return [tf, [...by.values()].sort((a, b) => a.time - b.time), j.digits];
+      }));
+      if (g !== gen) return;
+      for (const [tf, bars, dg] of out) { data.set(`${tf}|${s}`, bars); if (dg != null) data.set(`d|${s}`, dg); }
+      from.set(s, c);
+    };
     const work = async () => {
-      for (let j; g === gen && (j = jobs.shift());) {
-        const [s, tf] = j, key = `${src}|${tf}|${s}`, old = data.get(key);
-        try {
-          const r = await fetch(`/api/bars?src=${src}&symbol=${encodeURIComponent(s)}&tf=${tf}&count=${tail && old ? 3 : 400}&pri=low`);
-          if (r.ok) { const j2 = await r.json(), by = new Map((tail && old ? old : []).map((b) => [b.time, b])); for (const b of j2.bars) by.set(b.time, b); data.set(key, [...by.values()].sort((a, b) => a.time - b.time)); if (j2.digits != null) data.set(`d|${s}`, j2.digits); }
-        } catch { /* the row stays blank; the next refresh retries */ }
+      for (let s; g === gen && (s = jobs.shift());) {
+        for (const c of chain(s, order(), lists)) { try { await read(s, c); break; } catch { /* try the next broker */ } }
         if (g === gen && ++done % 4 === 0) draw();
       }
     };
@@ -100,7 +140,7 @@
     if (g === gen) { loading = false; draw(); }
   }
   function row(s) {
-    const d = data.get(`${A.st.src}|D1|${s}`), t = data.get(`${A.st.src}|${S.tf}|${s}`), o = { s };
+    const d = data.get(`D1|${s}`), t = data.get(`${S.tf}|${s}`), o = { s };
     if (d?.length > 1) {
       const b = d.at(-1), prev = d.at(-2).close, perf = (at) => { const x = d.findLast((q) => q.time <= at); return x ? 100 * (b.close / x.close - 1) : undefined; }, ago = (n) => perf(b.time - n * 86400);
       Object.assign(o, { price: b.close, chg: b.close - prev, chgp: 100 * (b.close / prev - 1), high: b.high, low: b.low, w: ago(7), m1: ago(30), m3: ago(91), m6: ago(182), y: ago(365), ytd: perf(Date.UTC(new Date(b.time * 1000).getUTCFullYear(), 0, 1) / 1000 - 1) });
@@ -150,12 +190,24 @@
     { label: 'Open screen…', sub: [{ head: 'My screens' }, ...Object.values(db.saved).map((o) => ({ label: o.name, fn: () => open(o) })), { head: 'Popular screens' }, ...[['All instruments', {}], ['Top gainers', {}], ['Top losers', { sort: ['chgp', 1] }], ['Strong buy', { f: { all: ['>', 0.5] } }], ['Oversold', { f: { rsi: ['<', 30] }, tab: 'Oscillators' }]].map(([name, x]) => ({ label: name, fn: () => open({ ...fresh(), name, ...x }) }))] },
   ]);
   const auto = () => { clearInterval(timer); if (db.set.auto && root && !root.hidden) timer = setInterval(() => !loading && !document.hidden && load(true), db.set.auto * 1000); };
-  const gear = (b) => { const t = (k, l) => ({ label: l, checked: db.set[k], fn: () => { db.set[k] = !db.set[k]; change(); } }); menu(b, [{ head: 'Table view' }, t('desc', 'Symbol description'), t('type', 'Symbol type'), { head: 'Auto refresh' }, ...[[0, 'Off'], [10, 'Every 10 seconds'], [60, 'Every 1 minute']].map(([v, l]) => ({ label: l, checked: db.set.auto === v, fn: () => { db.set.auto = v; change(); auto(); } }))]); };
+  const gear = (b) => { const t = (k, l) => ({ label: l, checked: db.set[k], fn: () => { db.set[k] = !db.set[k]; change(); } }); menu(b, [{ label: 'Data sources…', fn: sourceDialog }, { head: 'Table view' }, t('desc', 'Symbol description'), t('type', 'Symbol type'), { head: 'Auto refresh' }, ...[[0, 'Off'], [10, 'Every 10 seconds'], [60, 'Every 1 minute']].map(([v, l]) => ({ label: l, checked: db.set.auto === v, fn: () => { db.set.auto = v; change(); auto(); } }))]); };
   const colMenu = (b, k) => {
     const list = [...cols()], i = list.indexOf(k), set = (l) => { S.cols = l; change(); }, move = (d) => { [list[i], list[i + d]] = [list[i + d], list[i]]; set(list); };
     menu(b, [{ label: 'Sort ascending', fn: () => { S.sort = [k, 1]; change(); } }, { label: 'Sort descending', fn: () => { S.sort = [k, -1]; change(); } }, ...(i < 0 ? [] : ['-', { label: 'Move left', disabled: !i, fn: () => move(-1) }, { label: 'Move right', disabled: i === list.length - 1, fn: () => move(1) }, { label: 'Remove column', danger: true, fn: () => set(list.filter((x) => x !== k)) }])]);
   };
-  const pick = (s) => { close(); A.choose(A.st.src, s); };
+  const pick = (s) => { close(); A.choose('exness', s); };
+  function sourceDialog() {
+    let list = [...order(), ...SOURCES.filter((x) => !order().includes(x))]; const on = new Set(order());
+    const box = el('div', 'sc-src');
+    const paint = () => box.replaceChildren(...list.map((id, i) => {
+      const line = el('div', 'sc-line'), c = input('', 'checkbox'), name = el('span', '', srcName(id));
+      c.checked = on.has(id); c.onchange = () => { c.checked ? on.add(id) : on.delete(id); };
+      name.append(el('small', '', ready(id) ? 'Ready' : 'Not set up, skipped'));
+      const move = (d, t, l) => { const m = btn('sc-ib', t, () => { [list[i], list[i + d]] = [list[i + d], list[i]]; paint(); }); m.disabled = !list[i + d]; m.setAttribute('aria-label', `${l} ${srcName(id)}`); return m; };
+      line.append(c, name, move(-1, '↑', 'Move up'), move(1, '↓', 'Move down')); return line;
+    }), el('p', '', 'Symbols are Exness’s. Each is read from the first ticked broker that has it. Exness is always the final fallback.'));
+    paint(); ask('Screener data sources', [box], () => { db.set.order = list.filter((x) => on.has(x)); data.clear(); from.clear(); change(true); });
+  }
   function candles(cv, bars) {
     const w = cv.width = cv.clientWidth * devicePixelRatio, h = cv.height = cv.clientHeight * devicePixelRatio, g = cv.getContext('2d'); if (!bars.length) return;
     const top = Math.max(...bars.map((b) => b.high)), bot = Math.min(...bars.map((b) => b.low)), y = (v) => 4 + (h - 8) * (top - v) / (top - bot || 1), step = w / bars.length;
@@ -181,7 +233,7 @@
     if (chart) {
       const grid = bar('sc-grid', ...list.slice(0, 40).map((r) => { const c = btn('sc-card', '', () => pick(r.s)); c.append(el('b', '', r.s), el('span', tone('chgp', r.chgp), fmt(r, 'chgp')), el('canvas')); c.dataset.s = r.s; return c; }));
       body.replaceChildren(grid);
-      for (const c of grid.children) candles(c.querySelector('canvas'), (data.get(`${A.st.src}|${S.tf}|${c.dataset.s}`) || []).slice(-60));
+      for (const c of grid.children) candles(c.querySelector('canvas'), (data.get(`${S.tf}|${c.dataset.s}`) || []).slice(-60));
     } else {
       const table = el('table'), hr = table.createTHead().insertRow();
       const th = (k, title, under) => { const c = el('th'), b = btn('', '', (a) => (k === 's' ? (S.sort = ['s', -S.sort[1]], change()) : colMenu(a, k))); b.append(el('span', '', `${S.sort[0] === k ? (S.sort[1] > 0 ? '↑ ' : '↓ ') : ''}${title}`), el('small', '', under)); c.append(b); hr.append(c); };
@@ -191,7 +243,9 @@
       const tb = table.createTBody();
       for (const r of list) {
         const tr = tb.insertRow(), c = tr.insertCell(); tr.tabIndex = 0; tr.onclick = () => pick(r.s); tr.onkeydown = (e) => e.key === 'Enter' && pick(r.s);
+        const src = from.get(r.s);
         c.append(el('em', category(r.s), r.s.slice(0, 1)), el('b', '', r.s));
+        if (src) { const tag = el('u', '', srcName(src.src)); tag.title = `Data: ${srcName(src.src)} ${src.name}`; c.append(tag); }
         if (db.set.desc) c.append(el('span', '', window.describeSym?.(r.s) || ''));
         if (db.set.type) c.append(el('sup', '', category(r.s)));
         for (const k of cols()) { const td = tr.insertCell(); td.className = tone(k, r[k]); td.textContent = fmt(r, k); }
@@ -221,7 +275,9 @@
 #scr td b{font-size:11px;background:var(--tv-raised);border-radius:4px;padding:3px 6px;margin-right:8px}#scr td sup{color:#ef6c00;margin-left:3px}
 #scr .up{color:#22ab94}#scr .dn{color:#f7525f}#scr .buy{color:#5b9cf6}.sc-none{text-align:center;color:var(--tv-muted);padding:32px}
 .sc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:8px;padding:8px 12px}#scr .sc-card{border:1px solid var(--tv-line);border-radius:8px;padding:8px;text-align:left}.sc-card b{margin-right:8px}.sc-card canvas{display:block;width:100%;height:150px}
-.sc-dlg{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:#0009}.sc-dlg>div{width:min(320px,90vw);display:grid;gap:10px;padding:16px;background:var(--tv-surface);border-radius:12px}.sc-dlg h3{margin:0}.sc-dlg input,.sc-dlg select{height:36px;background:var(--tv-surface);color:inherit;border:1px solid var(--tv-line);border-radius:8px;padding:0 10px;font:inherit;min-width:0}.sc-dlg footer{display:flex;justify-content:flex-end;gap:8px}
+.sc-dlg{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:#0009}.sc-dlg>div{width:min(320px,90vw);display:grid;gap:10px;padding:16px;background:var(--tv-surface);border-radius:12px}.sc-dlg h3{margin:0}.sc-dlg input,.sc-dlg select{height:36px;background:var(--tv-surface);color:inherit;border:1px solid var(--tv-line);border-radius:8px;padding:0 10px;font:inherit;min-width:0}.sc-line{display:flex;align-items:center;gap:10px;min-height:44px;border-bottom:1px solid var(--tv-line)}.sc-line span{flex:1}.sc-line small{display:block;color:var(--tv-muted);font-size:11px}#scr .sc-line input{width:18px;height:18px}#scr .sc-line button:disabled{opacity:.3}.sc-src p{color:var(--tv-muted);font-size:12px}
+#scr td u{text-decoration:none;color:var(--tv-muted);font-size:10px;margin-right:8px}
+.sc-dlg footer{display:flex;justify-content:flex-end;gap:8px}
 @media(max-width:760px){.sc-top,.sc-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;flex:none}#scr td:first-child span,#scr td:first-child sup{display:none}}`;
   function close() { gen++; loading = false; clearInterval(timer); window.UI.closeMenu(); if (root) root.hidden = true; }
   function show() {
