@@ -440,7 +440,7 @@
       "since_revision": 76,
       "status": "active",
       "title": "Screener lists Exness symbols, reads other brokers",
-      "decision": "Symbols come from Exness. Each row is read from the first broker in the user's order (scr.set.order) that lists its name (NAMES in screener.js), Exness last; the row names the broker and a tap opens Exness. Check coverage with tools/instruments.mjs. Refines screener and source_neutral.",
+      "decision": "Symbols come from Exness. Each row is read from the first broker in the user's order (scr.set.order) that lists its name (public/symbol-map.js), Exness last; the row names the broker and a tap opens Exness. Check coverage with tools/instruments.mjs. Refines screener and source_neutral.",
       "rationale": "User requirement. Prices and day boundaries are the named broker's."
     }
   }

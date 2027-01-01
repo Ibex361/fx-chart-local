@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+await import('../public/symbol-map.js');
 await import('../public/screener.js');
 const { rate, label, category } = globalThis.Screener;
 test('ratings and categories', () => {

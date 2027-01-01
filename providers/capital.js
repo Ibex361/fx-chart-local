@@ -18,8 +18,9 @@ export default function capital({ env, emit, status, log }) {
   const BASE = env.CAPITAL_API_URL || (CAPITAL_ENV === 'live' ? 'https://api-capital.backend-capital.com' : 'https://demo-api-capital.backend-capital.com');
   let tok = null, loginP = null, ws, ready = false, wsRetry = 0, corr = 1;
   const map = new Map(), want = new Set();
-  const listFile = join(tmpdir(), `fx-chart-capital-markets-${CAPITAL_ENV === 'live' ? 'live' : 'demo'}.json`);
-  const savedList = () => { try { const c = JSON.parse(readFileSync(listFile, 'utf8')); return Date.now() - c.at < LIST_MS && c.epics?.length ? c.epics : null; } catch { return null; } };
+  const listFile = join(tmpdir(), `fx-chart-capital-markets2-${CAPITAL_ENV === 'live' ? 'live' : 'demo'}.json`);
+  const shareSet = new Set(); // readable (screener), but left out of the symbol picker
+  const savedList = () => { try { const c = JSON.parse(readFileSync(listFile, 'utf8')); return Date.now() - c.at < LIST_MS && c.epics?.length && c.shares ? c : null; } catch { return null; } };
 
   // POST /session is limited to 1 request per second, so concurrent callers share one login
   const login = () =>
@@ -80,18 +81,21 @@ export default function capital({ env, emit, status, log }) {
 
   async function init(retry = 0) {
     try {
-      let epics = savedList();
+      let { epics, shares } = savedList() || {};
       if (epics) login().catch((e) => log('login failed:', e.message)); // list is saved: ready now, log in meanwhile
       else {
         const t0 = Date.now();
         await login();
         const t1 = Date.now();
         const { markets = [] } = await api('/markets');
-        epics = markets.filter((m) => m.instrumentType !== 'SHARES').map((m) => m.epic);
-        try { writeFileSync(listFile, JSON.stringify({ at: Date.now(), epics })); } catch { /* the list is just not saved */ }
+        const pick = (share) => markets.filter((m) => (m.instrumentType === 'SHARES') === share).map((m) => m.epic);
+        epics = pick(false); shares = pick(true);
+        try { writeFileSync(listFile, JSON.stringify({ at: Date.now(), epics, shares })); } catch { /* the list is just not saved */ }
         log(`market list: login ${((t1 - t0) / 1000).toFixed(1)}s, download ${((Date.now() - t1) / 1000).toFixed(1)}s`);
       }
-      map.clear();
+      map.clear(); shareSet.clear();
+      for (const e of shares) { map.set(norm(e), e); shareSet.add(norm(e)); }
+      for (const e of epics) shareSet.delete(norm(e)); // a non-share with the same name wins
       for (const e of epics) map.set(norm(e), e);
       for (const s of want) if (!map.has(s)) want.delete(s); // asked for before the list arrived, but not a Capital.com market
       ready = true; status(true);
@@ -126,7 +130,7 @@ export default function capital({ env, emit, status, log }) {
     configured: !!(key && email && password),
     start: init,
     ready: () => ready,
-    async symbols() { need(); return [...map.keys()].sort(); },
+    async symbols(all) { need(); return [...map.keys()].filter((k) => all || !shareSet.has(k)).sort(); },
     digits: (sym) => (ready && map.has(sym) ? digitsOf(map.get(sym)) : null),
     batch: WIN * PAR, // bars the tools and the borrowing code ask for per call
     async bars(sym, tf, to, count) {

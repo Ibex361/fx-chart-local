@@ -60,21 +60,11 @@
     if (new RegExp(`^${CUR}${CUR}M?$`).test(s)) return 'Forex';
     return 'Other';
   }
-  /* Exness name -> [OANDA, Capital.com, cTrader] names where they differ (names are norm()ed). A match counts only
-     if the broker's own instrument list has it; cTrader names vary by broker, so several are tried. */
-  const NAMES = {
-    XAUUSD: ['', 'GOLD', 'GOLD'], XAGUSD: ['', 'SILVER', 'SILVER'], XPTUSD: ['', 'PLATINUM'], XPDUSD: ['', 'PALLADIUM'], XCUUSD: ['', 'COPPER', 'COPPER'],
-    XALUSD: ['', 'ALUMINUM'], XNIUSD: ['', 'NICKEL'], XZNUSD: ['', 'ZINC'], XPBUSD: ['', 'LEAD'],
-    USOIL: ['WTICOUSD', 'OILCRUDE', 'XTIUSD WTI'], UKOIL: ['BCOUSD', 'OILBRENT', 'XBRUSD BRENT'], XNGUSD: ['NATGASUSD', 'NATURALGAS', 'NATGAS'],
-    US500: ['SPX500USD', '', 'SPX500'], USTEC: ['NAS100USD', 'US100', 'NAS100 US100'], US30: ['US30USD', '', 'DJ30'], US2000: ['US2000USD', 'RTY'],
-    DE30: ['DE30EUR', 'DE40', 'DE40 GER40'], UK100: ['UK100GBP'], JP225: ['JP225YJPY JP225USD', 'J225', 'JPN225'], HK50: ['HK33HKD', '', 'HK33'],
-    AUS200: ['AU200AUD', 'AU200'], FR40: ['FR40EUR', '', 'FRA40'], STOXX50: ['EU50EUR', 'EU50', 'EU50'],
-  };
   const SOURCES = ['oanda', 'capital', 'ctrader', 'deriv'], ORDER = ['oanda', 'capital', 'ctrader'];
   /* The broker's name for an Exness symbol, or undefined. Exness account suffixes (m, c, z) are dropped if needed. */
   function match(sym, src, list) {
     for (const base of [sym, sym.replace(/[MCZ]$/, '')]) {
-      const hit = [base, ...(NAMES[base]?.[SOURCES.indexOf(src)] || '').split(' ')].find((n) => n && list.has(n));
+      const hit = [base, ...(globalThis.SymbolMap?.[base]?.[src] || [])].find((n) => n && list.has(n));
       if (hit) return hit;
     }
   }
@@ -100,7 +90,8 @@
   const order = () => db.set.order || ORDER;
   const ready = (id) => A.sources().some((x) => x.id === id && x.configured);
   const srcName = (id) => A.sources().find((x) => x.id === id)?.label || id;
-  const namesOf = async (id) => (await A.symList(id)).map((x) => (typeof x === 'string' ? x : x.s || x.symbol || x.name));
+  const allOf = async (id) => { const r = await fetch(`/api/symbols?src=${id}&all=1`); if (!r.ok) throw new Error(r.status); return r.json(); };
+  const namesOf = async (id) => (await (id === 'capital' ? allOf(id) : A.symList(id))).map((x) => (typeof x === 'string' ? x : x.s || x.symbol || x.name));
   const save = () => window.Store.write('scr', db);
   const change = (scan) => { save(); draw(); if (scan) load(); };
   const favs = () => new Set(window.Store.read('favs', []).map(String));

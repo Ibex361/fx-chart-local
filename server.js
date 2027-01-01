@@ -299,6 +299,7 @@ const alertsUi = readFileSync(here('./public/alerts-ui.js'));
 const alertRulesJs = readFileSync(here('./public/alert-rules.js'));
 const alertDrawJs = readFileSync(here('./public/alert-draw.js'));
 const pickersJs = readFileSync(here('./public/pickers.js'));
+const symbolMapJs = readFileSync(here('./public/symbol-map.js'));
 const screenerJs = readFileSync(here('./public/screener.js'));
 const gotoJs = readFileSync(here('./public/goto.js'));
 const replayJs = readFileSync(here('./public/replay.js'));
@@ -393,6 +394,8 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(alertDrawJs);
       case '/alert-rules.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(alertRulesJs);
+      case '/symbol-map.js':
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(symbolMapJs);
       case '/screener.js':
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); return res.end(screenerJs);
       case '/pickers.js':
@@ -457,7 +460,7 @@ const server = http.createServer(async (req, res) => {
       case '/api/cache':
         return json(res, 200, barCache ? { on: true, ...barCache.stats() } : { on: false });
       case '/api/symbols':
-        return json(res, 200, await (await useReady(q.get('src'))).symbols());
+        return json(res, 200, await (await useReady(q.get('src'))).symbols(q.get('all') === '1'));
       case '/api/hours': // when this symbol trades (Exness sources only), for drawings past the last bar
       {
         const src = canon(q.get('src')), sym = norm(q.get('symbol'));
